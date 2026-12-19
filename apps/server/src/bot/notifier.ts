@@ -146,6 +146,10 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<bool
     case "pass_partial":
       text = t(lang, "pass.partial", vars);
       break;
+    case "pass_transparent":
+      text = t(lang, "pass.transparent_warning", vars);
+      buttons = undefined;
+      break;
     case "pass_reminder":
       text = t(lang, "pass.reminder", { ...vars, days: Math.max(1, Math.round(Number(msg.offsetSec) / 86400)) });
       buttons = pageBtn("btn.renew");

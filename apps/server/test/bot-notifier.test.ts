@@ -64,6 +64,15 @@ describe("deliverOutbox: passes", () => {
     expect(k.tg.sentTo("777")[0]).toContain("навсегда");
   });
 
+  it("pass_transparent DMs the one-time warning with the pass number and no buttons", async () => {
+    seedPass(); enqueue(k.ctx, { kind: "pass_transparent", passId: 1 });
+    expect(await deliverOutbox(k.ctx)).toBe(1);
+    expect(k.tg.calls.map((c) => c.op)).toEqual(["send"]);
+    const dm = k.tg.calls[0]!;
+    if (dm.op === "send") { expect(dm.text).toContain("1001"); expect(dm.text).toContain("блокчейн"); expect(dm.buttons).toBeUndefined(); }
+    expect(outbox()[0]!.sent_at).not.toBeNull();
+  });
+
   it("closes the row without a DM when no Telegram user is bound", async () => {
     seedPass({ user: null }); enqueue(k.ctx, { kind: "pass_activated", passId: 1 });
     await deliverOutbox(k.ctx);

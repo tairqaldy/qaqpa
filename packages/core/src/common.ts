@@ -32,6 +32,7 @@ export type OutboxMsg =
   | { kind: "pass_partial"; passId: number }            // DM: received part, remaining amount + link
   | { kind: "pass_reminder"; passId: number; offsetSec: number }
   | { kind: "pass_grace"; passId: number }
+  | { kind: "pass_transparent"; passId: number }        // DM once: the payment came from a transparent address (receipts.ts)
   | { kind: "pass_removed"; passId: number; chatId: string; tgUserId: string; tgUserChatId: string | null } // kick + DM; ids scrubbed after delivery
   | { kind: "deal_accepted"; dealId: number }           // both sides: deal is live, buyer gets the pay link
   | { kind: "deal_cancelled"; dealId: number }

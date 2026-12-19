@@ -35,6 +35,8 @@ export interface PaymentDTO {
   kzt: string;
   confirmations: number;            // 0 = seen in mempool
   simulated: boolean;
+  /** Paid from a transparent address: sender and amount are public on the chain (G24). Absent: not checked yet. */
+  transparent?: boolean;
 }
 
 export interface PassDTO extends Flags {

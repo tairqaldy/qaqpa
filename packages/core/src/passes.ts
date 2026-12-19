@@ -14,7 +14,7 @@ export interface PlanRow { id: number; slug: string; title: string; chat_id: str
 export interface PassRow { id: number; plan_id: number; addr_index: number; address: string; token: string; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; status: string; expires_at: number | null; credit_tiyn: number; reminders_sent: string; created_at: number; updated_at: number }
 
 interface QuoteRow { id: number; pass_id: number; periods: number; zat: number; price_tiyn: number; zec_usd_micros: number; usd_kzt_micros: number; created_at: number; expires_at: number }
-interface ReceiptRow { wallet: string; txid: string; vout: number; pass_id: number | null; zat: number; confirmations: number; seen_at: number; mined_at: number | null; settle_tiyn: number | null; simulated: number }
+interface ReceiptRow { wallet: string; txid: string; vout: number; pass_id: number | null; zat: number; confirmations: number; seen_at: number; mined_at: number | null; settle_tiyn: number | null; simulated: number; transparent_in?: number | null }
 
 const DAY = 86400;
 const QUOTE_TTL = 1800;
@@ -198,6 +198,7 @@ export async function getPassDTO(ctx: Ctx, token: string): Promise<PassDTO | nul
     kzt: tiynToKzt(r.settle_tiyn ?? zatToTiyn(r.zat, quote.zec_usd_micros, quote.usd_kzt_micros)),
     confirmations: r.confirmations,
     simulated: r.simulated === 1,
+    ...(r.transparent_in != null && r.transparent_in >= 0 ? { transparent: r.transparent_in > 0 } : {}),
   }));
 
   const open = status === "active" || status === "grace";

@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import type { Ctx, ZecdClient } from "./ports.ts";
 import { all, dbCreatedAt, kvGet, kvSet, one, recordAddressFloor, run, tx } from "./db.ts";
+import { enqueue } from "./common.ts";
 
 export type Wallet = "watch" | "escrow";
 
@@ -178,6 +179,11 @@ async function checkTransparentInputs(ctx: Ctx, wallet: Wallet, z: ZecdClient): 
       run(ctx.db, "INSERT INTO events(ts, type, pass_id, deal_id, data) VALUES (?, 'receipt.transparent', ?, ?, ?)",
         ctx.clock.now(), r.pass_id, r.deal_id, JSON.stringify({ wallet, inputs: n }));
       ctx.log.warn("a payment came from a transparent address: its sender and amount are public on the chain", { wallet, passId: r.pass_id, dealId: r.deal_id });
+      // The payer hears it once per pass, in the bot, so the next payment can come from a shielded balance.
+      if (wallet === "watch" && r.pass_id !== null && !kvGet(ctx.db, `warned:transparent:${r.pass_id}`)) {
+        kvSet(ctx.db, `warned:transparent:${r.pass_id}`, String(ctx.clock.now()));
+        enqueue(ctx, { kind: "pass_transparent", passId: r.pass_id });
+      }
     }
   }
 }
