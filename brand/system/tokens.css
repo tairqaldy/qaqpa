@@ -1,0 +1,281 @@
+/* Qaqpa design tokens
+   Import first. Dark is the default theme; add class "light" (or data-theme="light")
+   to <html> or to any element to switch that subtree to light.
+   Every value a component needs comes from here. Components never use raw hex. */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- Surfaces (solid) ----------
+     Use for content: cards, inputs, tables, anything that carries amounts,
+     addresses or form fields. Solid surfaces never blur. */
+  --surface-0: #0a0a0a;   /* page */
+  --surface-1: #121212;   /* card */
+  --surface-2: #1a1a19;   /* control inside a card: input, tile, copy field */
+  --surface-3: #242422;   /* hover and pressed state of a control */
+  --scrim: rgb(0 0 0 / 0.6); /* behind dialogs and sheets */
+
+  /* ---------- Lines ----------
+     line-1 separates, line-2 outlines a control, line-3 marks the selected
+     or strongest edge. Never thicker than 1px except the focus ring. */
+  --line-1: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.14);
+  --line-3: rgb(255 255 255 / 0.32);
+
+  /* ---------- Text ----------
+     text-1 for content, text-2 for supporting copy, text-3 for metadata and
+     placeholders (still AA 4.5:1 on surface-2). text-inverse sits on the
+     primary button. */
+  --text-1: #f5f5f4;
+  --text-2: #a8a29e;
+  --text-3: #8f8882;
+  --text-inverse: #0a0a0a;
+
+  /* ---------- Money (gold) ----------
+     ONLY for money that is confirmed on chain: the paid amount, the confirmed
+     step, revenue that has landed. Never for buttons, links, hover or brand. */
+  --money: #f4b728;          /* fills: dot, bar, stroke */
+  --money-ink: #f4b728;      /* text */
+  --money-soft: rgb(244 183 40 / 0.12);
+
+  /* ---------- Danger ----------
+     Destructive actions and failed states only. There is no separate warning
+     hue (it would read as gold): warnings use a dashed line and an icon. */
+  --danger: #f87171;
+  --danger-ink: #fca5a5;
+  --danger-soft: rgb(248 113 113 / 0.12);
+
+  /* ---------- Focus ----------
+     Two-tone ring: a 2px ring in --focus, offset by a 2px gap of the page
+     colour, so it shows on the white primary button and on dark cards. */
+  --focus: #ffffff;
+
+  /* ---------- Chrome ----------
+     Grey metal gradients for the primary button, the pass and the gate.
+     The only gradients allowed are these greys. */
+  --chrome-hi: #ffffff;
+  --chrome-mid: #d6d3d1;
+  --chrome-lo: #a8a29e;
+  --chrome-fill: linear-gradient(180deg, #ffffff 0%, #ecebe9 55%, #d9d7d4 100%);
+  --chrome-fill-hover: linear-gradient(180deg, #ffffff 0%, #f4f3f2 55%, #e4e2df 100%);
+  --chrome-rim: inset 0 1px 0 rgb(255 255 255 / 1), inset 0 -1px 0 rgb(0 0 0 / 0.14);
+
+  /* ---------- QR ----------
+     The payment QR always sits on solid white paper with dark ink, in both
+     themes. Scanners need the quiet zone; never tint it. */
+  --qr-paper: #ffffff;
+  --qr-ink: #0a0a0a;
+
+  /* ---------- Glass ----------
+     For the control layer only: header, segmented control, toast, dialog,
+     sheet, the pass object. Max 2 nested glass layers.
+     Tints are dark enough that text-1 and --glass-text-2 keep 4.5:1 even
+     when the glass passes over pure white (the QR tile, the primary button). */
+  --glass-1-bg: rgb(26 26 25 / 0.55);   /* inset: a well inside glass, no blur */
+  --glass-2-bg: rgb(18 18 17 / 0.76);   /* default: header, segmented control */
+  --glass-3-bg: rgb(22 22 21 / 0.86);   /* raised: toast, dialog, sheet */
+  --glass-1-blur: 0px;
+  --glass-2-blur: 20px;                        /* 12px under 640px wide: see below */
+  --glass-3-blur: 28px;
+  --glass-saturate: 160%;
+  --glass-rim-top: rgb(255 255 255 / 0.34);    /* specular top edge */
+  --glass-rim-side: rgb(255 255 255 / 0.10);
+  --glass-rim-bottom: rgb(255 255 255 / 0.04);
+  --glass-sheen: rgb(255 255 255 / 0.05);      /* soft light across the top third */
+  --glass-text-2: #c4bfba;                     /* secondary text on glass */
+  --glass-fallback: #161615;                   /* no backdrop-filter / reduced transparency */
+  --grain-opacity: 0.035;
+
+  /* ---------- Shadows (elevation) ----------
+     shadow-1: controls. shadow-2: cards that float (pass, toast).
+     shadow-3: dialogs and sheets. Shadows are dark, never coloured. */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / 0.35), 0 12px 32px -12px rgb(0 0 0 / 0.7);
+  --shadow-3: 0 4px 12px rgb(0 0 0 / 0.4), 0 32px 80px -24px rgb(0 0 0 / 0.85);
+  --rim: inset 0 1px 0 rgb(255 255 255 / 0.05); /* top highlight on solid cards */
+
+  /* ---------- Type ----------
+     Display (Instrument Serif): page and card titles, never below 22px, never bold.
+     Sans (Geist): all UI. Mono (Geist Mono): amounts, addresses, pass numbers,
+     times, eyebrows. Amounts always use tabular figures and a decimal DOT. */
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-display-xl: 64px;  --lh-display-xl: 1;     --tr-display-xl: -0.02em;  /* landing hero */
+  --fs-display: 44px;     --lh-display: 1.04;     --tr-display: -0.015em;    /* "You're in", page hero */
+  --fs-title-1: 32px;     --lh-title-1: 1.08;     --tr-title-1: -0.01em;     /* page title */
+  --fs-title-2: 26px;     --lh-title-2: 1.12;     --tr-title-2: -0.005em;    /* card title */
+  --fs-heading: 17px;     --lh-heading: 1.35;     --tr-heading: -0.01em;     /* sans 500, section head in a card */
+  --fs-body: 16px;        --lh-body: 1.5;         --tr-body: -0.005em;       /* default text; 16px stops iOS zoom */
+  --fs-body-sm: 14px;     --lh-body-sm: 1.45;     --tr-body-sm: 0;           /* supporting text, table cells */
+  --fs-caption: 12.5px;   --lh-caption: 1.4;      --tr-caption: 0.005em;     /* hints, footnotes */
+  --fs-eyebrow: 11px;     --lh-eyebrow: 1;        --tr-eyebrow: 0.09em;      /* mono uppercase labels */
+
+  --fs-amount-2xl: 56px;  --lh-amount-2xl: 1;      --tr-amount-2xl: -0.04em;  /* the one hero figure on a dashboard */
+  --fs-amount-xl: 40px;   --lh-amount-xl: 1.05;   --tr-amount-xl: -0.03em;   /* the one number to send */
+  --fs-amount-lg: 30px;   --lh-amount-lg: 1.1;    --tr-amount-lg: -0.025em;  /* dashboard hero figure */
+  --fs-amount-md: 20px;   --lh-amount-md: 1.2;    --tr-amount-md: -0.015em;
+  --fs-amount-sm: 15px;   --lh-amount-sm: 1.3;    --tr-amount-sm: -0.005em;  /* rows, tables */
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* ---------- Spacing (4-pt) ----------
+     Inside a control: 1 to 3. Inside a card: 4 to 6. Between cards: 3 to 4 on
+     mobile, 6 on desktop. Between page sections: 10 to 16. */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  /* ---------- Sizes ----------
+     Every tappable thing is at least --tap (44px), even when it looks smaller. */
+  --tap: 44px;
+  --control-sm: 36px;
+  --control-md: 44px;
+  --control-lg: 52px;
+  --icon-sm: 16px;
+  --icon-md: 18px;
+  --icon-lg: 22px;
+  --page-mobile: 375px;
+  --page-max: 1200px;
+
+  /* ---------- Radii ----------
+     Nested rule: inner radius = outer radius - padding. Cards lg, controls md,
+     chips and buttons pill. */
+  --radius-xs: 6px;    /* split-flap digit, kbd */
+  --radius-sm: 10px;   /* small tile, skeleton line */
+  --radius-md: 14px;   /* input, copy field, plan tile, QR tile */
+  --radius-lg: 22px;   /* card */
+  --radius-xl: 30px;   /* dialog, sheet, pass */
+  --radius-pill: 999px;/* button, badge, segmented control, timer chip */
+
+  /* ---------- Borders ----------
+     The shorthands (--border-1 ...) live in the block after the light theme
+     so they re-resolve inside a .light subtree. */
+  --border-w: 1px;
+
+  /* ---------- Motion ----------
+     Motion confirms a change; it never decorates. Small things take 120 to
+     200ms ease-out; sheets and dialogs 240ms. One spring in the whole product:
+     the gate on "You're in". Nothing loops forever on screens where people pay.
+     --motion-distance is 1, or 0 under reduced motion: multiply every
+     translate by it so movement becomes a plain crossfade. */
+  --dur-instant: 90ms;   /* press feedback (scale .98) */
+  --dur-fast: 120ms;     /* hover, colour, focus */
+  --dur-base: 180ms;     /* toggles, selection, copied state */
+  --dur-slow: 240ms;     /* enter and exit: toast, dialog, sheet */
+  --dur-gate: 640ms;     /* the gate opening, once, on "You're in" */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);   /* default for everything */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);        /* leaving */
+  --ease-spring: linear(0, 0.06 3.5%, 0.24 8%, 0.53 15%, 0.8 23%, 0.97 32%, 1.035 40%, 1.04 47%, 1.02 58%, 1.004 72%, 1); /* calm, ~4% overshoot: the gate only */
+  --motion-distance: 1;
+
+  /* ---------- Z-index ---------- */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-overlay: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+  --z-grain: 70;   /* pointer-events: none */
+}
+
+/* ---------- Light theme ----------
+   Same roles, inverted. The primary button becomes black chrome; gold text
+   darkens to --money-ink so it stays AA on white. */
+.light,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --surface-0: #f6f5f4;
+  --surface-1: #ffffff;
+  --surface-2: #f4f3f2;
+  --surface-3: #e9e7e5;
+  --scrim: rgb(28 25 23 / 0.2);
+
+  --line-1: rgb(12 10 9 / 0.07);
+  --line-2: rgb(12 10 9 / 0.13);
+  --line-3: rgb(12 10 9 / 0.34);
+
+  --text-1: #0c0a09;
+  --text-2: #57534e;
+  --text-3: #6e6862;
+  --text-inverse: #fafaf9;
+
+  --money: #f4b728;
+  --money-ink: #8a5d00;
+  --money-soft: rgb(244 183 40 / 0.16);
+
+  --danger: #dc2626;
+  --danger-ink: #b91c1c;
+  --danger-soft: rgb(220 38 38 / 0.08);
+
+  --focus: #0c0a09;
+
+  --chrome-hi: #44403c;
+  --chrome-mid: #1c1917;
+  --chrome-lo: #0c0a09;
+  --chrome-fill: linear-gradient(180deg, #3a3633 0%, #1c1917 55%, #0c0a09 100%);
+  --chrome-fill-hover: linear-gradient(180deg, #48433f 0%, #292524 55%, #171412 100%);
+  --chrome-rim: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -1px 0 rgb(0 0 0 / 0.5);
+
+  --glass-1-bg: rgb(255 255 255 / 0.5);
+  --glass-2-bg: rgb(250 250 249 / 0.74);
+  --glass-3-bg: rgb(252 252 251 / 0.88);
+  --glass-rim-top: rgb(255 255 255 / 0.95);
+  --glass-rim-side: rgb(12 10 9 / 0.08);
+  --glass-rim-bottom: rgb(12 10 9 / 0.06);
+  --glass-sheen: rgb(255 255 255 / 0.5);
+  --glass-text-2: #47423e;
+  --glass-fallback: #fbfbfa;
+  --grain-opacity: 0.025;
+
+  --shadow-1: 0 1px 2px rgb(28 25 23 / 0.08);
+  --shadow-2: 0 1px 3px rgb(28 25 23 / 0.06), 0 12px 32px -12px rgb(28 25 23 / 0.18);
+  --shadow-3: 0 4px 12px rgb(28 25 23 / 0.08), 0 32px 80px -24px rgb(28 25 23 / 0.3);
+  --rim: inset 0 1px 0 rgb(255 255 255 / 0.9);
+}
+
+/* Composite tokens. Declared on both themes so var() resolves against the
+   theme of the subtree, not the root. */
+:root,
+.light,
+[data-theme="light"] {
+  --focus-gap: var(--surface-0);
+  --focus-ring: 0 0 0 2px var(--focus-gap), 0 0 0 4px var(--focus);
+  --border-1: var(--border-w) solid var(--line-1);
+  --border-2: var(--border-w) solid var(--line-2);
+  --border-3: var(--border-w) solid var(--line-3);
+  --border-dashed: var(--border-w) dashed var(--line-3);
+}
+
+/* Reduced motion: nothing moves, things crossfade instead. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms;
+    --dur-gate: 200ms;
+    --ease-spring: var(--ease-out);
+    --motion-distance: 0;
+  }
+}
+
+/* Small screens: lighter blur (cheaper on mid-range phones). */
+@media (max-width: 640px) {
+  :root {
+    --glass-2-blur: 12px;
+    --glass-3-blur: 16px;
+  }
+}

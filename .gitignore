@@ -11,3 +11,6 @@ dist/
 .DS_Store
 coverage/
 .secrets/
+
+# Brand exploration rounds kept locally (renders of earlier iterations)
+brand/3d/renders/iterations/

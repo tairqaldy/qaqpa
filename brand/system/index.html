@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qaqpa design system</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Styleguide layout only (sg-*). Not part of the system. */
+.sg-wrap { max-width: 1280px; margin: 0 auto; padding: 0 64px 120px; }
+.sg-top { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; }
+.sg-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 80px; padding: 72px 0 96px; align-items: start; }
+.sg-principles { counter-reset: p; display: flex; flex-direction: column; }
+.sg-principles li { counter-increment: p; display: grid; grid-template-columns: 32px 1fr; gap: 4px 12px; padding: 14px 0; border-top: 1px solid var(--line-1); }
+.sg-principles li::before { content: counter(p, decimal-leading-zero); grid-row: span 2; font: 500 11px/1.9 var(--font-mono); color: var(--text-3); letter-spacing: .06em; }
+.sg-principles b { font-weight: 500; font-size: 15px; }
+.sg-principles span { color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.sg-section { padding-top: 64px; }
+.sg-section > header { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 48px; padding-bottom: 24px; border-bottom: 1px solid var(--line-2); }
+.sg-section > header p { color: var(--text-2); max-width: 62ch; font-size: 15px; }
+.sg-spec { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 48px; padding: 40px 0; border-bottom: 1px solid var(--line-1); }
+.sg-meta { display: flex; flex-direction: column; gap: 14px; }
+.sg-meta code { font: 12px/1.6 var(--font-mono); color: var(--text-3); }
+.sg-meta dl { display: grid; gap: 10px; margin: 4px 0 0; }
+.sg-meta dt { font: 500 11px/1 var(--font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+.sg-meta dd { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.sg-stage { align-self: start; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-1); border-radius: 22px; overflow: hidden; }
+.sg-stage[data-layout="stack"] { grid-template-columns: 1fr; }
+.sg-stage > template { display: none; }
+.sg-pane { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 44px 32px 32px; min-width: 0; color: var(--text-1); }
+.sg-pane.light { border-left: 1px solid var(--line-1); }
+.sg-stage[data-layout="stack"] .sg-pane.light { border-left: 0; border-top: 1px solid var(--line-1); }
+.sg-stage[data-align="stretch"] .sg-pane { align-items: stretch; }
+.sg-stage[data-align="center"] .sg-pane { align-items: center; justify-content: center; }
+.sg-pane__label { position: absolute; top: 14px; left: 32px; font: 500 10px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.sg-pane .q-overlay { position: absolute; }
+.sg-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.sg-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; width: 100%; }
+.sg-swatch { display: flex; flex-direction: column; gap: 6px; }
+.sg-swatch i { display: block; height: 48px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.sg-swatch b { font: 500 12px/1.2 var(--font-mono); }
+.sg-swatch small { font: 11px/1.2 var(--font-mono); color: var(--text-3); }
+.sg-type { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 16px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--line-1); }
+.sg-type:last-child { border-bottom: 0; }
+.sg-type small { font: 11px/1.4 var(--font-mono); color: var(--text-3); text-align: right; white-space: nowrap; }
+.sg-space { display: grid; grid-template-columns: 88px 1fr; align-items: center; gap: 12px; width: 100%; font: 12px var(--font-mono); color: var(--text-3); }
+.sg-space i { display: block; height: 10px; border-radius: 3px; background: var(--text-1); opacity: .85; }
+.sg-radii { display: flex; flex-wrap: wrap; gap: 16px; }
+.sg-radii div { display: flex; flex-direction: column; gap: 8px; align-items: center; font: 11px var(--font-mono); color: var(--text-3); }
+.sg-radii i { width: 64px; height: 64px; border: 1px solid var(--line-3); background: var(--surface-2); }
+.sg-backdrop { position: relative; width: 100%; padding: 28px; border-radius: 18px; overflow: hidden;
+  background: linear-gradient(90deg, #ffffff 0 34%, #0a0a0a 34% 67%, #8a847f 67%); }
+.sg-backdrop .glass { padding: 18px 20px; }
+.sg-elev { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; width: 100%; }
+.sg-elev div { height: 72px; border-radius: 14px; background: var(--surface-1); border: 1px solid var(--line-1); display: grid; place-items: center; font: 11px var(--font-mono); color: var(--text-3); }
+.sg-motion { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sg-motion td { padding: 10px 0; border-bottom: 1px solid var(--line-1); }
+.sg-motion td:nth-child(2) { font-family: var(--font-mono); font-size: 13px; }
+.sg-motion td:last-child { color: var(--text-2); }
+.sg-foot { padding-top: 64px; color: var(--text-3); font-size: 13px; }
+</style>
+</head>
+<body class="q-app q-ambient">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <!-- Icons: lucide (ISC licence, lucide.dev). Brand mark: brand/mark-mono.svg (draft, swap when the new mark lands). -->
+  <defs>
+    <clipPath id="qm-l"><rect width="249" height="512"/></clipPath>
+    <clipPath id="qm-r"><rect x="263" width="249" height="512"/></clipPath>
+  </defs>
+  <symbol id="q-mark" viewBox="0 0 512 512">
+    <circle cx="256" cy="256" r="244" fill="none" stroke="currentColor" stroke-width="22"/>
+    <path clip-path="url(#qm-l)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor" stroke="none"/>
+    <path clip-path="url(#qm-r)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor" stroke="none"/>
+    <rect x="136" y="396" width="240" height="12" rx="6" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></symbol>
+</svg>
+<div class="sg-wrap">
+
+  <div class="sg-top">
+    <span class="q-logo"><svg class="q-logo__mark" aria-hidden="true"><use href="#q-mark"/></svg>Qaqpa <span class="q-logo__sub">design system 0.1</span></span>
+    <div class="q-cluster">
+      <a class="q-link q-body-sm" href="examples/checkout.html">Checkout example</a>
+      <a class="q-link q-body-sm" href="examples/dashboard.html">Dashboard example</a>
+    </div>
+  </div>
+
+  <section class="sg-hero">
+    <div class="q-stack q-stack--6">
+      <span class="q-eyebrow">Tokens · glass · components</span>
+      <h1 class="q-display-xl">Black, white and one gold.</h1>
+      <p class="q-body q-text-2 q-measure">Glass for the frame, solid for the money. One set of tokens and components for the checkout, the pass, Kepil deals and the creator dashboard, in Russian, Kazakh and English.</p>
+      <p class="q-caption q-text-3 q-mono">tokens.css → glass.css → components.css · tailwind-theme.css for Tailwind v4</p>
+    </div>
+    <div class="q-stack q-stack--3">
+      <span class="q-eyebrow">Principles</span>
+      <ol class="sg-principles">
+        <li><b>Glass is the frame, solid is the content.</b><span>Header, status dock, toasts and sheets are glass. Amounts, addresses, the QR and tables sit on solid surfaces. At most two glass surfaces on a payment screen.</span></li>
+        <li><b>Plain blur and saturate, nothing more.</b><span>No SVG refraction (Chromium only). The fallback is a solid surface. 12px blur on phones, and never blur over a scrolling list.</span></li>
+        <li><b>The exact ZEC amount is the anchor.</b><span>It never changes silently. Say "received" only at Confirmed. Instructions stay visible until then. The timer is plain mm:ss. The QR and "Open in wallet" carry the same ZIP-321 URI.</span></li>
+        <li><b>One primary action per screen.</b><span>The dashboard shows one big tenge number, three small ones and one ledger. No charts, tickers or balances in the first view.</span></li>
+        <li><b>Motion confirms, never decorates.</b><span>120 to 200ms ease-out for small things, one calm spring for the gate. Reduced motion means a crossfade. Nothing loops on a payment screen.</span></li>
+        <li><b>Gold means confirmed money.</b><span>Nothing else is gold: not buttons, not links, not the brand. A warning is a dashed line, never a second yellow.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===================================================== FOUNDATIONS -->
+  <section class="sg-section">
+    <header><h2 class="q-title-1">Foundations</h2><p>Every value lives in <code class="q-mono">tokens.css</code>. Dark is the default; add <code class="q-mono">.light</code> to any element to switch its subtree. Each pane below renders the same markup in both themes.</p></header>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Colour</h3>
+        <code>--surface-0…3 --line-1…3 --text-1…3 --money --danger --focus</code>
+        <dl><dt>Use when</dt><dd>Always through the role: surface, line, text. Text-3 still passes 4.5:1 on surface-2.</dd>
+        <dt>Don't</dt><dd>Use raw hex in components, or gold for anything that is not confirmed money.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack"><template>
+        <div class="sg-swatches">
+          <div class="sg-swatch"><i style="background:var(--surface-0)"></i><b>surface-0</b><small data-var="--surface-0"></small></div>
+          <div class="sg-swatch"><i style="background:var(--surface-1)"></i><b>surface-1</b><small data-var="--surface-1"></small></div>
+          <div class="sg-swatch"><i style="background:var(--surface-2)"></i><b>surface-2</b><small data-var="--surface-2"></small></div>
+          <div class="sg-swatch"><i style="background:var(--surface-3)"></i><b>surface-3</b><small data-var="--surface-3"></small></div>
+          <div class="sg-swatch"><i style="background:var(--text-1)"></i><b>text-1</b><small data-var="--text-1"></small></div>
+          <div class="sg-swatch"><i style="background:var(--text-2)"></i><b>text-2</b><small data-var="--text-2"></small></div>
+          <div class="sg-swatch"><i style="background:var(--text-3)"></i><b>text-3</b><small data-var="--text-3"></small></div>
+          <div class="sg-swatch"><i style="background:var(--line-3)"></i><b>line-3</b><small data-var="--line-3"></small></div>
+          <div class="sg-swatch"><i style="background:var(--money)"></i><b>money</b><small data-var="--money-ink"></small></div>
+          <div class="sg-swatch"><i style="background:var(--danger)"></i><b>danger</b><small data-var="--danger"></small></div>
+          <div class="sg-swatch"><i style="background:var(--focus)"></i><b>focus</b><small data-var="--focus"></small></div>
+          <div class="sg-swatch"><i style="background:var(--qr-paper)"></i><b>qr-paper</b><small data-var="--qr-paper"></small></div>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Type</h3>
+        <code>.q-display-xl .q-display .q-title-1 .q-title-2 .q-heading .q-body .q-body-sm .q-caption .q-eyebrow .q-mono</code>
+        <dl><dt>Use when</dt><dd>Instrument Serif for titles of 22px and up. Geist for all UI. Geist Mono for ZEC, addresses, pass numbers and eyebrows. Tenge in Geist with tabular figures.</dd>
+        <dt>Don't</dt><dd>Bold the serif, set body text in mono, or use a decimal comma in ZEC.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack" data-align="stretch"><template>
+        <div class="sg-type"><span class="q-display">You're in</span><small>display 44/1.04 serif</small></div>
+        <div class="sg-type"><span class="q-title-1">Join the channel</span><small>title-1 32/1.08 serif</small></div>
+        <div class="sg-type"><span class="q-title-2">Insider KZ</span><small>title-2 26/1.12 serif</small></div>
+        <div class="sg-type"><span class="q-heading">Now transfer the channel</span><small>heading 17/1.35 sans 500</small></div>
+        <div class="sg-type"><span class="q-body">Kepil holds the money until the bot sees the buyer as the owner.</span><small>body 16/1.5 sans</small></div>
+        <div class="sg-type"><span class="q-caption q-text-2">Testnet demo. Qaqpa sees that pass 1001 was paid, not who paid it.</span><small>caption 12.5/1.4 sans</small></div>
+        <div class="sg-type"><span class="q-eyebrow">Pass 1001 · Insider KZ</span><small>eyebrow 11 mono caps +.09em</small></div>
+        <div class="sg-type"><span class="q-amount q-amount--xl"><span class="q-amount__value">0.00632762<span class="q-amount__unit">ZEC</span></span></span><small>amount-xl 40 mono, tabular, dot</small></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Space and radius</h3>
+        <code>--space-1…24 (4-pt)  --radius-xs sm md lg xl pill</code>
+        <dl><dt>Use when</dt><dd>Inside a control 4 to 12, inside a card 16 to 24, between cards 12 on a phone and 24 on desktop. Inner radius = outer radius − padding.</dd>
+        <dt>Don't</dt><dd>Invent in-between values like 18 or 22 for spacing.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="q-stack q-stack--2" style="width:100%">
+          <div class="sg-space">space-1 · 4<i style="width:4px"></i></div>
+          <div class="sg-space">space-2 · 8<i style="width:8px"></i></div>
+          <div class="sg-space">space-3 · 12<i style="width:12px"></i></div>
+          <div class="sg-space">space-4 · 16<i style="width:16px"></i></div>
+          <div class="sg-space">space-6 · 24<i style="width:24px"></i></div>
+          <div class="sg-space">space-8 · 32<i style="width:32px"></i></div>
+          <div class="sg-space">space-12 · 48<i style="width:48px"></i></div>
+          <div class="sg-space">space-16 · 64<i style="width:64px"></i></div>
+        </div>
+        <div class="sg-radii">
+          <div><i style="border-radius:var(--radius-sm)"></i>sm 10</div>
+          <div><i style="border-radius:var(--radius-md)"></i>md 14</div>
+          <div><i style="border-radius:var(--radius-lg)"></i>lg 22</div>
+          <div><i style="border-radius:var(--radius-xl)"></i>xl 30</div>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Glass and elevation</h3>
+        <code>.glass .glass--raised .glass--inset  --shadow-1…3</code>
+        <dl><dt>Use when</dt><dd>Header, status dock, segmented control, toast, dialog, sheet. Tested here over white, black and grey: text keeps 4.5:1 in the worst case.</dd>
+        <dt>Don't</dt><dd>Put an amount, address, QR or form on glass. Nest more than two levels.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack"><template>
+        <div class="sg-backdrop">
+          <div class="q-cluster" style="--gap:16px">
+            <div class="glass"><p class="q-heading">Default</p><p class="q-caption q-text-2">Header, dock</p></div>
+            <div class="glass glass--raised"><p class="q-heading">Raised</p><p class="q-caption q-text-2">Toast, dialog, sheet</p></div>
+            <div class="glass"><p class="q-heading">Nested</p><div class="glass" style="margin-top:10px;padding:10px 12px"><p class="q-caption q-text-2">Second level: no blur</p></div></div>
+          </div>
+        </div>
+        <div class="sg-elev">
+          <div style="box-shadow:var(--shadow-1)">shadow-1 · controls</div>
+          <div style="box-shadow:var(--shadow-2)">shadow-2 · pass, toast</div>
+          <div style="box-shadow:var(--shadow-3)">shadow-3 · dialog</div>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Motion</h3>
+        <code>--dur-* --ease-out --ease-in --ease-spring --motion-distance</code>
+        <dl><dt>Use when</dt><dd>A change needs confirming: pressed, selected, copied, arrived. Multiply every translate by --motion-distance so reduced motion becomes a crossfade.</dd>
+        <dt>Don't</dt><dd>Loop anything on a payment screen, animate blur, or use the spring for anything but the gate.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack"><template>
+        <table class="sg-motion">
+          <tr><td>instant</td><td>90ms ease-out</td><td>Press: scale .98</td></tr>
+          <tr><td>fast</td><td>120ms ease-out</td><td>Hover, colour, focus</td></tr>
+          <tr><td>base</td><td>180ms ease-out</td><td>Selected tile, copied, segmented control</td></tr>
+          <tr><td>slow</td><td>240ms ease-out</td><td>Toast, dialog, sheet in and out</td></tr>
+          <tr><td>gate</td><td>640ms spring, ~4% overshoot</td><td>The gate on "You're in", once. Reduced motion: 200ms crossfade</td></tr>
+        </table>
+      </template></div>
+    </div>
+  </section>
+
+  <!-- ====================================================== COMPONENTS -->
+  <section class="sg-section">
+    <header><h2 class="q-title-1">Components</h2><p>Class names are <code class="q-mono">.q-block__part--variant</code>; state is <code class="q-mono">.is-*</code> or ARIA. Icons are lucide, inline, class <code class="q-mono">q-icon</code>. Numbers come from <code class="q-mono">docs/api-examples</code>.</p></header>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Button</h3>
+        <code>.q-btn --primary --secondary --ghost --danger --sm --lg --block .is-loading :disabled</code>
+        <dl><dt>Use when</dt><dd>Primary for the one thing the screen is for (Open in wallet, Open Telegram). Secondary and ghost for everything else.</dd>
+        <dt>Don't</dt><dd>Put two primaries on one screen, or use danger for anything that can be undone.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="sg-row">
+          <button class="q-btn q-btn--primary"><svg class="q-icon" aria-hidden="true"><use href="#i-wallet"/></svg>Open in wallet</button>
+          <button class="q-btn q-btn--secondary">Change plan</button>
+        </div>
+        <div class="sg-row">
+          <button class="q-btn q-btn--ghost">Cancel</button>
+          <button class="q-btn q-btn--danger"><svg class="q-icon" aria-hidden="true"><use href="#i-trash"/></svg>Delete my data</button>
+        </div>
+        <div class="sg-row">
+          <button class="q-btn q-btn--primary is-loading" aria-busy="true"><svg class="q-icon q-spinner" aria-hidden="true"><use href="#i-loader"/></svg>Checking</button>
+          <button class="q-btn q-btn--primary" disabled>Quote expired</button>
+          <button class="q-btn q-btn--secondary q-btn--sm">Small</button>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Icon button</h3>
+        <code>.q-icon-btn --ghost</code>
+        <dl><dt>Use when</dt><dd>A well-known action with no room for a label: close, copy, more. Always 44 by 44 and an aria-label.</dd>
+        <dt>Don't</dt><dd>Use it for the main action or for an icon people might not recognise.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="sg-row">
+          <button class="q-icon-btn" aria-label="Copy"><svg class="q-icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+          <button class="q-icon-btn" aria-label="Download"><svg class="q-icon" aria-hidden="true"><use href="#i-download"/></svg></button>
+          <button class="q-icon-btn q-icon-btn--ghost" aria-label="Close"><svg class="q-icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Input</h3>
+        <code>.q-field .q-label .q-input --mono .q-hint .q-error .is-invalid</code>
+        <dl><dt>Use when</dt><dd>The creator types: plan price, channel, deal terms. 48px tall, 16px text so iOS doesn't zoom.</dd>
+        <dt>Don't</dt><dd>Ask subscribers to type anything on checkout. Use placeholder text as the label.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <label class="q-field"><span class="q-label">Price per month, ₸</span><input class="q-input" value="2 000" inputmode="numeric"><span class="q-hint">Subscribers pay the ZEC equivalent at the day's rate.</span></label>
+        <label class="q-field is-invalid"><span class="q-label">Channel</span><input class="q-input q-input--mono" value="qaqpa_demo_channel"><span class="q-error"><svg class="q-icon" aria-hidden="true"><use href="#i-alert"/></svg>Start with @, like @qaqpa_demo_channel.</span></label>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Copy field</h3>
+        <code>.q-copy .q-copy__value(--amount) .q-copy__mid .q-copy__btn .is-copied</code>
+        <dl><dt>Use when</dt><dd>Next to every QR: the full address (start and end bright, the middle dimmed, the parts people check) and the exact amount.</dd>
+        <dt>Don't</dt><dd>Truncate an address with an ellipsis, or put it on glass.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-field"><span class="q-label">Address (shielded)</span>
+          <div class="q-copy"><code class="q-copy__value">utest1su0c<span class="q-copy__mid">tvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lef</span>wja33yy</code>
+            <button class="q-copy__btn" aria-label="Copy address"><svg class="q-icon q-icon--copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="q-icon q-icon--done" aria-hidden="true"><use href="#i-check"/></svg><span class="q-copy__done">Copied</span></button></div></div>
+        <div class="q-field"><span class="q-label">Amount · copied</span>
+          <div class="q-copy is-copied"><code class="q-copy__value q-copy__value--amount">0.00632762</code>
+            <button class="q-copy__btn" aria-label="Copy amount"><svg class="q-icon q-icon--copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="q-icon q-icon--done" aria-hidden="true"><use href="#i-check"/></svg><span class="q-copy__done">Copied</span></button></div></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Amount</h3>
+        <code>.q-amount --2xl --xl --lg --sm --tenge --confirmed --center  __label __value __unit __sub</code>
+        <dl><dt>Use when</dt><dd>The number to send (xl, ZEC, mono) and the confirmed total (gold). ZEC to 8 places exactly as the API sends it, with a dot. Tenge: 2 000 ₸.</dd>
+        <dt>Don't</dt><dd>Round or reformat the ZEC people must send, or colour an unconfirmed amount gold.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="q-amount q-amount--xl"><span class="q-amount__label">Send exactly</span><span class="q-amount__value">0.00632762<span class="q-amount__unit">ZEC</span></span><span class="q-amount__sub">2 000 ₸ at today's rate</span></div>
+        <div class="q-amount q-amount--lg q-amount--tenge q-amount--confirmed"><span class="q-amount__label">Paid</span><span class="q-amount__value">2 000<span class="q-amount__unit">₸</span></span><span class="q-amount__sub q-mono">0.00632762 ZEC · 3 confirmations</span></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Status stepper and timeline</h3>
+        <code>.q-stepper .q-step .is-done .is-current .is-money · .q-status .q-dot--live · .q-timeline</code>
+        <dl><dt>Use when</dt><dd>Payment status (Waiting, Seen, Confirmed, You're in) and Kepil deals (vertical). The status line says exactly where things are: "Seen, 0 of 1 confirmations".</dd>
+        <dt>Don't</dt><dd>Add an "I paid" button, loop the bar, or say "received" before Confirmed.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-stack q-stack--3">
+          <ol class="q-stepper">
+            <li class="q-step is-done"><span class="q-step__bar"></span><span class="q-step__label">Waiting</span></li>
+            <li class="q-step is-current" aria-current="step"><span class="q-step__bar"></span><span class="q-step__label">Seen</span></li>
+            <li class="q-step"><span class="q-step__bar"></span><span class="q-step__label">Confirmed</span></li>
+            <li class="q-step"><span class="q-step__bar"></span><span class="q-step__label">You're in</span></li>
+          </ol>
+          <p class="q-status"><span class="q-dot q-dot--live"></span>Seen, 0 of 1 confirmations</p>
+        </div>
+        <div class="q-stack q-stack--3">
+          <ol class="q-stepper">
+            <li class="q-step is-done is-money"><span class="q-step__bar"></span><span class="q-step__label">Waiting</span></li>
+            <li class="q-step is-done is-money"><span class="q-step__bar"></span><span class="q-step__label">Seen</span></li>
+            <li class="q-step is-done is-money"><span class="q-step__bar"></span><span class="q-step__label">Confirmed</span></li>
+            <li class="q-step is-current"><span class="q-step__bar"></span><span class="q-step__label">You're in</span></li>
+          </ol>
+          <p class="q-status"><span class="q-dot q-dot--money"></span>Received 0.00632762 ZEC</p>
+        </div>
+        <ol class="q-timeline">
+          <li class="q-timeline__item is-done"><span class="q-timeline__node"><svg class="q-icon" aria-hidden="true"><use href="#i-check"/></svg></span><span class="q-timeline__title">Agreed</span><span class="q-timeline__meta">16:24</span></li>
+          <li class="q-timeline__item is-money"><span class="q-timeline__node"><svg class="q-icon" aria-hidden="true"><use href="#i-check"/></svg></span><span class="q-timeline__title">Held by Kepil</span><span class="q-timeline__meta">16:41</span><span class="q-timeline__sub">0.05 ZEC · 10 confirmations</span></li>
+          <li class="q-timeline__item is-current"><span class="q-timeline__node"></span><span class="q-timeline__title">Ownership moved</span><span class="q-timeline__meta">by 20:00</span></li>
+          <li class="q-timeline__item"><span class="q-timeline__node"></span><span class="q-timeline__title">Released to you</span><span class="q-timeline__meta"></span></li>
+        </ol>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Badge</h3>
+        <code>.q-badge --solid --strong --warn --money --danger · .q-dot</code>
+        <dl><dt>Use when</dt><dd>A short state next to a title: TESTNET (dashed, a caution), ACTIVE, PAID, EXPIRED. Two words at most.</dd>
+        <dt>Don't</dt><dd>Make a badge clickable, or line up more than two side by side.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="sg-row">
+          <span class="q-badge q-badge--warn">Testnet</span>
+          <span class="q-badge q-badge--strong"><span class="q-dot"></span>Active</span>
+          <span class="q-badge q-badge--money">Paid</span>
+        </div>
+        <div class="sg-row">
+          <span class="q-badge">Seller</span>
+          <span class="q-badge q-badge--solid">Grace · 2 days</span>
+          <span class="q-badge q-badge--danger">Expired</span>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Card and note</h3>
+        <code>.q-card --lg --flush __head __titles __title __heading __section · .q-note</code>
+        <dl><dt>Use when</dt><dd>Card: any block of content, solid, one topic each. Note: calm, non-urgent information (privacy, testnet, how renewals work).</dd>
+        <dt>Don't</dt><dd>Nest a card in a card, or use a note for errors.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-card">
+          <div class="q-card__head"><div class="q-card__titles"><span class="q-eyebrow">Kepil #7</span><h4 class="q-card__title">Channel @qaqpa_demo_channel</h4></div><span class="q-badge">Seller</span></div>
+          <dl class="q-kv"><dt>Price</dt><dd>0.05 ZEC</dd><dt>Fee</dt><dd>0.0005 ZEC</dd><dt>You get</dt><dd>0.0495 ZEC</dd></dl>
+        </div>
+        <p class="q-note"><svg class="q-icon" aria-hidden="true"><use href="#i-info"/></svg>Testnet demo. If ownership doesn't move by 20 Dec, 20:00, Kepil returns the money to the buyer.</p>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">List row</h3>
+        <code>.q-list .q-row --lead __lead __main __title __meta __end __value __sub · .q-kv</code>
+        <dl><dt>Use when</dt><dd>Payment history, plans, members. Label left, number right, one optional line under each.</dd>
+        <dt>Don't</dt><dd>Show addresses in history, or add a third line.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-list">
+          <div class="q-row q-row--lead"><span class="q-row__lead"><svg class="q-icon" aria-hidden="true"><use href="#i-receipt"/></svg></span><div class="q-row__main"><span class="q-row__title">19 Dec 2026, 10:00</span><span class="q-row__meta">2 confirmations</span></div><div class="q-row__end"><span class="q-row__value">0.003 ZEC</span><span class="q-row__sub">948.23 ₸</span></div></div>
+          <div class="q-row q-row--lead"><span class="q-row__lead"><svg class="q-icon" aria-hidden="true"><use href="#i-receipt"/></svg></span><div class="q-row__main"><span class="q-row__title">19 Dec 2026, 10:00</span><span class="q-row__meta">1 confirmation</span></div><div class="q-row__end"><span class="q-row__value">0.0033276 ZEC</span><span class="q-row__sub">1 051.77 ₸</span></div></div>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Segmented control</h3>
+        <code>.q-seg (+ .glass .glass--pill) .q-seg__btn[aria-pressed]</code>
+        <dl><dt>Use when</dt><dd>Two to four views of the same data: ₸ | ZEC, RU | KZ | EN, Month | Year.</dd>
+        <dt>Don't</dt><dd>Use it to trigger actions, or for more than four options.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="q-seg glass glass--pill" role="group" aria-label="Currency"><button class="q-seg__btn" aria-pressed="true">₸</button><button class="q-seg__btn" aria-pressed="false">ZEC</button></div>
+        <div class="q-seg" role="group" aria-label="Language"><button class="q-seg__btn" aria-pressed="false">RU</button><button class="q-seg__btn" aria-pressed="true">KZ</button><button class="q-seg__btn" aria-pressed="false">EN</button></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Plan tiles</h3>
+        <code>.q-plans --row .q-plan __input __period __price __check</code>
+        <dl><dt>Use when</dt><dd>Choosing how long to pay for. A real radio group, two columns on a phone, four in a row on desktop.</dd>
+        <dt>Don't</dt><dd>Add "best value" ribbons or strike-through prices.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-plans" role="radiogroup" aria-label="Plan">
+          <label class="q-plan"><input class="q-plan__input" type="radio" name="plan" checked><span class="q-plan__period">1 month</span><span class="q-plan__price">2 000 ₸</span><span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span></label>
+          <label class="q-plan"><input class="q-plan__input" type="radio" name="plan"><span class="q-plan__period">3 months</span><span class="q-plan__price">6 000 ₸</span><span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span></label>
+          <label class="q-plan"><input class="q-plan__input" type="radio" name="plan"><span class="q-plan__period">12 months</span><span class="q-plan__price">24 000 ₸</span><span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span></label>
+          <label class="q-plan"><input class="q-plan__input" type="radio" name="plan"><span class="q-plan__period">Forever</span><span class="q-plan__price">15 000 ₸</span><span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span></label>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">QR frame</h3>
+        <code>.q-qr --lg · .q-qr-block --stack</code>
+        <dl><dt>Use when</dt><dd>Every payment: white paper, dark ink, quiet zone built in, in both themes. Encodes the same ZIP-321 URI as "Open in wallet".</dd>
+        <dt>Don't</dt><dd>Tint it, put it on glass, add a logo in the middle, or show it without the copy fields.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-qr-block"><span class="q-qr"><img src="assets/qr-placeholder.svg" alt="QR code placeholder"></span><div class="q-stack q-stack--2"><p class="q-heading">Scan to pay</p><p class="q-caption q-text-2">With Zingo or Zashi. Same address, amount and memo as below.</p></div></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Pass</h3>
+        <code>.q-pass __main __top __title __grid __stub __number · .q-flap __d __sep</code>
+        <dl><dt>Use when</dt><dd>The pass page and "You're in": the pass as an object, with a perforated stub. Optional tilt via --rx and --ry. Keep the plain date for screen readers.</dd>
+        <dt>Don't</dt><dd>Use rainbow holo, or show more than one pass at a time.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <article class="q-pass" aria-label="Qaqpa pass 1001, Insider KZ, active until 18 January 2027">
+          <div class="q-pass__main">
+            <div class="q-pass__top">
+              <div><span class="q-eyebrow">Qaqpa pass</span><h4 class="q-pass__title">Insider KZ</h4></div>
+              <span class="q-badge q-badge--strong"><span class="q-dot"></span>Active</span>
+            </div>
+            <dl class="q-pass__grid">
+              <div><dt>Valid until</dt><dd><span class="q-flap" aria-hidden="true"><span class="q-flap__d">1</span><span class="q-flap__d">8</span><span class="q-flap__sep">.</span><span class="q-flap__d">0</span><span class="q-flap__d">1</span><span class="q-flap__sep">.</span><span class="q-flap__d">2</span><span class="q-flap__d">7</span></span><span class="q-sr-only">18 January 2027</span></dd></div>
+              <div><dt>Plan</dt><dd>1 month</dd></div>
+            </dl>
+          </div>
+          <div class="q-pass__stub">
+            <span class="q-pass__number">№ 1001</span>
+            <span class="q-pass__paid"><span class="q-pass__paid-label">Paid</span><span class="q-money">2 000 ₸</span></span>
+          </div>
+        </article>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Timer chip</h3>
+        <code>.q-timer --low --expired</code>
+        <dl><dt>Use when</dt><dd>How long the quoted ZEC amount holds. Plain mm:ss. Dashed under five minutes; says so at zero and offers a new quote.</dd>
+        <dt>Don't</dt><dd>Flip-animate the digits, turn it red early, or count milliseconds.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="sg-row">
+          <span class="q-timer"><svg class="q-icon" aria-hidden="true"><use href="#i-clock"/></svg>29:56</span>
+          <span class="q-timer q-timer--low"><svg class="q-icon" aria-hidden="true"><use href="#i-clock"/></svg>04:12</span>
+          <span class="q-timer q-timer--expired"><svg class="q-icon" aria-hidden="true"><use href="#i-clock"/></svg>Expired</span>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Toast</h3>
+        <code>.q-toast (+ .glass .glass--raised) __text · .q-toast-region</code>
+        <dl><dt>Use when</dt><dd>Confirming something the person just did elsewhere on the page: "Address copied", "Plan saved". One at a time.</dd>
+        <dt>Don't</dt><dd>Announce payment status in a toast (the stepper does that), or stack toasts.</dd></dl>
+      </div>
+      <div class="sg-stage"><template>
+        <div class="q-toast glass glass--raised" role="status"><svg class="q-icon" aria-hidden="true"><use href="#i-circle-check"/></svg><span class="q-toast__text">Plan saved</span></div>
+        <div class="q-toast glass glass--raised" role="status"><svg class="q-icon" aria-hidden="true"><use href="#i-copy"/></svg><span class="q-toast__text">Address copied</span><button class="q-btn q-btn--ghost q-btn--sm">Undo</button></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Empty state</h3>
+        <code>.q-empty __icon __title __body</code>
+        <dl><dt>Use when</dt><dd>A list with nothing in it yet. Say what will appear and give one way forward.</dd>
+        <dt>Don't</dt><dd>Use illustrations, jokes or more than one button.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-empty"><span class="q-empty__icon"><svg class="q-icon" aria-hidden="true"><use href="#i-inbox"/></svg></span><p class="q-empty__title">No payments yet</p><p class="q-empty__body">When someone pays for a pass, it shows here with the amount and the date.</p><button class="q-btn q-btn--secondary q-btn--sm">Copy pass link</button></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Skeleton</h3>
+        <code>.q-skeleton --title --amount --block --circle</code>
+        <dl><dt>Use when</dt><dd>The shape of the content is known and it takes over 300ms. Pulses four times, then holds still.</dd>
+        <dt>Don't</dt><dd>Skeleton the ZEC amount after it was shown once, or shimmer forever.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-card"><span class="q-skeleton q-skeleton--title"></span><span class="q-skeleton q-skeleton--amount"></span><span class="q-skeleton" style="width:45%"></span></div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Dialog and sheet</h3>
+        <code>.q-overlay --sheet · .q-dialog / .q-sheet (+ .glass .glass--raised) __title __body __actions __grabber</code>
+        <dl><dt>Use when</dt><dd>Confirming something that cannot be undone (Delete my data, Release, Refund). Sheet on phones, dialog on desktop.</dd>
+        <dt>Don't</dt><dd>Open one on page load, or put the payment QR in one.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack"><template>
+        <div style="position:relative;width:100%;height:280px;border-radius:14px;overflow:hidden;background:var(--surface-1)">
+          <div class="q-overlay" style="animation:none">
+            <div class="q-dialog glass glass--raised" role="dialog" aria-label="Delete my data" style="animation:none">
+              <h4 class="q-dialog__title">Delete your data?</h4>
+              <p class="q-dialog__body">Pass 1001 and its payment history will be removed. The channel stays until the pass ends. This can't be undone.</p>
+              <div class="q-dialog__actions"><button class="q-btn q-btn--ghost">Keep</button><button class="q-btn q-btn--danger">Delete</button></div>
+            </div>
+          </div>
+        </div>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Gate</h3>
+        <code>.q-gate .is-open __door--l __door--r __coin</code>
+        <dl><dt>Use when</dt><dd>Once, when the bot lets someone in. The only spring and the only motion over 240ms. Reduced motion: the doors fade.</dd>
+        <dt>Don't</dt><dd>Replay it on its own, loop it, or use it anywhere else.</dd></dl>
+      </div>
+      <div class="sg-stage" data-align="stretch"><template>
+        <div class="q-gate is-open"><span class="q-gate__door q-gate__door--l"></span><span class="q-gate__door q-gate__door--r"></span><span class="q-gate__coin"><svg aria-hidden="true"><use href="#q-mark"/></svg></span></div>
+        <h4 class="q-display q-center" style="width:100%">You're in</h4>
+      </template></div>
+    </div>
+
+    <div class="sg-spec">
+      <div class="sg-meta">
+        <h3 class="q-heading">Stat and table</h3>
+        <code>.q-stats .q-stat __label __value __sub · .q-table .is-num</code>
+        <dl><dt>Use when</dt><dd>Creator pages. One hero figure (.q-amount--2xl), up to three stats, then the ledger. Tenge right-aligned, tabular.</dd>
+        <dt>Don't</dt><dd>Show ₸ and ZEC in every row (the segmented control switches), or add charts to the first view.</dd></dl>
+      </div>
+      <div class="sg-stage" data-layout="stack" data-align="stretch"><template>
+        <div class="q-stats">
+          <div class="q-stat"><span class="q-stat__label">Members</span><span class="q-stat__value">48</span><span class="q-stat__sub">11 new · 9 renewed</span></div>
+          <div class="q-stat"><span class="q-stat__label">Kepil fees</span><span class="q-stat__value">3 279 ₸</span><span class="q-stat__sub">2 released · 1 open</span></div>
+          <div class="q-stat"><span class="q-stat__label">AI cost</span><span class="q-stat__value">0.6%</span><span class="q-stat__sub">of income</span></div>
+        </div>
+      </template></div>
+    </div>
+  </section>
+
+  <p class="sg-foot">Qaqpa design system 0.1 · Fonts: Instrument Serif, Geist, Geist Mono (SIL OFL 1.1) · Icons: lucide (ISC) · QR is a placeholder · Mark is a draft.</p>
+</div>
+
+<script>
+// Styleguide only: render each demo twice, dark and light, from one template.
+document.querySelectorAll('.sg-stage').forEach((stage, n) => {
+  const tpl = stage.querySelector('template');
+  ['dark', 'light'].forEach(mode => {
+    const pane = document.createElement('div');
+    pane.className = 'sg-pane q-ambient' + (mode === 'light' ? ' light' : '');
+    pane.innerHTML = '<span class="sg-pane__label">' + mode + '</span>';
+    pane.appendChild(tpl.content.cloneNode(true));
+    pane.querySelectorAll('input[name]').forEach(i => { i.name += '-' + n + '-' + mode; });
+    stage.appendChild(pane);
+  });
+});
+document.querySelectorAll('[data-var]').forEach(el => {
+  el.textContent = getComputedStyle(el).getPropertyValue(el.dataset.var).trim();
+});
+</script>
+</body>
+</html>

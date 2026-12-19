@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Qaqpa: double door in plan, swung open">
+  <title>Qaqpa: double door in plan, swung open</title>
+  <g fill="none" stroke="currentColor" transform="translate(0 16)">
+    <path stroke-width="44" d="M64 176H150V320M448 176H362V320"/>
+    <path stroke-width="22" d="M256 176A106 106 0 0 1 150 282M256 176A106 106 0 0 0 362 282"/>
+  </g>
+</svg>

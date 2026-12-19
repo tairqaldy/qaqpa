@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Qaqpa: lancet gate, chrome">
+  <title>Qaqpa: lancet gate, chrome</title>
+  <defs>
+    <linearGradient id="face" x1="0" y1="88" x2="0" y2="420" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset=".30" stop-color="#d6d3d1"/><stop offset=".52" stop-color="#6b6661"/><stop offset=".57" stop-color="#3a3633"/><stop offset=".74" stop-color="#a8a29e"/><stop offset="1" stop-color="#e7e5e4"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="64" x2="0" y2="448" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity=".9"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".15"/><stop offset="1" stop-color="#000000" stop-opacity=".5"/></linearGradient>
+    <radialGradient id="spec" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(190 130) rotate(35) scale(170 70)"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <clipPath id="m"><path d="M131 420V272A219 219 0 0 1 241 82.05V159A157 157 0 0 0 193 272V420ZM381 420V272A219 219 0 0 0 271 82.05V159A157 157 0 0 1 319 272V420Z"/></clipPath>
+  </defs>
+  <path d="M131 420V272A219 219 0 0 1 241 82.05V159A157 157 0 0 0 193 272V420ZM381 420V272A219 219 0 0 0 271 82.05V159A157 157 0 0 1 319 272V420Z" fill="url(#face)"/>
+  <g clip-path="url(#m)"><rect width="512" height="512" fill="url(#spec)"/></g>
+  <path d="M131 420V272A219 219 0 0 1 241 82.05V159A157 157 0 0 0 193 272V420ZM381 420V272A219 219 0 0 0 271 82.05V159A157 157 0 0 1 319 272V420Z" fill="none" stroke="url(#edge)" stroke-width="3" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,981 @@
+/* Qaqpa components. Import after tokens.css and glass.css.
+   Class names: .q-block, .q-block__part, .q-block--variant, state as .is-* or
+   ARIA ([aria-pressed], [aria-current], :disabled). Everything lives in
+   @layer components so Tailwind utilities can still override it.
+   Icons: lucide, inline SVG with class "q-icon". Never emoji. */
+
+@layer theme, base, components, utilities;
+
+/* ============================================================== base */
+@layer base {
+  .q-app,
+  .q-app * { box-sizing: border-box; }
+  .q-app {
+    margin: 0;
+    min-height: 100dvh;
+    color: var(--text-1);
+    background-color: var(--surface-0);
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    letter-spacing: var(--tr-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  .q-app :is(h1, h2, h3, h4, p, ol, ul, dl, dd, figure) { margin: 0; }
+  .q-app :is(ol, ul) { padding: 0; list-style: none; }
+  .q-app :is(button, input, select, textarea) { font: inherit; color: inherit; }
+  .q-app a { color: inherit; }
+  .q-app ::selection { background: var(--text-1); color: var(--surface-0); }
+}
+
+@layer components {
+  /* ============================================================ type
+     One class per role. Serif only at 22px and up. */
+  .q-display-xl { font: var(--fw-regular) var(--fs-display-xl)/var(--lh-display-xl) var(--font-display); letter-spacing: var(--tr-display-xl); text-wrap: balance; }
+  .q-display    { font: var(--fw-regular) var(--fs-display)/var(--lh-display) var(--font-display); letter-spacing: var(--tr-display); text-wrap: balance; }
+  .q-title-1    { font: var(--fw-regular) var(--fs-title-1)/var(--lh-title-1) var(--font-display); letter-spacing: var(--tr-title-1); text-wrap: balance; }
+  .q-title-2    { font: var(--fw-regular) var(--fs-title-2)/var(--lh-title-2) var(--font-display); letter-spacing: var(--tr-title-2); }
+  .q-heading    { font: var(--fw-medium) var(--fs-heading)/var(--lh-heading) var(--font-sans); letter-spacing: var(--tr-heading); }
+  .q-body       { font: var(--fw-regular) var(--fs-body)/var(--lh-body) var(--font-sans); letter-spacing: var(--tr-body); }
+  .q-body-sm    { font: var(--fw-regular) var(--fs-body-sm)/var(--lh-body-sm) var(--font-sans); letter-spacing: var(--tr-body-sm); }
+  .q-caption    { font: var(--fw-regular) var(--fs-caption)/var(--lh-caption) var(--font-sans); letter-spacing: var(--tr-caption); }
+  .q-eyebrow    { font: var(--fw-medium) var(--fs-eyebrow)/var(--lh-eyebrow) var(--font-mono); letter-spacing: var(--tr-eyebrow); text-transform: uppercase; color: var(--text-3); }
+  .q-mono       { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; }
+  .q-num        { font-variant-numeric: tabular-nums; }  /* tenge: sans + tabular. ZEC and addresses: .q-mono */
+  .q-text-2     { color: var(--text-2); }
+  .q-text-3     { color: var(--text-3); }
+  .q-money      { color: var(--money-ink); }
+  .q-danger     { color: var(--danger-ink); }
+  .q-measure    { max-width: 38ch; }
+  .q-center     { text-align: center; }
+  .q-sr-only    { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .q-icon {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .q-link {
+    color: var(--text-1);
+    text-decoration: underline;
+    text-decoration-color: var(--line-3);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    transition: text-decoration-color var(--dur-fast) var(--ease-out);
+  }
+  .q-link:hover { text-decoration-color: currentColor; }
+  .q-link--danger { color: var(--danger-ink); text-decoration-color: color-mix(in srgb, var(--danger-ink) 40%, transparent); }
+
+  :is(.q-link, .q-plan, .q-seg__btn, .q-disclosure > summary, .q-nav__item, .q-input, .q-copy__btn, .q-icon-btn, .q-btn):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* ========================================================== layout */
+  .q-stack { display: flex; flex-direction: column; gap: var(--gap, var(--space-4)); }
+  .q-stack--1 { --gap: var(--space-1); }
+  .q-stack--2 { --gap: var(--space-2); }
+  .q-stack--3 { --gap: var(--space-3); }
+  .q-stack--5 { --gap: var(--space-5); }
+  .q-stack--6 { --gap: var(--space-6); }
+  .q-stack--8 { --gap: var(--space-8); }
+  .q-stack--12 { --gap: var(--space-12); }
+  .q-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap, var(--space-3)); }
+  .q-cluster--nowrap { flex-wrap: nowrap; white-space: nowrap; --gap: var(--space-2); }
+  .q-spread { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+  .q-spread--top { align-items: flex-start; }
+  .q-divider { height: 1px; background: var(--line-1); border: 0; margin: 0; }
+
+  /* Subscriber pages: one column, 375 wide first. */
+  .q-page {
+    width: 100%;
+    max-width: 440px;
+    margin-inline: auto;
+    padding: var(--space-2) var(--space-4) var(--space-12);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .q-page > .q-header { margin-bottom: var(--space-2); }
+
+  /* Creator pages: sidebar + main, 1280 wide first. */
+  .q-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; }
+  .q-shell__side {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-4);
+    border-right: var(--border-1);
+  }
+  .q-shell__foot { margin-top: auto; }
+  .q-shell__main { padding: var(--space-10) var(--space-12) var(--space-16); max-width: 1080px; }
+  .q-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-6); align-items: start; }
+
+  /* ========================================================== header */
+  .q-header {
+    position: sticky;
+    top: var(--space-2);
+    z-index: var(--z-header);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 56px;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-radius: var(--radius-pill);
+  }
+
+  .q-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-1);
+    text-decoration: none;
+    font: var(--fw-regular) 24px/1 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .q-logo__mark { width: 24px; height: 24px; flex: none; }
+  .q-logo__sub { font: var(--fw-regular) var(--fs-body-sm)/1 var(--font-mono); color: var(--text-3); letter-spacing: 0; }
+
+  /* ========================================================== button
+     One primary per screen. Primary is white chrome (black in light). */
+  .q-btn {
+    --btn-h: var(--control-md);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--btn-h);
+    padding: 0 var(--space-5);
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-1);
+    font: var(--fw-medium) 15px/1 var(--font-sans);
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+  .q-btn .q-icon { font-size: var(--icon-md); }
+  .q-btn:active:not(:disabled, [aria-disabled="true"], .is-loading) { transform: scale(0.98); }
+
+  .q-btn--primary {
+    background: var(--chrome-fill);
+    color: var(--text-inverse);
+    box-shadow: var(--chrome-rim), var(--shadow-1);
+  }
+  .q-btn--primary:hover { background: var(--chrome-fill-hover); }
+
+  .q-btn--secondary { background: var(--surface-2); border-color: var(--line-2); }
+  .q-btn--secondary:hover { background: var(--surface-3); border-color: var(--line-3); }
+
+  .q-btn--ghost { color: var(--text-2); }
+  .q-btn--ghost:hover { color: var(--text-1); background: var(--surface-2); }
+
+  .q-btn--danger { color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+  .q-btn--danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+
+  .q-btn--sm { --btn-h: var(--control-sm); padding: 0 var(--space-4); font-size: 14px; }
+  .q-btn--sm::after { content: ""; position: absolute; inset: -4px 0; } /* 44px hit area */
+  .q-btn--lg { --btn-h: var(--control-lg); padding: 0 var(--space-6); font-size: 16px; }
+  .q-btn--block { width: 100%; }
+
+  .q-btn:disabled,
+  .q-btn[aria-disabled="true"] {
+    background: var(--surface-2);
+    border-color: var(--line-1);
+    color: var(--text-3);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  .q-btn--ghost:disabled { background: transparent; }
+
+  .q-btn.is-loading { cursor: progress; }
+  .q-btn.is-loading > .q-icon:not(.q-spinner) { display: none; }
+
+  .q-spinner { font-size: var(--icon-md); animation: q-spin 0.9s linear infinite; }
+  @keyframes q-spin { to { transform: rotate(360deg); } }
+
+  /* ===================================================== icon button */
+  .q-icon-btn {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: var(--tap);
+    height: var(--tap);
+    flex: none;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-1);
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+  .q-icon-btn .q-icon { font-size: var(--icon-md); }
+  .q-icon-btn:hover { background: var(--surface-3); border-color: var(--line-3); }
+  .q-icon-btn--ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+  .q-icon-btn--ghost:hover { background: var(--surface-2); color: var(--text-1); border-color: transparent; }
+
+  /* ========================================================== fields */
+  .q-field { display: flex; flex-direction: column; gap: var(--space-2); }
+  .q-label { font: var(--fw-medium) var(--fs-body-sm)/1.3 var(--font-sans); color: var(--text-2); }
+  .q-hint { font: var(--fw-regular) var(--fs-caption)/var(--lh-caption) var(--font-sans); color: var(--text-3); }
+  .q-error {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+    font: var(--fw-regular) var(--fs-caption)/var(--lh-caption) var(--font-sans);
+    color: var(--danger-ink);
+  }
+  .q-error .q-icon { font-size: 14px; margin-top: 1px; }
+
+  .q-input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    color: var(--text-1);
+    font: var(--fw-regular) var(--fs-body)/1.2 var(--font-sans);
+    transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+  .q-input::placeholder { color: var(--text-3); }
+  .q-input:hover { border-color: var(--line-3); }
+  .q-input:focus-visible { border-color: var(--line-3); outline-offset: 1px; }
+  .q-input--mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .q-field.is-invalid .q-input { border-color: var(--danger); }
+
+  /* ====================================================== copy field
+     Address or amount to send. The full address is shown: the start and the
+     end (what people check) at full contrast, the middle dimmed. */
+  .q-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 52px;
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    transition: border-color var(--dur-base) var(--ease-out);
+  }
+  .q-copy__value {
+    padding-block: var(--space-2);
+    font: var(--fw-regular) 14px/1.5 var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    color: var(--text-1);
+    word-break: break-all;
+  }
+  .q-copy__value--amount { font-size: 16px; font-weight: var(--fw-medium); word-break: normal; white-space: nowrap; }
+  .q-copy__mid { color: var(--text-3); }
+  .q-copy__btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-width: var(--tap);
+    height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: calc(var(--radius-md) - 4px);
+    background: transparent;
+    color: var(--text-2);
+    font: var(--fw-medium) 13px/1 var(--font-sans);
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .q-copy__btn:hover { background: var(--surface-3); color: var(--text-1); }
+  .q-copy__btn .q-icon { font-size: var(--icon-md); }
+  .q-copy__btn .q-copy__done,
+  .q-copy__btn .q-icon--done { display: none; }
+  .q-copy.is-copied { border-color: var(--line-3); }
+  .q-copy.is-copied .q-copy__btn { color: var(--text-1); }
+  .q-copy.is-copied .q-icon--copy { display: none; }
+  .q-copy.is-copied :is(.q-copy__done, .q-icon--done) { display: inline-flex; }
+
+  /* ========================================================== amount
+     The number people send. Decimal DOT always (wallets parse the dot).
+     ZEC to 8 places exactly as the API returns it; tenge grouped with a
+     narrow no-break space: 2 000 ₸. */
+  .q-amount { display: flex; flex-direction: column; gap: var(--space-1); }
+  .q-amount__label { font: var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans); color: var(--text-2); }
+  .q-amount__value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.28em;
+    font: var(--fw-medium) var(--fs-amount-md)/var(--lh-amount-md) var(--font-mono);
+    letter-spacing: var(--tr-amount-md);
+    font-variant-numeric: tabular-nums slashed-zero;
+    color: var(--text-1);
+  }
+  .q-amount__unit {
+    font: var(--fw-medium) 0.42em/1 var(--font-sans);
+    letter-spacing: 0.02em;
+    color: var(--text-2);
+  }
+  .q-amount__sub {
+    font: var(--fw-regular) var(--fs-body-sm)/var(--lh-body-sm) var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .q-amount--2xl .q-amount__value { font-size: var(--fs-amount-2xl); line-height: var(--lh-amount-2xl); letter-spacing: var(--tr-amount-2xl); }
+  .q-amount--xl .q-amount__value { font-size: var(--fs-amount-xl); line-height: var(--lh-amount-xl); letter-spacing: var(--tr-amount-xl); }
+  .q-amount--lg .q-amount__value { font-size: var(--fs-amount-lg); line-height: var(--lh-amount-lg); letter-spacing: var(--tr-amount-lg); }
+  .q-amount--sm .q-amount__value { font-size: var(--fs-amount-sm); line-height: var(--lh-amount-sm); letter-spacing: var(--tr-amount-sm); }
+  .q-amount--sm .q-amount__unit { font-size: 0.8em; }
+  .q-amount--center { align-items: center; text-align: center; }
+  /* Tenge figures use the sans with tabular figures; ZEC stays mono. */
+  .q-amount--tenge .q-amount__value { font-family: var(--font-sans); letter-spacing: -0.035em; }
+  .q-amount--tenge .q-amount__unit { font-size: 0.62em; font-weight: var(--fw-regular); letter-spacing: 0; }
+  .q-amount--confirmed .q-amount__value { color: var(--money-ink); }
+  .q-amount--confirmed .q-amount__unit { color: color-mix(in srgb, var(--money-ink) 70%, var(--text-2)); }
+
+  /* ========================================================= stepper
+     Waiting → Seen → Confirmed → You're in. Bars never animate in a loop;
+     the status line under it says exactly where the payment is. */
+  .q-stepper { display: grid; grid-template-columns: repeat(var(--steps, 4), minmax(0, 1fr)); gap: var(--space-2); }
+  .q-step { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  .q-step__bar {
+    position: relative;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--line-2);
+    overflow: hidden;
+  }
+  .q-step__bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 0;
+    border-radius: inherit;
+    background: var(--text-1);
+    transition: width var(--dur-slow) var(--ease-out), background-color var(--dur-base) var(--ease-out);
+  }
+  .q-step__label {
+    font: var(--fw-regular) var(--fs-caption)/1.2 var(--font-sans);
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .q-step.is-done .q-step__bar::after { width: 100%; }
+  .q-step.is-done .q-step__label { color: var(--text-2); }
+  .q-step.is-current .q-step__bar::after { width: 50%; }
+  .q-step.is-current .q-step__label { color: var(--text-1); font-weight: var(--fw-medium); }
+  .q-step.is-money .q-step__bar::after { background: var(--money); }
+  .q-step.is-money .q-step__label { color: var(--money-ink); }
+
+  .q-status {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    font: var(--fw-regular) var(--fs-body-sm)/var(--lh-body-sm) var(--font-sans);
+    color: var(--text-1);
+  }
+  .q-status .q-dot { transform: translateY(-1px); }
+
+  .q-dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); }
+  .q-dot--live { background: var(--text-1); animation: q-ping 1.4s var(--ease-out) 3; }
+  .q-dot--money { background: var(--money); }
+  .q-dot--danger { background: var(--danger); }
+  /* Three pulses when the status changes, then still: re-mount to replay. */
+  @keyframes q-ping {
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text-1) 45%, transparent); }
+    to { box-shadow: 0 0 0 calc(8px * var(--motion-distance)) transparent; }
+  }
+
+  /* Vertical variant for Kepil deals: Agreed → Paid → Held → Moved → Released. */
+  .q-timeline { display: flex; flex-direction: column; }
+  .q-timeline__item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    padding-bottom: var(--space-5);
+  }
+  .q-timeline__item:last-child { padding-bottom: 0; }
+  .q-timeline__item::before {
+    content: "";
+    position: absolute;
+    left: 9.5px;
+    top: 22px;
+    bottom: 2px;
+    width: 1px;
+    background: var(--line-2);
+  }
+  .q-timeline__item:last-child::before { display: none; }
+  .q-timeline__node {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border: 1px solid var(--line-3);
+    border-radius: 50%;
+    background: var(--surface-1);
+    color: var(--text-inverse);
+  }
+  .q-timeline__node .q-icon { font-size: 12px; stroke-width: 2.5; }
+  .q-timeline__title { font: var(--fw-regular) var(--fs-body-sm)/1.5 var(--font-sans); color: var(--text-3); }
+  .q-timeline__meta { font: var(--fw-regular) var(--fs-caption)/1.7 var(--font-mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .q-timeline__sub { grid-column: 2 / -1; font: var(--fw-regular) var(--fs-caption)/var(--lh-caption) var(--font-sans); color: var(--text-3); }
+  .q-timeline__item.is-done .q-timeline__node { background: var(--text-1); border-color: var(--text-1); }
+  .q-timeline__item.is-done .q-timeline__title { color: var(--text-1); }
+  .q-timeline__item.is-done::before { background: var(--line-3); }
+  .q-timeline__item.is-current .q-timeline__node { border-color: var(--text-1); box-shadow: inset 0 0 0 5px var(--surface-1); background: var(--text-1); }
+  .q-timeline__item.is-current .q-timeline__title { color: var(--text-1); font-weight: var(--fw-medium); }
+  .q-timeline__item.is-money .q-timeline__node { background: var(--money); border-color: var(--money); color: #0a0a0a; }
+  .q-timeline__item.is-money .q-timeline__title { color: var(--money-ink); }
+
+  /* =========================================================== badge */
+  .q-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-pill);
+    font: var(--fw-medium) var(--fs-eyebrow)/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .q-badge .q-dot { width: 6px; height: 6px; background: currentColor; }
+  .q-badge--solid { background: var(--surface-2); border-color: var(--line-1); }
+  .q-badge--strong { color: var(--text-1); border-color: var(--line-3); }
+  .q-badge--warn { border-style: dashed; border-color: var(--line-3); color: var(--text-1); }
+  .q-badge--money { color: var(--money-ink); border-color: color-mix(in srgb, var(--money) 55%, transparent); background: var(--money-soft); }
+  .q-badge--danger { color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
+
+  /* ============================================================ card
+     Solid. The default home for content, amounts and forms. */
+  .q-card {
+    --pad: var(--space-5);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    padding: var(--pad);
+    border: 1px solid var(--line-1);
+    border-radius: var(--radius-lg);
+    background-color: var(--surface-1);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.028), transparent 96px);
+    box-shadow: var(--rim);
+  }
+  .q-card--lg { --pad: var(--space-6); }
+  .q-card--flush { padding: 0; gap: 0; }
+  .q-card--flush > .q-card__head { padding: var(--space-5) var(--space-6); }
+  .q-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+  .q-card__titles { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  .q-card__title { font: var(--fw-regular) var(--fs-title-2)/var(--lh-title-2) var(--font-display); letter-spacing: var(--tr-title-2); }
+  .q-card__heading { font: var(--fw-medium) var(--fs-heading)/var(--lh-heading) var(--font-sans); letter-spacing: var(--tr-heading); }
+  .q-card__section { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-5); border-top: 1px solid var(--line-1); }
+  :is(.light, [data-theme="light"]) .q-card { background-image: none; }
+
+  /* Note: calm information that is not a status (privacy, testnet, how to). */
+  .q-note {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px dashed var(--line-2);
+    border-radius: var(--radius-md);
+    font: var(--fw-regular) var(--fs-caption)/1.5 var(--font-sans);
+    color: var(--text-2);
+  }
+  .q-note .q-icon { font-size: 16px; margin-top: 1px; color: var(--text-3); }
+
+  /* ======================================================= list rows */
+  .q-list { display: flex; flex-direction: column; }
+  .q-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-4);
+    row-gap: 2px;
+    min-height: 60px;
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--line-1);
+  }
+  .q-row:last-child { border-bottom: 0; }
+  .q-row--lead { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .q-row__lead {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--line-1);
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .q-row__lead .q-icon { font-size: 16px; }
+  .q-row__main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .q-row__title { font: var(--fw-regular) var(--fs-body-sm)/1.4 var(--font-sans); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .q-row__meta { font: var(--fw-regular) var(--fs-caption)/1.35 var(--font-sans); color: var(--text-3); }
+  .q-row__end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+  .q-row__value { font: var(--fw-medium) var(--fs-amount-sm)/1.3 var(--font-mono); letter-spacing: var(--tr-amount-sm); font-variant-numeric: tabular-nums slashed-zero; color: var(--text-1); white-space: nowrap; }
+  .q-row__sub { font: var(--fw-regular) var(--fs-caption)/1.35 var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; color: var(--text-3); white-space: nowrap; }
+  .q-card--flush .q-row { padding-inline: var(--space-6); }
+
+  /* Key-value pairs (deal terms, health). */
+  .q-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-4); font-size: var(--fs-body-sm); line-height: 1.4; }
+  .q-kv dt { color: var(--text-2); }
+  .q-kv dd { margin: 0; text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; color: var(--text-1); }
+
+  /* =========================================================== table
+     Ledgers. Numbers right-aligned, mono, tabular. No zebra stripes. */
+  .q-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body-sm); }
+  .q-table th {
+    padding: var(--space-3) var(--space-6);
+    border-bottom: 1px solid var(--line-1);
+    text-align: left;
+    font: var(--fw-medium) var(--fs-eyebrow)/1 var(--font-mono);
+    letter-spacing: var(--tr-eyebrow);
+    text-transform: uppercase;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .q-table td { padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line-1); vertical-align: middle; }
+  .q-table td:first-child { white-space: nowrap; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .q-table tr:last-child td { border-bottom: 0; }
+  .q-table :is(th, td) { padding-inline: var(--space-3); }
+  .q-table :is(th, td):first-child { padding-left: var(--space-6); }
+  .q-table :is(th, td):last-child { padding-right: var(--space-6); }
+  .q-table tbody tr { transition: background-color var(--dur-fast) var(--ease-out); }
+  .q-table tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+  .q-table .is-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .q-table .is-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; }
+  .q-table td.q-text-3, .q-table .is-muted { color: var(--text-3); }
+
+  /* =================================================== segmented control
+     Two to four mutually exclusive views (₸ | ZEC). Use role="radiogroup"
+     or aria-pressed on the buttons. */
+  .q-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+  }
+  .q-seg:not(.glass) { background: var(--surface-2); border: 1px solid var(--line-1); }
+  .q-seg__btn {
+    min-width: 52px;
+    min-height: 38px;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-2);
+    font: var(--fw-medium) var(--fs-body-sm)/1 var(--font-sans);
+    cursor: pointer;
+    transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+  }
+  .q-seg__btn:hover { color: var(--text-1); }
+  .q-seg__btn:is([aria-pressed="true"], [aria-checked="true"]) {
+    background: var(--surface-3);
+    color: var(--text-1);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), var(--shadow-1);
+  }
+  :is(.light, [data-theme="light"]) .q-seg__btn:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--surface-1); }
+
+  /* ====================================================== plan tiles
+     Radio group. Two columns on a phone so "12 months" never wraps. */
+  .q-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .q-plans--row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .q-plan {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-height: 68px;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line-1);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
+  }
+  .q-plan:hover { border-color: var(--line-2); }
+  .q-plan__input { position: absolute; opacity: 0; pointer-events: none; }
+  .q-plan__period { font: var(--fw-medium) 15px/1.3 var(--font-sans); color: var(--text-1); }
+  .q-plan__price { font: var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .q-plan__check {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: transparent;
+    opacity: 0;
+    transform: scale(calc(1 - 0.2 * var(--motion-distance)));
+    transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+  }
+  .q-plan__check .q-icon { font-size: 11px; stroke-width: 3; }
+  .q-plan:has(.q-plan__input:checked) {
+    border-color: var(--line-3);
+    background: var(--surface-3);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  }
+  .q-plan:has(.q-plan__input:checked) .q-plan__check { opacity: 1; transform: none; background: var(--text-1); color: var(--text-inverse); }
+  .q-plan:has(.q-plan__input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  :is(.light, [data-theme="light"]) .q-plan:has(.q-plan__input:checked) { background: var(--surface-1); }
+
+  /* ======================================================== QR frame
+     Always solid white paper, both themes, quiet zone built in. The QR and
+     "Open in wallet" carry the same ZIP-321 URI. */
+  .q-qr {
+    --qr-size: 152px;
+    display: block;
+    width: var(--qr-size);
+    height: var(--qr-size);
+    flex: none;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--qr-paper);
+    color: var(--qr-ink);
+    box-shadow: 0 0 0 1px var(--line-1), var(--shadow-1);
+  }
+  .q-qr > :is(img, svg, canvas) { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .q-qr--lg { --qr-size: 216px; }
+  .q-qr-block { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-5); align-items: center; }
+  .q-qr-block--stack { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+
+  /* ===================================================== pass ticket
+     The pass as an object: grey chrome, a perforation and a stub. Solid (it
+     carries the paid amount). Tilt is optional: set --rx/--ry from JS. */
+  .q-pass {
+    --stub-h: 76px;
+    --notch: 9px;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-rows: 1fr var(--stub-h);
+    border-radius: var(--radius-xl);
+    background-color: var(--surface-1);
+    background-image:
+      linear-gradient(118deg, transparent 28%, rgb(255 255 255 / 0.07) 42%, transparent 56%),
+      linear-gradient(160deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02) 46%, rgb(255 255 255 / 0.05));
+    box-shadow: var(--shadow-2);
+    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition: transform var(--dur-slow) var(--ease-out);
+    -webkit-mask:
+      radial-gradient(circle var(--notch) at 0 calc(100% - var(--stub-h)), #0000 97%, #000) ,
+      radial-gradient(circle var(--notch) at 100% calc(100% - var(--stub-h)), #0000 97%, #000);
+    -webkit-mask-composite: source-in;
+    mask:
+      radial-gradient(circle var(--notch) at 0 calc(100% - var(--stub-h)), #0000 97%, #000) intersect,
+      radial-gradient(circle var(--notch) at 100% calc(100% - var(--stub-h)), #0000 97%, #000);
+  }
+  .q-pass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(170deg, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.1) 30%, rgb(255 255 255 / 0.06) 70%, rgb(255 255 255 / 0.16));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+  :is(.light, [data-theme="light"]) .q-pass {
+    background-image:
+      linear-gradient(118deg, transparent 28%, rgb(255 255 255 / 0.9) 42%, transparent 56%),
+      linear-gradient(160deg, #ffffff, #efeeec 50%, #f7f6f5);
+  }
+  :is(.light, [data-theme="light"]) .q-pass::before {
+    background: linear-gradient(170deg, rgb(255 255 255 / 1), rgb(12 10 9 / 0.08) 30%, rgb(12 10 9 / 0.1));
+  }
+  .q-pass__main { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-6) var(--space-6) var(--space-5); }
+  .q-pass__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+  .q-pass__title { margin-top: var(--space-2); font: var(--fw-regular) 30px/1.05 var(--font-display); letter-spacing: -0.01em; }
+  .q-pass__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+  .q-pass__grid dt { font: var(--fw-regular) var(--fs-caption)/1.3 var(--font-sans); color: var(--text-2); margin-bottom: var(--space-1); }
+  .q-pass__grid dd { margin: 0; font: var(--fw-regular) var(--fs-body-sm)/1.4 var(--font-sans); }
+  .q-pass__stub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0 var(--space-6);
+    border-top: 1px dashed var(--line-2);
+    margin-inline: var(--notch);
+    padding-inline: calc(var(--space-6) - var(--notch));
+  }
+  .q-pass__number { font: var(--fw-medium) 15px/1 var(--font-mono); letter-spacing: 0.04em; font-variant-numeric: tabular-nums slashed-zero; }
+  .q-pass__paid { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font: var(--fw-medium) 17px/1.2 var(--font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .q-pass__paid-label { font: var(--fw-regular) var(--fs-caption)/1.2 var(--font-sans); letter-spacing: 0; color: var(--text-2); }
+
+  /* Split-flap date. Keep the plain date next to it for screen readers. */
+  .q-flap { display: inline-flex; align-items: center; gap: 3px; }
+  .q-flap__d {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 30px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-0);
+    border: 1px solid var(--line-1);
+    font: var(--fw-medium) 16px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    color: var(--text-1);
+  }
+  .q-flap__d::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgb(0 0 0 / 0.5); }
+  :is(.light, [data-theme="light"]) .q-flap__d { background: var(--surface-1); }
+  :is(.light, [data-theme="light"]) .q-flap__d::after { background: var(--line-1); }
+  .q-flap__sep { width: 6px; text-align: center; color: var(--text-3); font: var(--fw-medium) 16px/1 var(--font-mono); }
+
+  /* =========================================================== timer
+     Plain mm:ss for the quote. Under 5 minutes it turns dashed, at zero it
+     says so. Not interactive, so it can be smaller than 44px. */
+  .q-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--line-1);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    font: var(--fw-medium) var(--fs-body-sm)/1 var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    color: var(--text-1);
+    white-space: nowrap;
+  }
+  .q-timer .q-icon { font-size: 14px; color: var(--text-2); }
+  .q-timer--low { border-style: dashed; border-color: var(--line-3); }
+  .q-timer--expired { color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+  .q-timer--expired .q-icon { color: currentColor; }
+
+  /* ====================================================== disclosure */
+  .q-disclosure { border-top: 1px solid var(--line-1); }
+  .q-disclosure > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    list-style: none;
+    cursor: pointer;
+    font: var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans);
+    color: var(--text-2);
+    border-radius: var(--radius-sm);
+  }
+  .q-disclosure > summary::-webkit-details-marker { display: none; }
+  .q-disclosure > summary .q-icon { font-size: 16px; transition: transform var(--dur-base) var(--ease-out); }
+  .q-disclosure[open] > summary .q-icon { transform: rotate(180deg); }
+  .q-disclosure__body { padding-bottom: var(--space-4); font-size: var(--fs-body-sm); line-height: 1.55; color: var(--text-2); }
+
+  /* ============================================================ stat
+     Dashboard figures. One --hero per screen; the rest stay small. */
+  .q-stat { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  .q-stat__label { font: var(--fw-regular) var(--fs-body-sm)/1.3 var(--font-sans); color: var(--text-2); }
+  .q-stat__value { font: var(--fw-medium) 22px/1.15 var(--font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .q-stat__sub { font: var(--fw-regular) var(--fs-caption)/1.35 var(--font-sans); color: var(--text-3); }
+  .q-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .q-stats > .q-stat { padding: 0 var(--space-6); border-left: 1px solid var(--line-1); }
+  .q-stats > .q-stat:first-child { padding-left: 0; border-left: 0; }
+
+  /* ============================================================= nav */
+  .q-nav { display: flex; flex-direction: column; gap: 2px; }
+  .q-nav__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    font: var(--fw-regular) var(--fs-body-sm)/1 var(--font-sans);
+    text-decoration: none;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .q-nav__item .q-icon { font-size: 17px; }
+  .q-nav__item:hover { color: var(--text-1); background: var(--surface-2); }
+  .q-nav__item[aria-current="page"] { color: var(--text-1); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-1); }
+
+  /* =========================================================== toast
+     Compose with .glass.glass--raised. One at a time, bottom centre. */
+  .q-toast {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: max-content;
+    max-width: min(calc(100vw - 32px), 420px);
+    min-height: 52px;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-radius: var(--radius-pill);
+    font: var(--fw-regular) var(--fs-body-sm)/1.35 var(--font-sans);
+    animation: q-rise var(--dur-slow) var(--ease-out) both;
+  }
+  .q-toast > .q-icon { font-size: 18px; }
+  .q-toast__text { flex: 1; min-width: 0; padding-right: var(--space-2); }
+  .q-toast-region {
+    position: fixed;
+    left: 50%;
+    bottom: max(var(--space-6), env(safe-area-inset-bottom));
+    z-index: var(--z-toast);
+    transform: translateX(-50%);
+  }
+  @keyframes q-rise {
+    from { opacity: 0; transform: translateY(calc(8px * var(--motion-distance))); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* =========================================================== empty */
+  .q-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-10) var(--space-6); text-align: center; }
+  .q-empty__icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--line-1);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .q-empty__icon .q-icon { font-size: 20px; }
+  .q-empty__title { font: var(--fw-regular) var(--fs-title-2)/var(--lh-title-2) var(--font-display); }
+  .q-empty__body { max-width: 34ch; font-size: var(--fs-body-sm); line-height: 1.5; color: var(--text-2); margin-bottom: var(--space-2); }
+
+  /* ======================================================== skeleton
+     Pulses four times, then holds still: no endless shimmer. */
+  .q-skeleton {
+    display: block;
+    height: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    animation: q-pulse 1.6s var(--ease-out) 4;
+  }
+  .q-skeleton--title { height: 22px; width: 60%; }
+  .q-skeleton--amount { height: 36px; width: 75%; }
+  .q-skeleton--block { height: 120px; border-radius: var(--radius-md); }
+  .q-skeleton--circle { width: 36px; height: 36px; border-radius: 50%; }
+  @keyframes q-pulse { 50% { opacity: 0.5; } }
+
+  /* ==================================================== dialog / sheet
+     Compose the panel with .glass.glass--raised. The scrim is a plain colour
+     (blurring the whole screen is too heavy on phones). */
+  .q-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dialog);
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    background: var(--scrim);
+    animation: q-fade var(--dur-slow) var(--ease-out) both;
+  }
+  .q-overlay--sheet { place-items: end center; padding: 0; }
+  .q-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    width: min(100%, 420px);
+    padding: var(--space-6);
+    border-radius: var(--radius-xl);
+    animation: q-pop var(--dur-slow) var(--ease-out) both;
+  }
+  .q-dialog__title { font: var(--fw-regular) var(--fs-title-2)/var(--lh-title-2) var(--font-display); }
+  .q-dialog__body { font-size: var(--fs-body-sm); line-height: 1.55; color: var(--text-2); }
+  .q-dialog__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  .q-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    width: min(100%, 480px);
+    padding: var(--space-3) var(--space-5) max(var(--space-6), env(safe-area-inset-bottom));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    animation: q-sheet-in var(--dur-slow) var(--ease-out) both;
+  }
+  .q-sheet__grabber { align-self: center; width: 36px; height: 4px; border-radius: var(--radius-pill); background: var(--line-3); }
+  @keyframes q-fade { from { opacity: 0; } }
+  @keyframes q-pop { from { opacity: 0; transform: scale(calc(1 - 0.03 * var(--motion-distance))); } }
+  @keyframes q-sheet-in { from { opacity: 0; transform: translateY(calc(24px * var(--motion-distance))); } }
+
+  /* ============================================================ dock
+     Sticky status at the bottom of a payment page. Compose with .glass.
+     Together with the header this is the second (and last) glass surface. */
+  .q-dock {
+    position: sticky;
+    bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    z-index: var(--z-sticky);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5) var(--space-5);
+    border-radius: var(--radius-lg);
+  }
+
+  /* ============================================================ gate
+     Signature moment on "You're in": two chrome doors part, once.
+     The only spring and the only motion over 240ms. Add .is-open. */
+  .q-gate {
+    position: relative;
+    height: 200px;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 0.08);
+    border-radius: var(--radius-lg);
+    /* An object, like the QR: same dark chrome in both themes. */
+    background: radial-gradient(55% 65% at 50% 55%, rgb(255 255 255 / 0.09), transparent 70%), #121211;
+  }
+  .q-gate__coin {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 88px;
+    height: 88px;
+    translate: -50% -50%;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #1c1917;
+    background: radial-gradient(circle at 34% 28%, #fafaf9, #a8a29e 52%, #44403c 100%);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4), inset 0 -8px 18px rgb(0 0 0 / 0.35), 0 18px 40px rgb(0 0 0 / 0.45);
+  }
+  .q-gate__coin svg { width: 52px; height: 52px; }
+  .q-gate__door {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 50%;
+    background: linear-gradient(90deg, #1c1917, #57534e 30%, #d6d3d1 52%, #57534e 76%, #1c1917);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+    transition: transform var(--dur-gate) var(--ease-spring), opacity var(--dur-gate) var(--ease-out);
+  }
+  .q-gate__door--l { left: 0; }
+  .q-gate__door--r { right: 0; }
+  .q-gate.is-open .q-gate__door--l { transform: translateX(calc(-92% * var(--motion-distance))); }
+  .q-gate.is-open .q-gate__door--r { transform: translateX(calc(92% * var(--motion-distance))); }
+  @media (prefers-reduced-motion: reduce) {
+    .q-gate.is-open .q-gate__door { opacity: 0; }
+  }
+}

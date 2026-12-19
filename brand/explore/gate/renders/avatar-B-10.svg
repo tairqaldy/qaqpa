@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="top" cx="256" cy="-30" r="360" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset=".55" stop-color="#ffffff" stop-opacity=".04"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="#0a0a0a"/>
+  <rect width="512" height="512" fill="url(#top)"/>
+  <g transform="translate(256 262) scale(0.7) translate(-256 -256)">
+  <defs>
+    <linearGradient id="face" x1="80" y1="64" x2="420" y2="448" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset=".22" stop-color="#d6d3d1"/><stop offset=".46" stop-color="#78716c"/><stop offset=".53" stop-color="#3a3633"/><stop offset=".68" stop-color="#a8a29e"/><stop offset=".86" stop-color="#e7e5e4"/><stop offset="1" stop-color="#8a847f"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="64" x2="0" y2="448" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity=".9"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".15"/><stop offset="1" stop-color="#000000" stop-opacity=".5"/></linearGradient>
+    <radialGradient id="spec" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(190 130) rotate(35) scale(170 70)"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <clipPath id="m"><path d="M249 64.13A192 192 0 0 0 184 433.99V330A144 144 0 0 1 249 209.6ZM263 64.13A192 192 0 0 1 328 433.99V330A144 144 0 0 0 263 209.6Z"/></clipPath>
+  </defs>
+  <path d="M249 64.13A192 192 0 0 0 184 433.99V330A144 144 0 0 1 249 209.6ZM263 64.13A192 192 0 0 1 328 433.99V330A144 144 0 0 0 263 209.6Z" fill="url(#face)"/>
+  <g clip-path="url(#m)"><rect width="512" height="512" fill="url(#spec)"/></g>
+  <path d="M249 64.13A192 192 0 0 0 184 433.99V330A144 144 0 0 1 249 209.6ZM263 64.13A192 192 0 0 1 328 433.99V330A144 144 0 0 0 263 209.6Z" fill="none" stroke="url(#edge)" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Qaqpa">
+  <title>Qaqpa</title>
+  <defs>
+    <!-- Coin face: near-black with a soft top light -->
+    <radialGradient id="face" cx="38%" cy="28%" r="80%">
+      <stop offset="0" stop-color="#2b2a28"/>
+      <stop offset=".55" stop-color="#141413"/>
+      <stop offset="1" stop-color="#0a0a0a"/>
+    </radialGradient>
+    <!-- Chrome rim -->
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fafaf9"/>
+      <stop offset=".28" stop-color="#8a847f"/>
+      <stop offset=".5" stop-color="#e7e5e4"/>
+      <stop offset=".72" stop-color="#57534e"/>
+      <stop offset="1" stop-color="#d6d3d1"/>
+    </linearGradient>
+    <!-- Chrome doors: bright sky, dark horizon line, warm-grey ground (classic chrome reflection) -->
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".38" stop-color="#cfccc9"/>
+      <stop offset=".52" stop-color="#5c5752"/>
+      <stop offset=".56" stop-color="#3a3632"/>
+      <stop offset=".72" stop-color="#a8a29e"/>
+      <stop offset="1" stop-color="#e7e5e4"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <!-- The light coming through the gap -->
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".15"/>
+    </linearGradient>
+    <filter id="glow" x="-200%" y="-20%" width="500%" height="140%"><feGaussianBlur stdDeviation="7"/></filter>
+    <clipPath id="arch"><path d="M150 396V232a106 106 0 0 1 212 0v164z"/></clipPath>
+    <clipPath id="left"><rect x="0" y="0" width="249" height="512"/></clipPath>
+    <clipPath id="right"><rect x="263" y="0" width="249" height="512"/></clipPath>
+  </defs>
+
+  <circle cx="256" cy="256" r="244" fill="url(#rim)"/>
+  <circle cx="256" cy="256" r="226" fill="url(#face)"/>
+  <circle cx="256" cy="256" r="226" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="2"/>
+
+  <!-- glow behind the opening -->
+  <rect x="244" y="150" width="24" height="246" fill="url(#light)" filter="url(#glow)" clip-path="url(#arch)"/>
+  <rect x="251" y="128" width="10" height="268" fill="url(#light)" clip-path="url(#arch)"/>
+
+  <!-- the two doors of the gate -->
+  <g clip-path="url(#arch)">
+    <g clip-path="url(#left)">
+      <rect x="150" y="120" width="99" height="276" fill="url(#chrome)"/>
+      <rect x="168" y="120" width="30" height="276" fill="url(#sheen)" opacity=".7"/>
+    </g>
+    <g clip-path="url(#right)">
+      <rect x="263" y="120" width="99" height="276" fill="url(#chrome)"/>
+      <rect x="300" y="120" width="30" height="276" fill="url(#sheen)" opacity=".45"/>
+    </g>
+  </g>
+  <!-- threshold -->
+  <rect x="136" y="396" width="240" height="10" rx="5" fill="url(#rim)"/>
+</svg>

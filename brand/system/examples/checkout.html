@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Checkout · Qaqpa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../glass.css">
+<link rel="stylesheet" href="../components.css">
+</head>
+<!-- Composed only from system classes. Data: docs/api-examples/pass-seen.json and plans.json. -->
+<body class="q-app q-ambient">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <!-- Icons: lucide (ISC licence, lucide.dev). Brand mark: brand/mark-mono.svg (draft, swap when the new mark lands). -->
+  <defs>
+    <clipPath id="qm-l"><rect width="249" height="512"/></clipPath>
+    <clipPath id="qm-r"><rect x="263" width="249" height="512"/></clipPath>
+  </defs>
+  <symbol id="q-mark" viewBox="0 0 512 512">
+    <circle cx="256" cy="256" r="244" fill="none" stroke="currentColor" stroke-width="22"/>
+    <path clip-path="url(#qm-l)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor" stroke="none"/>
+    <path clip-path="url(#qm-r)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor" stroke="none"/>
+    <rect x="136" y="396" width="240" height="12" rx="6" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></symbol>
+</svg>
+<main class="q-page">
+
+  <header class="q-header glass">
+    <a class="q-logo" href="#" aria-label="Qaqpa home">
+      <svg class="q-logo__mark" aria-hidden="true"><use href="#q-mark"/></svg>Qaqpa
+    </a>
+    <span class="q-badge q-badge--warn">Testnet</span>
+  </header>
+
+  <section class="q-card" aria-labelledby="plan-title">
+    <div class="q-card__head">
+      <div class="q-card__titles">
+        <span class="q-eyebrow">Pass 1001 · Insider KZ</span>
+        <h1 class="q-title-1" id="plan-title">Join the channel</h1>
+      </div>
+      <span class="q-timer" role="timer" aria-label="Price held for 29 minutes 56 seconds">
+        <svg class="q-icon" aria-hidden="true"><use href="#i-clock"/></svg>29:56
+      </span>
+    </div>
+
+    <div class="q-plans" role="radiogroup" aria-label="Plan">
+      <label class="q-plan">
+        <input class="q-plan__input" type="radio" name="plan" value="1" checked>
+        <span class="q-plan__period">1 month</span>
+        <span class="q-plan__price">2 000 ₸</span>
+        <span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span>
+      </label>
+      <label class="q-plan">
+        <input class="q-plan__input" type="radio" name="plan" value="3">
+        <span class="q-plan__period">3 months</span>
+        <span class="q-plan__price">6 000 ₸</span>
+        <span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span>
+      </label>
+      <label class="q-plan">
+        <input class="q-plan__input" type="radio" name="plan" value="12">
+        <span class="q-plan__period">12 months</span>
+        <span class="q-plan__price">24 000 ₸</span>
+        <span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span>
+      </label>
+      <label class="q-plan">
+        <input class="q-plan__input" type="radio" name="plan" value="forever">
+        <span class="q-plan__period">Forever</span>
+        <span class="q-plan__price">15 000 ₸</span>
+        <span class="q-plan__check" aria-hidden="true"><svg class="q-icon"><use href="#i-check"/></svg></span>
+      </label>
+    </div>
+
+    <div class="q-card__section">
+      <div class="q-amount q-amount--xl">
+        <span class="q-amount__label">Send exactly</span>
+        <span class="q-amount__value">0.00632762<span class="q-amount__unit">ZEC</span></span>
+        <span class="q-amount__sub">2 000 ₸ at today's rate</span>
+      </div>
+      <a class="q-btn q-btn--primary q-btn--lg q-btn--block" href="zcash:utest1su0ctvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lefwja33yy?amount=0.00632762&amp;memo=UGFzcyAxMDAx">
+        <svg class="q-icon" aria-hidden="true"><use href="#i-wallet"/></svg>Open in wallet
+      </a>
+    </div>
+  </section>
+
+  <section class="q-card" aria-label="Payment details">
+    <div class="q-qr-block">
+      <span class="q-qr"><img src="../assets/qr-placeholder.svg" alt="QR code with the payment address, amount and memo"></span>
+      <div class="q-stack q-stack--2">
+        <p class="q-heading">Scan or copy</p>
+        <p class="q-caption q-text-2">With Zingo or Zashi on another device.</p>
+      </div>
+    </div>
+
+    <div class="q-field">
+      <span class="q-label" id="addr-l">Address (shielded)</span>
+      <div class="q-copy">
+        <code class="q-copy__value" aria-labelledby="addr-l">utest1su0c<span class="q-copy__mid">tvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lef</span>wja33yy</code>
+        <button class="q-copy__btn" type="button" aria-label="Copy address">
+          <svg class="q-icon q-icon--copy" aria-hidden="true"><use href="#i-copy"/></svg>
+          <svg class="q-icon q-icon--done" aria-hidden="true"><use href="#i-check"/></svg>
+          <span class="q-copy__done">Copied</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="q-field">
+      <span class="q-label" id="amt-l">Amount</span>
+      <div class="q-copy is-copied">
+        <code class="q-copy__value q-copy__value--amount" aria-labelledby="amt-l">0.00632762</code>
+        <button class="q-copy__btn" type="button" aria-label="Copy amount">
+          <svg class="q-icon q-icon--copy" aria-hidden="true"><use href="#i-copy"/></svg>
+          <svg class="q-icon q-icon--done" aria-hidden="true"><use href="#i-check"/></svg>
+          <span class="q-copy__done" role="status">Copied</span>
+        </button>
+      </div>
+    </div>
+
+  </section>
+
+  <section class="q-dock glass glass--raised" aria-live="polite" aria-label="Payment status">
+    <ol class="q-stepper">
+      <li class="q-step is-done"><span class="q-step__bar"></span><span class="q-step__label">Waiting</span></li>
+      <li class="q-step is-current" aria-current="step"><span class="q-step__bar"></span><span class="q-step__label">Seen</span></li>
+      <li class="q-step"><span class="q-step__bar"></span><span class="q-step__label">Confirmed</span></li>
+      <li class="q-step"><span class="q-step__bar"></span><span class="q-step__label">You're in</span></li>
+    </ol>
+    <div class="q-stack q-stack--1">
+      <p class="q-status"><span class="q-dot q-dot--live"></span>Seen, 0 of 1 confirmations</p>
+      <p class="q-caption q-text-2">Usually about a minute. This page updates by itself.</p>
+    </div>
+  </section>
+
+  <details class="q-disclosure">
+    <summary>How do I get ZEC?<svg class="q-icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+    <p class="q-disclosure__body">On testnet, take free coins from the faucet. On mainnet, buy ZEC on an exchange and send it to a shielded wallet such as Zashi first.</p>
+  </details>
+
+  <p class="q-caption q-text-3 q-center">Testnet demo. Shielded payment: Qaqpa sees that pass 1001 was paid, not who paid it.</p>
+</main>
+</body>
+</html>

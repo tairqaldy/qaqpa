@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Qaqpa">
+  <title>Qaqpa</title>
+  <clipPath id="l"><rect width="249" height="512"/></clipPath>
+  <clipPath id="r"><rect x="263" width="249" height="512"/></clipPath>
+  <circle cx="256" cy="256" r="244" fill="none" stroke="currentColor" stroke-width="22"/>
+  <path clip-path="url(#l)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor"/>
+  <path clip-path="url(#r)" d="M150 396V232a106 106 0 0 1 212 0v164z" fill="currentColor"/>
+  <rect x="136" y="396" width="240" height="12" rx="6" fill="currentColor"/>
+</svg>
