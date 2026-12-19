@@ -189,5 +189,715 @@
       "costCents": 0.335,
       "simulated": false
     }
+  },
+  {
+    "run": 7,
+    "kind": "esep",
+    "lang": "ru",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.7993,
+    "ok": true,
+    "at": "2026-12-19T17:58:44.823Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 947,
+      "completionTokens": 3212,
+      "reasoningTokens": 2304,
+      "totalTokens": 4159,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Декабрь 2026: доход ₸8208.33 — ИП, упрощённая 910 (4%)",
+      "summary": "За период получен доход ₸8208.33 (0.02641309 ZEC). Платежей по подсчёту: 1. По плану Qaqpa Insider (test) — 1 новый проход, обновлений 0, платёж ₸2000 (0.00641309 ZEC) от 2026-12-19. Другая выручка — ₸6147.01 (0.0198 ZEC). Комиссия Kepil — ₸61.32 (0.0002 ZEC). Налог по выбранному режиму — ₸328.33. Активных участников на конец периода: 1. Сеть: testnet — тенговые значения иллюстративны.",
+      "highlights": [
+        "Всего дохода: ₸8208.33 (0.02641309 ZEC).",
+        "Qaqpa Insider (test): 1 платёж, ₸2000, 0.00641309 ZEC (2026-12-19).",
+        "Другая выручка: ₸6147.01, 0.0198 ZEC (2026-12-19).",
+        "Kepil fees: ₸61.32, 0.0002 ZEC (2026-12-19).",
+        "Налог по ставке 4% указан как ₸328.33."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "ИП, упрощённая декларация 910 (4%)",
+        "explanation": "Режим ИП, упрощённая декларация 910 предполагает уплату 4% от отражённого дохода и подачу формы 910.00 дважды в год. В отчёте использована база дохода ₸8208.33 и налог ₸328.33. Отдельно продажа криптовалюты рассматривается как доход от имущества (форма 270.00); расчёты по такой продаже здесь не выполнялись."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Тестовая оценка: сеть — testnet. Значения в тенге иллюстративны и не являются официальными курсами."
+        },
+        {
+          "level": "info",
+          "text": "В расчётах указана «Другая выручка» ₸6147.01 за один платёж — это соответствует строке в платёжах. Почему эта сумма отличается от цены плана?"
+        },
+        {
+          "level": "info",
+          "text": "По плану Qaqpa Insider указан платёж ₸2000 и 0 восстановлений. План и другие строки присутствуют в данных — верны ли они для ваших записей?"
+        }
+      ],
+      "next_steps": [
+        "Подготовить черновик формы 910.00 на основании дохода ₸8208.33 и налога ₸328.33.",
+        "Сохранить записи платежей и соответствующие ZEC-транзакции (0.02641309 ZEC).",
+        "Проверить, согласуются ли строки «Other income» ₸6147.01 и комиссия ₸61.32 с вашими внутренними записями.",
+        "Если будете подавать в налоговую, уточните, какие курсы и документы вы будете использовать для конвертации."
+      ],
+      "disclaimer": "Это не юридическая консультация. Значения в тенге в отчёте иллюстративны из‑за testnet. Продажа ZEC рассматривается отдельно (форма 270.00); этот расчёт её не охватывает."
+    }
+  },
+  {
+    "run": 8,
+    "kind": "esep",
+    "lang": "en",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.8919,
+    "ok": true,
+    "at": "2026-12-19T17:59:08.732Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 944,
+      "completionTokens": 3598,
+      "reasoningTokens": 2752,
+      "totalTokens": 4542,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Dec 2026: ₸8,208.33 received (testnet valuation)",
+      "summary": "You received ₸8,208.33 in December 2026. Income came from Qaqpa Insider (test) ₸2,000 (1 new pass), Other income ₸6,147.01, and Kepil fees ₸61.32. Total received as ZEC: 0.02641309 ZEC (0.00641309, 0.0198, 0.0002 ZEC on 2026-12-19). New passes 1, renewals 0, active members at period end 1. Chosen regime: Sole proprietor, simplified declaration 910 (4%). In practice this means you report the income and follow the simplified 4% regime; file form 910.00 twice a year. Tenge values are illustrative because the network is testnet. Tax computed: ₸328.33.",
+      "highlights": [
+        "Declared income: ₸8,208.33.",
+        "By plan: Qaqpa Insider (test) ₸2,000; Other income ₸6,147.01; Kepil fees ₸61.32.",
+        "Payments recorded on 2026-12-19: 0.00641309, 0.0198, 0.0002 ZEC.",
+        "New passes 1; renewals 0; active members end 1.",
+        "Tax under regime: ₸328.33 (4%); filing by form 910.00 twice a year."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "Under the simplified sole proprietor regime (4%) you declare the reported income and apply the 4% rate. File form 910.00 twice a year. The report shows declared income ₸8,208.33 and tax ₸328.33. Because the network is testnet, the tenge conversions are illustrative rather than an official exchange record."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Network is testnet. The tenge values are illustrative because valuation used testnet prices."
+        },
+        {
+          "level": "info",
+          "text": "One payment labeled 'other' is ₸6,147.01, larger than the plan price ₸2,000. Was this a larger one-off sale or multiple items in one payment?"
+        },
+        {
+          "level": "info",
+          "text": "Kepil fees recorded ₸61.32 on the same day. Do you have fee receipts or confirmations to keep with the book?"
+        },
+        {
+          "level": "info",
+          "text": "Computed payments count is 1 while there are 3 payment lines. Is the count '1 payer' or should records be adjusted?"
+        }
+      ],
+      "next_steps": [
+        "Keep transfer proofs and dates for the ZEC amounts 0.00641309, 0.0198, 0.0002 ZEC and their KZT conversions.",
+        "Retain this report when filing form 910.00 and paying under the 4% simplified regime.",
+        "Confirm whether the ₸6,147.01 'Other income' is recurring or a one-off.",
+        "Keep receipts for the ₸61.32 fee with the payment evidence."
+      ],
+      "disclaimer": "Informational only. No legal certainty. For official advice, consult an accountant or tax authority. Testnet valuations are illustrative."
+    }
+  },
+  {
+    "run": 9,
+    "kind": "esep",
+    "lang": "ru",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.8505,
+    "ok": true,
+    "at": "2026-12-19T17:59:35.650Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 947,
+      "completionTokens": 3425,
+      "reasoningTokens": 2624,
+      "totalTokens": 4372,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Доход 2026-12: 8208.33 ₸ (testnet) — ИП, упрощённая 910 (4%)",
+      "summary": "За период 2026-12-01 — 2026-12-31 получено 8208.33 ₸. Платежи в ZEC суммарно 0.02641309 ZEC. По плану Qaqpa Insider (test) пришло 2000 ₸ (1 платёж). «Other income» — 6147.01 ₸ (1 платёж). Комиссия Kepil — 61.32 ₸ (1 платёж). Новые подписки: 1. Продлений: 0. Активных в конце периода: 1. Сеть — testnet, поэтому тенге‑оценки иллюстративны.",
+      "highlights": [
+        "Всего получено 8208.33 ₸.",
+        "Qaqpa Insider (test): 2000 ₸, 1 платёж, 1 новый подписчик.",
+        "Other income: 6147.01 ₸, 1 платёж.",
+        "Kepil fees: 61.32 ₸, 1 платёж.",
+        "Всего 0.02641309 ZEC; все платежи 2026-12-19 (неделя 2026-W51)."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "ИП, упрощённая декларация 910 (4%)",
+        "explanation": "Вы выбрали упрощённую систему ИП с декларацией 910 и ставкой 4%. На практике это значит: вы декларируете доходы по форме 910.00 дважды в год и платите налог по ставке 4% от заявленного дохода. В этом отчёте база для налога показана как 8208.33 ₸, налог по вычислению — 328.33 ₸. Сохраняйте подтверждения ZEC‑транзакций и даты платежей для отчётности."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Сеть — testnet: все тенге‑оценки иллюстративны. Платежи датированы 2026-12-19; проверьте запись цены по этой дате. Вопросы: это обычная величина одного платежа? Почему 'Other income' 6147.01 ₸ заметно больше цены плана 2000 ₸?"
+        }
+      ],
+      "next_steps": [
+        "Подготовить форму 910.00 и приложить расчёт по доходу 8208.33 ₸.",
+        "Сохранить экспорт транзакций ZEC и чеки/скриншоты с датой 2026-12-19.",
+        "Уточнить назначение платежа 'Other income' 6147.01 ₸ для учёта и классификации.",
+        "Отметить, что продажа ZEC в будущем учитывается отдельно (форма 270.00)."
+      ],
+      "disclaimer": "Это не юридическая или налоговая консультация. Тенге‑оценки носят иллюстративный характер из‑за testnet. Для официальных решений проконсультируйтесь с бухгалтером или налоговым консультантом."
+    }
+  },
+  {
+    "run": 10,
+    "kind": "esep",
+    "lang": "en",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.7011,
+    "ok": true,
+    "at": "2026-12-19T18:00:01.453Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 944,
+      "completionTokens": 2803,
+      "reasoningTokens": 1984,
+      "totalTokens": 3747,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "December 2026: 8,208.33 KZT received (testnet valuation)",
+      "summary": "You received 8,208.33 KZT in December 2026 (testnet valuation). Income breakdown: Qaqpa Insider (test) — 2,000 KZT (1 payment, 1 new pass), Other income — 6,147.01 KZT (1 payment), Kepil fees — 61.32 KZT (1 payment). New subscribers: 1. Renewals: 0. Active members at period end: 1. Total received in ZEC shown as 0.02641309 ZEC across payments. The chosen regime is Sole proprietor, simplified declaration 910 (4%).",
+      "highlights": [
+        "Total income: 8,208.33 KZT (testnet valuation).",
+        "Qaqpa Insider (test): 2,000 KZT, 1 new pass.",
+        "Other income: 6,147.01 KZT, recorded as one payment.",
+        "Kepil fees: 61.32 KZT recorded as one payment.",
+        "Total ZEC received: 0.02641309 ZEC (payments dated 2026-12-19)."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "Under the chosen regime you report as a sole proprietor on form 910.00 (twice a year) and the regime uses a 4% rate on the reported base. The computed tax here is 328.33 KZT on the reported income of 8,208.33 KZT. There is no monthly limit specified in the provided regime data. This note is informational and not a legal ruling."
+      },
+      "flags": [
+        {
+          "level": "info",
+          "text": "Network is testnet: all tenge values are illustrative and based on testnet valuation."
+        },
+        {
+          "level": "info",
+          "text": "One large 'Other income' entry of 6,147.01 KZT alongside a plan payment of 2,000 KZT — was the 6,147.01 KZT item a one-off service or a mis-tagged subscription?"
+        },
+        {
+          "level": "info",
+          "text": "All three KZT entries (2,000; 6,147.01; 61.32) are dated 2026-12-19 — were these simultaneous receipts from one buyer or separate events?"
+        }
+      ],
+      "next_steps": [
+        "Keep receipts and blockchain proof for the ZEC amounts: 0.02641309 ZEC (total), and individual payments 0.00641309 ZEC, 0.0198 ZEC, 0.0002 ZEC.",
+        "Prepare the simplified declaration (form 910.00) and include the reported base 8,208.33 KZT and tax 328.33 KZT when filing.",
+        "Label income rows clearly in your records (Qaqpa Insider, Other income, Kepil fees) so each 2,000 KZT / 6,147.01 KZT / 61.32 KZT item is traceable.",
+        "If you later sell ZEC, track that separately: sales are treated as property income (form 270.00) and are not included in this report."
+      ],
+      "disclaimer": "This report uses testnet valuation so tenge amounts are illustrative. This is bookkeeping help, not legal advice. No guarantee of tax treatment; consult a tax professional for binding guidance."
+    }
+  },
+  {
+    "run": 11,
+    "kind": "esep",
+    "lang": "ru",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.7909,
+    "ok": true,
+    "at": "2026-12-19T18:00:22.155Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 947,
+      "completionTokens": 3177,
+      "reasoningTokens": 2368,
+      "totalTokens": 4124,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Доход 8208.33 ₸ в дек. 2026 — ИП, упрощённая 910 (4%) (testnet)",
+      "summary": "Вы получили доход 8208.33 ₸ (0.02641309 ZEC по учёту). По плану «Qaqpa Insider (test)» пришло 2000 ₸. Прочий доход 6147.01 ₸. Комиссия Kepil 61.32 ₸. Новых подписок 1. Продлений 0. В конце периода активных участников 1. Налог по выбранному режиму — 328.33 ₸. Так как сеть — testnet, значения в тенге иллюстративны.",
+      "highlights": [
+        "Итого доход по периоду: 8208.33 ₸",
+        "Платежи по плану: Qaqpa Insider (test) — 2000 ₸",
+        "Прочий доход: 6147.01 ₸",
+        "Kepil (сборы): 61.32 ₸",
+        "Новых подписок: 1. Продлений: 0. Платежей по учёту: 1"
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "ИП, упрощённая декларация 910 (4%)",
+        "explanation": "Вы используете режим ИП с упрощённой декларацией 910 по ставке 4%. В практике это значит: налог считается с отражённого дохода 8208.33 ₸; рассчитанный налог — 328.33 ₸; отчётность — форма 910.00, два раза в год. Продажа ZEC в будущем считается имущественным доходом и оформляется отдельно (форма 270.00); эта часть здесь не рассчитывается."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Сеть — testnet: значения в тенге иллюстративны и получены по тестовой валидации."
+        },
+        {
+          "level": "info",
+          "text": "В таблице планы: одна запись по 2000 ₸ совпадает с ценой плана. Это ожидаемо?"
+        },
+        {
+          "level": "info",
+          "text": "Есть строка «Прочий доход» 6147.01 ₸ и отдельный сбор 61.32 ₸. Это разовые поступления или регулярные источники?"
+        }
+      ],
+      "next_steps": [
+        "Сохраните подтверждения платежей с датой и суммой (2000 ₸, 6147.01 ₸, 61.32 ₸) и ZEC-эквиваленты.",
+        "Подготовьте и подайте форму 910.00 к установленным срокам. Учётный налог — 328.33 ₸.",
+        "Зафиксируйте количество новых подписок и продлений (1 и 0) в вашей книге учёта.",
+        "Если планируете позднее продавать ZEC — задокументируйте дату и сумму продажи для формы 270.00."
+      ],
+      "disclaimer": "Это не юридическая или налоговая консультация. Тенге значения иллюстративны (testnet). Проверьте отчётность с вашим бухгалтером или налоговой."
+    }
+  },
+  {
+    "run": 12,
+    "kind": "esep",
+    "lang": "en",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.9694,
+    "ok": true,
+    "at": "2026-12-19T18:00:45.771Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 944,
+      "completionTokens": 3921,
+      "reasoningTokens": 3136,
+      "totalTokens": 4865,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "December 2026: ₸8208.33 received (testnet valuation)",
+      "summary": "You received ₸8208.33 (0.02641309 ZEC) during 2026-12-01 — 2026-12-31. Income split: Qaqpa Insider (test) ₸2000, Other income ₸6147.01, Kepil fees ₸61.32. Payments recorded: 1. New passes: 1. Renewals: 0. Active members at period end: 1. Regime: Sole proprietor, simplified declaration 910 (4%). Tax shown: ₸328.33. Network is testnet, so tenge values are illustrative.",
+      "highlights": [
+        "Total income: ₸8208.33 (0.02641309 ZEC).",
+        "By plan: Qaqpa Insider (test) ₸2000; Other income ₸6147.01; Kepil fees ₸61.32.",
+        "New passes: 1. Renewals: 0. Active members at period end: 1.",
+        "Tax recorded: ₸328.33 under Sole proprietor, simplified declaration 910 (4%).",
+        "Week summary: 2026-W51 income ₸8208.33."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "Under the simplified regime 910 (4%) you declare the reported income on form 910.00 twice a year. The report shows the base as ₸8208.33 and the tax recorded as ₸328.33. This note is bookkeeping help, not legal advice. Selling ZEC later may be taxed differently and is not computed here."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "testnet valuation — network is testnet, so the tenge amounts are illustrative and based on testnet valuation."
+        },
+        {
+          "level": "info",
+          "text": "Question: why is the 'Other income' item ₸6147.01 larger than the plan price ₸2000? Was this a one-off sale or a different service?"
+        },
+        {
+          "level": "info",
+          "text": "Question: is the ₸61.32 'Kepil fees' a platform or escrow fee you can document separately?"
+        }
+      ],
+      "next_steps": [
+        "Keep original records with ZEC amounts: total 0.02641309 ZEC; payments on 2026-12-19: 0.00641309 ZEC, 0.0198 ZEC, 0.0002 ZEC.",
+        "Prepare form 910.00 for the simplified regime and declare income as Sole proprietor, simplified declaration 910 (4%) — filing twice a year.",
+        "Confirm the nature of the ₸6147.01 item: sale of ZEC, service, or other.",
+        "Keep receipts and records for Kepil fees ₸61.32."
+      ],
+      "disclaimer": "Informal bookkeeping note, not legal advice. Tenge values are illustrative because the network is testnet. For legal certainty consult a tax professional."
+    }
+  },
+  {
+    "run": 13,
+    "kind": "esep",
+    "lang": "ru",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.9786,
+    "ok": true,
+    "at": "2026-12-19T18:01:15.371Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 947,
+      "completionTokens": 3959,
+      "reasoningTokens": 3136,
+      "totalTokens": 4906,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Отчёт за 2026-12: 8208.33 тенге, ИП упрощённая 910 (4%)",
+      "summary": "За период 2026-12 получено 8208.33 тенге. По плану Qaqpa Insider (test) — 2000 тенге; другое — 6147.01 тенге; сборы Kepil — 61.32 тенге. Новых пропусков 1, продлений 0, активных на конец периода 1. Режим ИП упрощённая декларация 910 (ставка 4%). Пожалуйста, учтите: так как сеть — testnet, тенговые значения иллюстративны.",
+      "highlights": [
+        "Всего получено: 8208.33 тенге.",
+        "Qaqpa Insider (test): 2000 тенге (1 платёж).",
+        "Other income: 6147.01 тенге; Kepil fees: 61.32 тенге.",
+        "Новых подписок: 1. Продлений: 0. Активных на конец периода: 1.",
+        "Налог по выбранному режиму: 328.33 тенге (ставка 4%, форма 910.00)."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "ИП, упрощённая декларация 910 (4%)",
+        "explanation": "ИП на упрощённой декларации 910 (ставка 4%). На практике вы декларируете этот доход в форме 910.00 дважды в год. Налог по расчёту указан как 328.33 тенге при налоговой базе 8208.33 тенге. Для юридической точности обсудите учет криптовалют с бухгалтером."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Оценка по сети: testnet. Значения в тенге иллюстративны и не являются фактическими курсами на реальной сети."
+        },
+        {
+          "level": "info",
+          "text": "Почему «Other income» 6147.01 тенге заметно больше цены плана 2000 тенге?"
+        },
+        {
+          "level": "info",
+          "text": "Все записи датированы 2026-12-19. Это одна объединённая транзакция или несколько разных оплат в тот же день?"
+        },
+        {
+          "level": "info",
+          "text": "У вас 1 новый пропуск и 0 продлений. Это ожидаемая динамика подписок?"
+        }
+      ],
+      "next_steps": [
+        "Подать форму 910.00 в ближайший отчетный период (два раза в год).",
+        "Хранить записи платежей: даты, суммы в ZEC и соответствие 2000, 6147.01, 61.32 тенге.",
+        "Если будете продавать ZEC позже, оформлять это как имущественный доход (форма 270.00).",
+        "Проконсультироваться с бухгалтером или юристом по учёту и налогообложению криптовалют для ИП."
+      ],
+      "disclaimer": "Это не юридическая консультация. При testnet тенговые значения иллюстративны. Закон о цифровых активах ограничивает признание криптовалют как платежного средства. Esep не даёт правовой гарантии и не считает последующие продажи ZEC."
+    }
+  },
+  {
+    "run": 14,
+    "kind": "esep",
+    "lang": "en",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.7997,
+    "ok": true,
+    "at": "2026-12-19T18:01:44.142Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 944,
+      "completionTokens": 3214,
+      "reasoningTokens": 2496,
+      "totalTokens": 4158,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "December 2026: ₸8208.33 reported (testnet valuation)",
+      "summary": "Received ₸8208.33 in the period. All payments valued on testnet; tenge values are illustrative. Income by source: Qaqpa Insider (test) ₸2000; other income ₸6147.01; Kepil fees ₸61.32. Payments count: 1. New passes: 1. Renewals: 0. Active members at period end: 1. Regime: Sole proprietor, simplified declaration 910 (4%). In practice this means paying tax at 4% on reported revenue and filing form 910.00 twice a year. Sale of ZEC later is recorded separately as property income.",
+      "highlights": [
+        "Total reported income: ₸8208.33 (1 payment).",
+        "Qaqpa Insider (test): ₸2000 — 1 new pass, 0 renewals.",
+        "Other income recorded: ₸6147.01.",
+        "Kepil / deal fees: ₸61.32.",
+        "Tax shown under regime: ₸328.33."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "This regime applies a 4% tax rate to reported revenue. Filing is done with form 910.00 twice a year. The tax amount for this report is ₸328.33 as shown. Keep records of each payment and the chosen filing schedule. Selling ZEC later is treated separately as property income and is not included here."
+      },
+      "flags": [
+        {
+          "level": "warn",
+          "text": "Report uses testnet valuation. The tenge amounts are illustrative because the network is testnet."
+        },
+        {
+          "level": "info",
+          "text": "All payments listed on 2026-12-19 — is this correct for your records?"
+        },
+        {
+          "level": "info",
+          "text": "One payment of ₸6147.01 is larger than the plan price ₸2000 — was this a bundled sale or an extra service?"
+        },
+        {
+          "level": "info",
+          "text": "Kepil / deal fee recorded as ₸61.32 — confirm this matches the platform or escrow fee."
+        }
+      ],
+      "next_steps": [
+        "Keep original payment records with ZEC amounts and dates (payments on 2026-12-19).",
+        "Set aside ₸328.33 for the tax shown.",
+        "Prepare form 910.00 for your twice-yearly filing under the 4% simplified regime.",
+        "If you later sell ZEC, record that sale as property income (form 270.00)."
+      ],
+      "disclaimer": "This is informational, not legal advice. No legal certainty is implied. Because network=testnet, tenge values are illustrative. Esep does not compute later property income from ZEC sales."
+    }
+  },
+  {
+    "run": 15,
+    "kind": "esep",
+    "lang": "ru",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.7871,
+    "ok": true,
+    "at": "2026-12-19T18:02:08.750Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 947,
+      "completionTokens": 3161,
+      "reasoningTokens": 2368,
+      "totalTokens": 4108,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "Доход за 2026-12: 8208.33 ₸ — ИП, упрощённая 910 (4%)",
+      "summary": "Заработано 8208.33 ₸ (0.02641309 ZEC). По плану Qaqpa Insider (test) — 2000 ₸; прочие поступления — 6147.01 ₸; kepil-сборы — 61.32 ₸. Новых подписок: 1. Продлений: 0. Активных участников на конец периода: 1. Налог по выбранному режиму рассчитан как 328.33 ₸. Значения в тенге иллюстративны, сеть — testnet.",
+      "highlights": [
+        "Общая заявленная сумма: 8208.33 ₸",
+        "План Qaqpa Insider (test): 2000 ₸, 1 платёж",
+        "Other income: 6147.01 ₸ (одна запись)",
+        "Kepil fees: 61.32 ₸",
+        "Налог в расчёте: 328.33 ₸ по режиму 4%"
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "ИП, упрощённая декларация 910 (4%)",
+        "explanation": "Режим — упрощённая система для ИП с заявленной ставкой 4%. Ваша декларация по этой строке — форма 910.00, подача два раза в год. По предоставленным данным налог указан как 328.33 ₸ при базе 8208.33 ₸. Это расчёт по валовому доходу в учёте; окончательная налоговая квалификация зависит от налоговой практики и документов."
+      },
+      "flags": [
+        {
+          "level": "info",
+          "text": "Значения в тенге иллюстративны: оценка ZEC производилась как ZEC/USD (CoinGecko) × USD/KZT (НБРК) на дату платежа; сеть — testnet."
+        },
+        {
+          "level": "info",
+          "text": "По строке «Other income» указано 6147.01 ₸ — это отдельный источник дохода. Есть ли подтверждающие документы по этой сумме?"
+        },
+        {
+          "level": "info",
+          "text": "Kepil fees указаны как 61.32 ₸. Это комиссия платформы или другая удержка?"
+        },
+        {
+          "level": "warn",
+          "text": "Всего новых подписок 1 и продлений 0, активных участников на конец периода 1 — хотели бы вы проверить динамику удержания клиентов?"
+        }
+      ],
+      "next_steps": [
+        "Сохраните доказательства поступлений и оценок курса для каждой операции.",
+        "Подготовьте форму 910.00 к сроку подачи (два раза в год).",
+        "Уточните и задокументируйте природу 6147.01 ₸ (what 'other income' означает).",
+        "Храните запись о ZEC (0.02641309 ZEC) отдельно для возможной отчётности о продаже"
+      ],
+      "disclaimer": "Это не юридическая консультация. Суммы в тенге носят иллюстративный характер из‑за testnet и оценок; окончательная налоговая квалификация зависит от фактов и практики налоговой."
+    }
+  },
+  {
+    "run": 16,
+    "kind": "esep",
+    "lang": "en",
+    "mode": "api",
+    "network": "testnet",
+    "model": "openai/gpt-5-mini",
+    "costCents": 0.8655,
+    "ok": true,
+    "at": "2026-12-19T18:02:33.362Z",
+    "attempts": 1,
+    "fallbackReason": null,
+    "repaired": [],
+    "problem": null,
+    "usage": {
+      "promptTokens": 944,
+      "completionTokens": 3488,
+      "reasoningTokens": 2816,
+      "totalTokens": 4432,
+      "maxTokens": 8000
+    },
+    "simulated": false,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "regime": "simplified"
+    },
+    "totals": {
+      "income_kzt": 8208.33,
+      "tax_kzt": 328.33,
+      "payments": 1
+    },
+    "output": {
+      "headline": "December 2026: ₸8208.33 income, tax ₸328.33 (testnet values)",
+      "summary": "Earned ₸8208.33 in December 2026. Income came from Qaqpa Insider (₸2000), other income (₸6147.01) and Kepil fees (₸61.32). New subscribers: 1. Renewals: 0. Active members at period end: 1. Payments recorded on 2026-12-19: 0.00641309 ZEC (Qaqpa Insider, ₸2000), 0.0198 ZEC (other, ₸6147.01), 0.0002 ZEC (deal_fee, ₸61.32). Chosen regime is Sole proprietor, simplified declaration 910 (4%). In practice you report the base and pay 4% and file form 910.00 twice a year. Network is testnet, so tenge values are illustrative.",
+      "highlights": [
+        "Total reported income: ₸8208.33.",
+        "Planned subscription income: ₸2000 from Qaqpa Insider.",
+        "Other income reported as ₸6147.01.",
+        "Kepil / deal fees recorded as ₸61.32.",
+        "Tax computed for this period: ₸328.33 under the 4% regime."
+      ],
+      "tax": {
+        "base_kzt": 8208.33,
+        "tax_kzt": 328.33,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "Tax base is ₸8208.33. Tax due is ₸328.33. Under the Sole proprietor, simplified declaration 910 (4%) you report the income base and pay 4%. Filing is by form 910.00, twice a year. This report uses the stated valuation method to convert ZEC receipts to tenge. If the network is testnet the tenge values are illustrative."
+      },
+      "flags": [
+        {
+          "level": "info",
+          "text": "Valuation used testnet pricing. Tenge amounts are illustrative and derived from ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank) on each payment day."
+        }
+      ],
+      "next_steps": [
+        "Keep the ZEC amounts, dates and the corresponding tenge lines for your records.",
+        "Document the source of the ₸6147.01 ‘other income’ payment and attach any receipts.",
+        "Keep the ₸61.32 fee record and note whether it is a platform or payment processor fee.",
+        "When you sell any ZEC later, record that separately as property income (form 270.00)."
+      ],
+      "disclaimer": "This is informational only, not legal or tax advice. Testnet valuation means tenge values are illustrative and not final tax authority guidance."
+    }
   }
 ]
