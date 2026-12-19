@@ -1,0 +1,79 @@
+/* Landing page only: the giant word, the fluid, the light beam, the pricing word and the case carousel.
+   Colours come from the tokens in globals.css, so both themes work. Gold is not used here. */
+.ld-hero { position: relative; isolation: isolate; overflow: clip; }
+.ld-hero::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--bg) 78%, transparent), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 45%, transparent), transparent 30%);
+}
+.ld-fluid { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; opacity: 0; transition: opacity 900ms var(--ease-out-q);
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.ld-fluid[data-ready="true"] { opacity: 0.62; }
+.ld-word {
+  display: block; font-weight: 800; line-height: 0.76; letter-spacing: -0.065em;
+  font-size: min(27.4vw, 22.4rem); margin-inline-start: -0.055em; white-space: nowrap; user-select: none;
+}
+.ld-coin { width: min(78vw, 27rem); aspect-ratio: 1; filter: drop-shadow(0 40px 50px rgb(0 0 0 / 0.55)); }
+
+.ld-beam { position: relative; isolation: isolate; overflow: clip; }
+.ld-beam::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(164deg, transparent 34%, color-mix(in srgb, var(--text) 17%, transparent) 52%, transparent 68%);
+  -webkit-mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent);
+}
+
+.ld-flower { position: relative; width: min(86vw, 30rem); aspect-ratio: 1; margin-inline: auto; }
+.ld-flower img {
+  position: absolute; left: 32%; top: 32%; width: 36%; height: 36%; object-fit: contain; --r: 86%;
+  transform: rotate(var(--a)) translateY(calc(var(--r) * -1));
+  transition: transform 320ms var(--ease-out-q), opacity 320ms var(--ease-out-q);
+}
+.ld-flower img[data-on="true"] { --r: 94%; }
+.ld-flower img[data-on="false"] { opacity: 0.35; }
+
+.ld-price-word {
+  display: block; text-align: center; font-weight: 700; line-height: 0.9; letter-spacing: -0.055em;
+  font-size: clamp(5rem, 19vw, 15rem); margin-bottom: -0.27em; padding-bottom: 0.1em;
+}
+.ld-price {
+  background-color: color-mix(in srgb, var(--bg) 52%, transparent);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+
+/* The sticky header passes over the inverted panel, so on this page it needs a denser base to stay readable. */
+body:has(.ld-hero) header.sticky { background-color: color-mix(in srgb, var(--bg) 88%, transparent); }
+
+/* The inverted panel: white on the dark theme, black on the light one. */
+.ld-panel {
+  --p-bg: #ffffff; --p-ink: #0c0a09; --p-soft: #57534e; --p-card: #f1f0ef; --p-line: rgb(12 10 9 / 0.14);
+  background: var(--p-bg); color: var(--p-ink); border-radius: clamp(28px, 5vw, 64px);
+}
+.light .ld-panel { --p-bg: #0c0a09; --p-ink: #fafaf9; --p-soft: #b4aea9; --p-card: #1a1a19; --p-line: rgb(255 255 255 / 0.18); }
+.ld-panel :focus-visible { outline-color: var(--p-ink); }
+.ld-soft { color: var(--p-soft); }
+.ld-track {
+  display: flex; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  padding-inline: max(16px, calc((100% - 820px) / 2)); scroll-padding-inline: max(16px, calc((100% - 820px) / 2));
+}
+.ld-track::-webkit-scrollbar { display: none; }
+.ld-case {
+  flex: 0 0 min(100%, 820px); min-width: 0; scroll-snap-align: center; display: grid; background: var(--p-card);
+  border-radius: clamp(28px, 4vw, 56px); transition: opacity 320ms var(--ease-out-q), transform 320ms var(--ease-out-q);
+}
+.ld-case[data-active="false"] { opacity: 0.45; transform: scale(0.93); }
+.ld-case__art {
+  margin: 6px; border-radius: clamp(24px, 3.7vw, 50px); min-height: 220px; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(90% 70% at 50% 0%, #4a4b4d, #1b1c1e 70%); box-shadow: inset 0 0 24px rgb(255 255 255 / 0.12);
+}
+.ld-case__art img { width: 100%; height: 100%; max-height: 360px; object-fit: contain; transform: scale(1.35); }
+@media (min-width: 720px) { .ld-case { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr); min-height: 372px; } }
+.ld-round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; background: var(--p-ink); color: var(--p-bg); }
+.ld-round:disabled { opacity: 0.3; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-fluid, .ld-case, .ld-flower img { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ld-price { background-color: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

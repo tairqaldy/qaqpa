@@ -1,162 +1,272 @@
+"use client";
+
+import { useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { ArrowRight, FileText, Handshake, KeyRound } from "lucide-react";
-import { Gate } from "@/components/pass/gate";
-import { GlassCard } from "@/components/primitives/glass-card";
-import { Logo } from "@/components/primitives/logo";
-import { FlagBanners } from "@/components/primitives/banners";
+import { ArrowRight, Check } from "lucide-react";
+import { Coin } from "@/components/coin/coin";
+import { GlassHero } from "@/components/primitives/glass-hero";
+import { Section } from "@/components/primitives/section";
+import { PublicShell } from "@/components/shell/public-shell";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { USE_MOCKS } from "@/lib/config";
-
-/** spec/architecture.md §6 and deals.md §11, condensed for people. */
-const WHO_SEES = [
-  { who: "The blockchain", sees: "That a shielded transaction happened, and its fee. A payment from a transparent address also shows that address and the amount", never: "Receiver and memo. Sender and amount too, when you pay from a shielded balance" },
-  { who: "Telegram", sees: "Channel membership and the bot's messages: amounts, the pass address, payout transaction ids", never: "Your wallet or its balance, when you pay from a shielded balance" },
-  { who: "The creator", sees: "Who is in the channel; pass numbers, amounts and dates; totals in ZEC and ₸", never: "Your wallet, balance or other payments, when you pay from a shielded balance" },
-  { who: "The AI accountant (Overpay and its model)", sees: "Dates, plan names, amounts and totals for the chosen period; the text you type for a deal", never: "Addresses, txids, Telegram ids, memos, pass numbers" },
-  { who: "Each side of a deal", sees: "The other side's Telegram account and the deal's terms", never: "The other side's wallet or payout address" },
-  { who: "Kepil, while a deal is open", sees: "Terms, amounts, both Telegram accounts, payout and refund addresses, txids", never: "Either side's balance or wallet history" },
-];
+import { useT } from "@/lib/i18n";
+import { content } from "@/lib/i18n/content";
+import { landing } from "@/lib/i18n/landing";
+import { cn } from "@/lib/utils";
+import { Cases } from "./cases";
+import { DecryptedText } from "./decrypted-text";
+import { Ferrofluid } from "./ferrofluid";
+import "./landing.css";
 
 const PARTS = [
-  {
-    icon: KeyRound,
-    title: "Passes",
-    lead: "Paid access to a private channel.",
-    body: "Ask to join, pay one QR code in ZEC from a shielded wallet, and the bot lets you in. No card, no sign-up. Renew from the same page.",
-    href: "/p/demo",
-    cta: "Try the checkout",
-  },
-  {
-    icon: Handshake,
-    title: "Kepil deals",
-    lead: "Safe deals between two people.",
-    body: "Selling a channel or a service? The buyer pays into the deal, Kepil holds the money, and the bot checks the channel really changed hands before the seller is paid.",
-    href: "/d/demo-buyer",
-    cta: "Walk through a deal",
-  },
-  {
-    icon: FileText,
-    title: "Esep",
-    lead: "An AI accountant for shielded income.",
-    body: "Your income turned into a tenge ledger, a monthly report and a tax draft for your accountant. You see exactly what the AI sees. It runs through Overpay, paid for with Overpay credits.",
-    href: "/dashboard/esep",
-    cta: "Open a report",
-  },
-];
+  { key: "pass", href: "/how-it-works#passes" },
+  { key: "deal", href: "/how-it-works#kepil" },
+  { key: "esep", href: "/how-it-works#esep" },
+] as const;
+const PRICES = [
+  { key: "pass", href: "/creators" },
+  { key: "deal", href: "/how-it-works#kepil" },
+  { key: "esep", href: "/how-it-works#esep" },
+] as const;
+const FAQ = ["anon", "account", "custody", "tax", "real"] as const;
 
-const FAQ = [
-  ["Is this anonymous?", "Not fully. When you pay from a shielded balance, the chain doesn't show who paid whom or how much; a payment from a transparent address shows the sender and the amount. Telegram knows who is in the channel and sees the bot's messages, the server keeps your Telegram account while your pass runs, and the creator can prove their income."],
-  ["Do I need an account?", "No Qaqpa account: you need Telegram and a Zcash wallet. You get a link from the bot. That link is your pass; bookmark it to renew."],
-  ["Who holds the money in a deal?", "The operator's Kepil escrow wallet holds it until the handover is confirmed, the deadline passes or the operator settles a dispute. We say it plainly: it's custody, not a smart contract."],
-  ["Is the tax part official?", "No. Esep gives a draft for your accountant, with the regime rules it used and the sources of every rate. There is no official guidance yet on crypto income in Kazakhstan."],
-  ["Is this real money?", "This demo runs on Zcash testnet. Test coins have no value."],
-];
+// The demo pass exists on sample data only; with the real server the button explains the flow instead.
+const PAY_HREF = USE_MOCKS ? "/p/demo" : "/how-it-works#passes";
 
+/** The landing page: giant word and live coin, three parts around a coin flower, pricing, the case carousel, privacy, FAQ. */
 export function Landing() {
-  const demo = (href: string) => (USE_MOCKS ? href : "#how");
   return (
-    <div className="min-h-dvh">
-      <FlagBanners testnet />
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-        <Logo />
-        <nav aria-label="Main" className="flex items-center gap-1 text-sm">
-          <a href="#how" className="hidden rounded-lg px-3 py-2 text-ink-2 hover:text-ink sm:inline">How it works</a>
-          <a href="#privacy" className="hidden rounded-lg px-3 py-2 text-ink-2 hover:text-ink sm:inline">Who sees what</a>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/dashboard">For creators</Link>
-          </Button>
-        </nav>
-      </header>
+    <PublicShell width="landing" mainClassName="max-w-none">
+      <Hero />
+      <Parts />
+      <Pricing />
+      <Cases />
+      <Privacy />
+      <Questions />
+      <End />
+    </PublicShell>
+  );
+}
 
-      <main>
-        <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 pt-8 pb-16 sm:px-6 md:grid-cols-[1.1fr_1fr] md:pt-16 md:pb-24">
-          <div className="grid gap-5">
-            <p className="eyebrow">Access · Deals · Esep</p>
-            <h1 className="font-serif text-[52px] leading-[0.95] tracking-tight sm:text-[72px]">
-              Private access.
-              <br />
-              <span className="text-ink-2 italic">Provable income.</span>
-            </h1>
-            <p className="max-w-[46ch] text-[17px] text-ink-2">
-              Qaqpa (қақпа, &ldquo;the gate&rdquo;) runs Telegram commerce on shielded Zcash: paid channels, safe deals between people, and an AI accountant that turns it all into tenge.
-            </p>
-            <div className="flex flex-wrap gap-2">
+function Hero() {
+  const t = useT(landing);
+  return (
+    <section className="ld-hero px-4 sm:px-6">
+      <Ferrofluid />
+      <div className="mx-auto max-w-landing pt-10 pb-16 md:pt-14 md:pb-20">
+        <h1>
+          <span className="mb-6 block text-[clamp(1.125rem,0.9rem+1vw,1.75rem)] leading-tight font-medium tracking-tight md:mb-9">
+            <DecryptedText text={t("hero.line")} />
+          </span>
+          <span className="ld-word">QAQPA</span>
+        </h1>
+        <div className="relative mt-[-13vw] grid justify-items-center gap-8 md:mt-[-5.5rem] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-end md:gap-0">
+          <Coin className="ld-coin z-10 md:order-2 md:-mx-10" float pointerTilt={0.35} />
+          <div className="grid gap-6 self-end md:order-1 md:pb-6">
+            <p className="max-w-[36ch] text-lead text-ink">{t("hero.lead")}</p>
+            <div className="flex flex-wrap gap-2.5">
               <Button asChild size="xl">
-                <Link href={demo("/p/demo")}>
-                  See a payment <ArrowRight aria-hidden />
+                <Link href={PAY_HREF}>
+                  {t("hero.pay")} <ArrowRight aria-hidden />
                 </Link>
               </Button>
-              <Button asChild size="xl" variant="outline">
-                <Link href="/dashboard">Creator dashboard</Link>
+              <Button asChild size="xl" variant="secondary">
+                <Link href="/creators">{t("hero.creators")}</Link>
               </Button>
             </div>
           </div>
-          <Gate className="h-[260px] sm:h-[340px]" />
-        </section>
-
-        <section id="how" className="mx-auto grid max-w-6xl gap-6 px-4 pb-20 sm:px-6">
-          <div className="grid gap-2">
-            <p className="eyebrow">How it works</p>
-            <h2 className="font-serif text-4xl leading-none sm:text-5xl">Request → Pay → You&apos;re in</h2>
-          </div>
-          <div className="grid gap-3.5 md:grid-cols-3">
-            {PARTS.map(({ icon: Icon, title, lead, body, href, cta }) => (
-              <GlassCard key={title} as="article" className="grid content-start gap-3 p-5">
-                <span className="grid size-10 place-items-center rounded-xl border border-stroke-strong bg-glass-strong">
-                  <Icon className="size-5" aria-hidden />
-                </span>
-                <h3 className="font-serif text-3xl leading-none">{title}</h3>
-                <p className="font-medium">{lead}</p>
-                <p className="text-sm text-ink-2">{body}</p>
-                {USE_MOCKS && (
-                  <Link href={href} className="mt-1 inline-flex items-center gap-1 text-sm underline underline-offset-4">
-                    {cta} <ArrowRight className="size-3.5" aria-hidden />
-                  </Link>
-                )}
-              </GlassCard>
-            ))}
-          </div>
-        </section>
-
-        <section id="privacy" className="mx-auto grid max-w-6xl gap-6 px-4 pb-20 sm:px-6">
-          <div className="grid gap-2">
-            <p className="eyebrow">Who sees what</p>
-            <h2 className="font-serif text-4xl leading-none sm:text-5xl">What stays private, and what doesn&apos;t</h2>
-          </div>
-          <div className="grid gap-2">
-            <div className="hidden grid-cols-[1fr_1.4fr_1.4fr] gap-4 px-5 font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase md:grid">
-              <span>Who</span><span>Sees</span><span>Never sees</span>
-            </div>
-            {WHO_SEES.map((r) => (
-              <GlassCard key={r.who} className="grid gap-1.5 px-5 py-4 md:grid-cols-[1fr_1.4fr_1.4fr] md:gap-4" spotlight={false}>
-                <span className="font-medium">{r.who}</span>
-                <span className="text-sm text-ink-2"><span className="text-ink-3 md:hidden">Sees: </span>{r.sees}</span>
-                <span className="text-sm text-ink-2"><span className="text-ink-3 md:hidden">Never: </span>{r.never}</span>
-              </GlassCard>
-            ))}
-          </div>
-        </section>
-
-        <section className="mx-auto grid max-w-3xl gap-4 px-4 pb-20 sm:px-6">
-          <h2 className="font-serif text-4xl leading-none">Questions</h2>
-          <Accordion type="single" collapsible className="border-t border-stroke">
-            {FAQ.map(([q, a]) => (
-              <AccordionItem key={q} value={q}>
-                <AccordionTrigger className="text-base">{q}</AccordionTrigger>
-                <AccordionContent className="text-sm text-ink-2">{a}</AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        </section>
-      </main>
-
-      <footer className="border-t border-stroke">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-ink-3 sm:px-6">
-          <Logo />
-          <span>Built on Zcash testnet · Zcash Build Weekend 2026</span>
+          <GlassHero className="z-20 grid w-full max-w-[340px] gap-4 p-5 md:order-3 md:mb-6 md:justify-self-end">
+            <p className="text-body text-ink">{t("hero.note")}</p>
+            <Link href="/how-it-works" className="inline-flex min-h-11 items-center gap-2 justify-self-start font-medium underline underline-offset-4">
+              {t("hero.how")} <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          </GlassHero>
         </div>
-      </footer>
+      </div>
+    </section>
+  );
+}
+
+function Parts() {
+  const t = useT(landing);
+  const [focus, setFocus] = useState<number | null>(null);
+  return (
+    <div className="ld-beam">
+      <Section id="parts" align="center" title={t("parts.title")} lead={t("parts.lead")}>
+        {/* Six chrome coins in a flower; each part owns the two that face each other. */}
+        <div aria-hidden className="ld-flower">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={i}
+              src="/coin/turn-00.png"
+              alt=""
+              loading="lazy"
+              draggable={false}
+              style={{ "--a": `${i * 60}deg` } as CSSProperties}
+              data-on={focus === null ? undefined : focus === i % 3}
+            />
+          ))}
+        </div>
+        <ul className="grid gap-2 md:grid-cols-3 md:gap-3">
+          {PARTS.map(({ key, href }, i) => (
+            <li key={key}>
+              <Link
+                href={href}
+                onPointerEnter={() => setFocus(i)}
+                onPointerLeave={() => setFocus(null)}
+                onFocus={() => setFocus(i)}
+                onBlur={() => setFocus(null)}
+                className={cn(
+                  "grid h-full content-start gap-1.5 rounded-card border border-transparent p-5 text-center transition-colors duration-(--dur-ui) ease-q",
+                  focus === i && "border-stroke-strong bg-glass-strong",
+                )}
+              >
+                <span className="text-h2">{t(`parts.${key}.name`)}</span>
+                <span className="text-body text-ink-2">{t(`parts.${key}.what`)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Section>
     </div>
+  );
+}
+
+function Pricing() {
+  const t = useT(landing);
+  return (
+    <section id="pricing" aria-labelledby="pricing-title" className="section-y scroll-mt-20 px-4 sm:px-6">
+      <div className="mx-auto max-w-landing">
+        <h2 id="pricing-title">
+          <span className="sr-only">{t("price.title")}</span>
+          <span aria-hidden className="ld-price-word">
+            {t("price.word")}
+          </span>
+        </h2>
+        <ul className="relative grid gap-3 md:grid-cols-3">
+          {PRICES.map(({ key, href }) => (
+            <li key={key} className="glass ld-price flex flex-col gap-6 p-6 md:p-7">
+              <div className="grid gap-2 border-b border-stroke pb-6">
+                <h3 className="text-body font-medium">{t(`price.${key}.name`)}</h3>
+                <p className="flex flex-wrap items-baseline gap-x-2.5">
+                  <span className="num text-display-2 whitespace-nowrap">{t(`price.${key}.value`)}</span>
+                  <span className="text-body text-ink-2">{t(`price.${key}.unit`)}</span>
+                </p>
+              </div>
+              <ul className="grid gap-3.5 text-body text-ink-2">
+                {(["a", "b", "c"] as const).map((l) => (
+                  <li key={l} className="flex gap-3">
+                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-glass-strong text-ink">
+                      <Check className="size-3" aria-hidden />
+                    </span>
+                    {t(`price.${key}.${l}`)}
+                  </li>
+                ))}
+              </ul>
+              <Button asChild size="xl" variant={key === "deal" ? "primary" : "secondary"} className="mt-auto w-full">
+                <Link href={href}>{t(`price.${key}.cta`)}</Link>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Privacy() {
+  const t = useT(landing);
+  const c = useT(content);
+  // Three short rows in the privacy page's own words, so the two pages can't disagree.
+  const rows = [
+    {
+      name: c("privacy.parties.chain.name"),
+      note: c("privacy.parties.chain.summary"),
+      sees: [c("privacy.parties.chain.sees.tx"), c("privacy.parties.chain.sees.fee")],
+      never: [c("privacy.parties.chain.never.sender"), c("privacy.parties.chain.never.receiver"), c("privacy.parties.chain.never.amount")],
+    },
+    {
+      name: c("privacy.parties.creator.name"),
+      note: c("privacy.parties.creator.summary"),
+      sees: [c("privacy.parties.creator.sees.members"), c("privacy.parties.creator.sees.payments"), c("privacy.parties.creator.sees.totals")],
+      never: [c("privacy.parties.creator.never.wallet"), c("privacy.parties.creator.never.tg"), c("privacy.parties.creator.never.memo")],
+    },
+    {
+      name: c("privacy.parties.ai.name"),
+      note: null,
+      sees: [c("privacy.parties.ai.sees.rows"), c("privacy.parties.ai.sees.plan"), c("privacy.parties.ai.sees.totals"), c("privacy.parties.ai.sees.text")],
+      never: [c("privacy.parties.ai.never.address"), c("privacy.parties.ai.never.txid"), c("privacy.parties.ai.never.memo"), c("privacy.parties.ai.never.tg")],
+    },
+  ];
+  return (
+    <Section id="privacy" title={t("privacy.title")} lead={t("privacy.lead")}>
+      <ul className="border-t border-stroke">
+        {rows.map((r) => (
+          <li key={r.name} className="grid gap-4 border-b border-stroke py-6 md:grid-cols-3 md:gap-8">
+            <div className="grid content-start gap-1.5">
+              <h3 className="text-h3">{r.name}</h3>
+              {r.note && <p className="text-small">{r.note}</p>}
+            </div>
+            {(
+              [
+                ["shared.sees", r.sees],
+                ["shared.never", r.never],
+              ] as const
+            ).map(([label, items]) => (
+              <div key={label} className="grid content-start gap-1.5">
+                <p className="text-label">{c(label)}</p>
+                <ul className={cn("grid gap-1 text-body", label === "shared.never" && "text-ink-2")}>
+                  {items.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+      <Link href="/privacy" className="inline-flex min-h-11 items-center gap-2 justify-self-start font-medium underline underline-offset-4">
+        {t("privacy.more")} <ArrowRight className="size-4" aria-hidden />
+      </Link>
+    </Section>
+  );
+}
+
+function Questions() {
+  const t = useT(landing);
+  return (
+    <Section id="faq" title={t("faq.title")} width="read" className="pt-0!">
+      <Accordion type="single" collapsible className="border-t border-stroke">
+        {FAQ.map((k) => (
+          <AccordionItem key={k} value={k}>
+            <AccordionTrigger className="text-base">{t(`faq.${k}.q`)}</AccordionTrigger>
+            <AccordionContent className="text-body text-ink-2">{t(`faq.${k}.a`)}</AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </Section>
+  );
+}
+
+function End() {
+  const t = useT(landing);
+  return (
+    <section aria-labelledby="end-title" className="ld-beam px-4 sm:px-6">
+      <div className="mx-auto grid max-w-landing justify-items-center gap-8 pt-12 pb-28 text-center">
+        <h2 id="end-title" className="max-w-[14ch] text-display-1">
+          {t("end.title")}
+        </h2>
+        <div className="flex flex-wrap justify-center gap-2.5">
+          <Button asChild size="xl">
+            <Link href="/start">{t("end.start")}</Link>
+          </Button>
+          <Button asChild size="xl" variant="secondary">
+            <Link href="/creators">{t("hero.creators")}</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

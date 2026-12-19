@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, useEffect, useState, useSyncExternalStore } from "react";
 import { AlertCircle, FileText, Handshake, Home, KeyRound, LogOut, Menu, Rows3, Settings2 } from "lucide-react";
-import { Logo, Pill } from "@/components/primitives/logo";
+import { Logo } from "@/components/primitives/logo";
 import { MockBanner } from "@/components/primitives/banners";
 import { LangSwitch } from "@/components/primitives/lang-switch";
 import { useNetwork } from "@/components/primitives/network";
@@ -180,10 +180,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const footer = (
     <div className="mt-auto grid gap-3 pt-6">
-      <Pill className="justify-self-start">
-        {net.testnet ? t("dashboard.testnet") : t("dashboard.mainnet")}
-        {USE_MOCKS ? ` · ${t("dashboard.sampleData")}` : ""}
-      </Pill>
       <LangSwitch className="justify-self-start" />
       <div className="flex items-center gap-1">
         <ThemeToggle />
@@ -196,12 +192,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
+  // Which network this console works on, always in view above the links (it is a label, not a switch).
+  const network = (
+    <div className="mb-4 flex items-center gap-3 rounded-control border border-stroke bg-glass px-3 py-2.5">
+      <span className="size-2 shrink-0 rounded-full bg-ink" aria-hidden />
+      <div className="grid min-w-0">
+        <span className="truncate text-ui font-medium">{net.testnet ? t("dashboard.testnet") : t("dashboard.mainnet")}</span>
+        {USE_MOCKS && <span className="truncate text-label">{t("dashboard.sampleData")}</span>}
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-dvh pt-safe">
       {USE_MOCKS && <MockBanner className="no-print" />}
-      <div className="lg:grid lg:grid-cols-[248px_1fr]">
-        <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-stroke px-4 py-6 lg:flex">
-          <Logo href="/dashboard" className="mb-8 px-2" />
+      <div className="lg:grid lg:grid-cols-[272px_minmax(0,1fr)]">
+        <aside className={cn("no-print surface sticky top-3 m-3 mr-0 hidden flex-col overflow-y-auto p-3 pt-5 lg:flex", USE_MOCKS ? "h-[calc(100dvh-3.5rem)]" : "h-[calc(100dvh-1.5rem)]")}>
+          <Logo href="/dashboard" className="mb-5 px-2" />
+          {network}
           <NavLinks />
           {footer}
         </aside>
@@ -217,6 +225,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <SheetContent side="left" className="flex w-72 flex-col p-5">
               <SheetTitle className="sr-only">{t("nav.menu")}</SheetTitle>
               <Logo href="/dashboard" className="mb-6" onClick={() => setOpen(false)} />
+              {network}
               <NavLinks onNavigate={() => setOpen(false)} />
               {footer}
             </SheetContent>
