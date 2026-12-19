@@ -2,19 +2,7 @@
 import type * as THREE from "three";
 import type { CoinMark } from "./coin";
 
-export type StageScene =
-  | "flip"
-  | "edge-spin"
-  | "edge-roll"
-  | "slide"
-  | "pop"
-  | "form-gate"
-  | "rain-stack"
-  | "vault"
-  | "split"
-  | "orbit"
-  | "counter"
-  | "shield";
+export type StageScene = "flip" | "edge-spin" | "edge-roll" | "slide" | "pop" | "rain-stack" | "vault" | "shield";
 
 /** A DOM anchor in CSS px from the canvas's top-left: centre x, y and coin diameter d. */
 export interface StageAnchor {
@@ -31,23 +19,29 @@ export interface StageOptions {
   scene: StageScene;
   /** A state of the scene (see sceneInfo(scene).states); the move into it plays on mount unless intro is false. */
   state?: string;
-  /** 0..1 for progress-driven scenes (edge-roll, form-gate). */
+  /** 0..1 for progress-driven scenes (edge-roll). */
   progress?: number;
-  /** A number for value-driven scenes (rain-stack: coins in the pile; counter: the figure; edge-roll: ticks). */
+  /** A number for value-driven scenes (rain-stack: coins in the pile; edge-roll: ticks). */
   value?: number;
   mark?: CoinMark;
   intro?: boolean;
+  /** ms to hold the first pose after the first frame, so a canvas fade-in does not hide the start of the move. */
+  introDelay?: number;
   /** Render the settled pose once, no motion. */
   still?: boolean;
   anchors?: StageAnchors | null;
   /** Override prefers-reduced-motion. */
   reducedMotion?: boolean;
   envUrl?: string;
+  /** Measure GPU time and frame gaps (the lab). */
+  profile?: boolean;
   /** Ignore the MAX_LIVE limit (tests only). */
   force?: boolean;
+  /** The studio is loaded, every shader compiled and the first frame drawn. */
   onReady?: () => void;
+  /** The WebGL context was lost: show the still again (build a new stage on a new canvas to retry). */
+  onLost?: () => void;
   onFrame?: (ms: number) => void;
-  onFocus?: (i: number | null) => void;
 }
 
 export interface StageStats {
@@ -55,6 +49,13 @@ export interface StageStats {
   avgMs: number;
   maxMs: number;
   frames: number;
+  /** GPU ms per frame (EXT_disjoint_timer_query_webgl2; null where the browser does not offer it). */
+  gpuMs: number | null;
+  gpuMaxMs: number | null;
+  /** Median gap between animation frames while moving, and how many gaps were over 1.6x that (dropped frames). */
+  frameGapMs: number;
+  dropped: number;
+  gapCount: number;
   drawCalls: number;
   triangles: number;
 }
@@ -63,7 +64,6 @@ export interface StageHandle {
   setState(state: string): void;
   setProgress(p: number): void;
   setValue(v: number): void;
-  setFocus(i: number | null): void;
   setAnchors(a: StageAnchors | null): void;
   /** Freeze at t seconds into the current move; null resumes. */
   setScrub(t: number | null): void;
@@ -71,8 +71,6 @@ export interface StageHandle {
   setMark(m: CoinMark): void;
   /** Play the move into the current state again. */
   replay(): void;
-  /** Index of the coin under a CSS px point (orbit), or null. */
-  pick(x: number, y: number): number | null;
   stats(): StageStats;
   snapshot(type?: string, quality?: number): string;
   dispose(): void;
@@ -88,11 +86,20 @@ export interface SceneInfo {
   use: string;
   states: string[];
   initial: string;
+  /** prev[state]: the state the intro into `state` starts from. */
+  prev: Record<string, string>;
   marks: CoinMark[];
   mark: CoinMark;
-  progress: { initial: number; label?: string } | null;
-  value: { initial: number; min?: number; max?: number; step?: number; label?: string } | null;
-  hover: boolean;
+  progress?: { initial: number; label?: string };
+  value?: { initial: number; min?: number; max?: number; step?: number; label?: string };
+  /** Keeps the live stage under reduced motion (its pose follows progress or value). */
+  live?: boolean;
+  /** Draws in the page's ink colour: its stills come per theme. */
+  ink?: boolean;
+  /** Fraction of the canvas height that fades in from the top (a CSS mask). */
+  fadeTop?: number;
+  /** "yes": use it in the product; "optional"; "lab": kept for review only. */
+  ship?: "yes" | "optional" | "lab";
 }
 
 /** Throws when WebGL is missing or MAX_LIVE stages already run on the page: show the still instead. */

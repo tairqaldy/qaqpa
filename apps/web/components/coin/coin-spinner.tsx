@@ -64,7 +64,7 @@ export function CoinSpinner({ state = "waiting", size = 48, labels, showLabel = 
       ref={ref}
       // data-state is set once here and then only by setCoinState, so the strips never restart.
       data-state="waiting"
-      className={cn("qcoin", size > 48 && "qcoin--hd", !showLabel && "qcoin--quiet", className)}
+      className={cn("qcoin", size > 48 && "qcoin--hd", size <= 32 && "qcoin--sm", !showLabel && "qcoin--quiet", className)}
       style={{ ["--coin-size" as string]: `${size}px` }}
       aria-hidden={decorative || undefined}
     >

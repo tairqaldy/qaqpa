@@ -4,8 +4,8 @@
     import { createStage } from './stage.js';
     const stage = createStage(canvas, { scene: 'vault', state: 'buyer' });
     stage.setState('held');      // plays the move into that state
-    stage.setProgress(0.4);      // scenes driven by progress (scroll, confirmations)
-    stage.setValue(12450);       // scenes driven by a number (pile size, a figure)
+    stage.setProgress(0.4);      // scenes driven by progress (confirmations)
+    stage.setValue(12450);       // scenes driven by a number (pile size, ticks)
     stage.setScrub(0.8);         // freeze at 0.8 s into the current move (null to resume)
     stage.dispose();
 
@@ -13,70 +13,47 @@
   gives the same pose, so a move can be scrubbed and rendered as a still.
   Geometry, materials, the environment and the rigs come from coin.js.
 
-  Rules kept here: DPR capped at 2; the loop stops when nothing moves, when the
-  canvas is off-screen and when the tab is hidden; dispose() frees everything
-  this stage made; at most MAX_LIVE stages render at once (createStage throws
-  past that, so the caller shows the still); prefers-reduced-motion shows the
-  final pose of the current state, with no motion.
+  Rules kept here:
+  - DPR capped at 2; the loop stops when nothing moves, when the canvas is
+    off-screen and when the tab is hidden; dispose() frees everything this
+    stage made.
+  - Each stage claims one of coin.js MAX_CONTEXTS live WebGL contexts (shared
+    with live coins); createStage throws past that and the caller keeps its
+    still.
+  - The first frame waits for the studio and for every shader to compile, and
+    the move into the first state starts `introDelay` ms after that frame, so
+    the canvas fade-in never hides the start of a move.
+  - prefers-reduced-motion shows the final pose of the current state, with no
+    motion.
 */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   COIN,
   ENV_ROTATION,
+  gpuSettled,
+  watchDPR,
+  MAX_CONTEXTS,
   applyRig,
   buildCoinRig,
+  claimContext,
   geometries,
   loadEnvironment,
   makeRenderer,
   materials,
+  toneFor,
 } from './coin.js';
 import { DEFS } from './scenes.js';
+import { SCENE_META } from './scene-meta.js';
 import { clamp, qy, rad, smooth } from './motion.js';
 
-export const MAX_LIVE = 2;
-let liveCount = 0;
+/** Live WebGL canvases per page (coins and stages together): see coin.js claimContext. */
+export const MAX_LIVE = MAX_CONTEXTS;
 
 export * from './motion.js';
 
 // ------------------------------------------------------------------ shared geometry
-function flipWinding(geo) {
-  // Non-indexed: swap the 2nd and 3rd vertex of every triangle in every attribute.
-  for (const name of Object.keys(geo.attributes)) {
-    const a = geo.attributes[name];
-    const n = a.itemSize;
-    const arr = a.array;
-    for (let i = 0; i < a.count; i += 3) {
-      for (let k = 0; k < n; k++) {
-        const p = (i + 1) * n + k, q = (i + 2) * n + k;
-        const tmp = arr[p];
-        arr[p] = arr[q];
-        arr[q] = tmp;
-      }
-    }
-    a.needsUpdate = true;
-  }
-  return geo;
-}
-function mirrored(geo, sx, sy, sz) {
-  const g = (geo.index ? geo.toNonIndexed() : geo.clone());
-  g.scale(sx, sy, sz);
-  if (sx * sy * sz < 0) flipWinding(g);
-  return g;
-}
-
 const GEO = {};
-/** Small chrome coin with the gate leaves (no cut doorway): disc (mirror) + four leaves (satin). */
-function gateMiniGeometry() {
-  if (GEO.mini) return GEO.mini;
-  const leaf = geometries.gate().leaf;
-  // Mini coins are 20-40 px on screen: 56 segments are enough and cut the form-gate scene from ~530k to ~250k triangles.
-  const disc = geometries.blank(56).toNonIndexed();
-  const leaves = mergeGeometries([leaf.clone(), mirrored(leaf, -1, 1, 1), mirrored(leaf, 1, 1, -1), mirrored(leaf, -1, 1, -1)]);
-  GEO.mini = mergeGeometries([disc, leaves], true);
-  return GEO.mini;
-}
 function shadowGeometry() {
   if (!GEO.shadow) {
     GEO.shadow = new THREE.PlaneGeometry(1, 1);
@@ -86,6 +63,8 @@ function shadowGeometry() {
 }
 
 // ------------------------------------------------------------------ shaders
+// Soft contact shadow, or (glow) a soft pool of the page's ink colour: on a near-black page a black
+// shadow is invisible, so a faint light pool is what tells the eye where the floor is.
 const SHADOW_VS = `varying vec2 vUv; varying float vA;
 void main() {
   vUv = uv * 2.0 - 1.0;
@@ -96,15 +75,19 @@ void main() {
 #endif
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
 }`;
-const SHADOW_FS = `uniform float uOpacity; varying vec2 vUv; varying float vA;
+const SHADOW_FS = `uniform float uOpacity; uniform vec3 uColor; uniform float uDither; varying vec2 vUv; varying float vA;
 void main() {
   float r = length(vUv);
   float a = (0.55 * exp(-r * r * 9.0) + 0.45 * exp(-r * r * 3.2)) * (1.0 - smoothstep(0.82, 1.0, r)) * vA * uOpacity;
-  gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+  // A faint pool spans few 8-bit alpha steps and bands into rings: dither by about one step (live only;
+  // noise would make an exported still ten times larger).
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  a = max(a + (n - 0.5) / 255.0 * step(0.0005, a) * uDither, 0.0);
+  gl_FragColor = vec4(uColor * a, a);
 }`;
 
-// A path on the floor (local x along the path, z across): a hairline, a
-// brighter travelled part, a faint part ahead, optional tick dots.
+// A path on the floor (local x along the path, z across): a line, a brighter travelled part, a fainter
+// part ahead, optional tick dots (uTicks intervals: uTicks + 1 dots, so 1 = a dot at each end only).
 const TRACK_VS = `varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const TRACK_FS = `uniform vec3 uInk; uniform float uX0; uniform float uX1; uniform float uHead; uniform float uTail;
 uniform float uTrail; uniform float uAhead; uniform float uW; uniform float uTicks; uniform float uTickR; uniform float uFade;
@@ -127,12 +110,15 @@ void main() {
     float d = length(vec2(x - cx, z));
     float dot_ = (1.0 - smoothstep(uTickR - aa, uTickR + aa, d)) * step(-0.5, k) * step(k, uTicks + 0.5);
     float passed = step(cx, uHead + 1e-3);
-    a = max(a, dot_ * mix(uAhead * 1.6, uTrail * 1.4, passed));
+    a = max(a, dot_ * mix(min(uAhead * 1.6, 1.0), min(uTrail * 1.2, 1.0), passed));
   }
-  gl_FragColor = vec4(uInk, clamp(a, 0.0, 1.0));
+  a = clamp(a, 0.0, 1.0);
+  gl_FragColor = vec4(uInk * a, a);
 }`;
 
-// Frosted glass (premultiplied colour in, premultiplied out; replaces what is behind the pane).
+// Frosted glass body: shows the scene behind it blurred (premultiplied in, premultiplied out; replaces
+// what is behind the pane), a faint milky film, and a rim in the page's ink colour on the rounded edges
+// (light on dark pages, dark on light pages, like the CSS .glass border).
 const FROST_VS = `varying vec3 vN; varying vec3 vV;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -141,20 +127,31 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 const FROST_FS = `uniform sampler2D uBackdrop; uniform vec2 uRes; uniform float uFrost; uniform float uRefract; uniform float uTint;
+uniform vec3 uInk; uniform float uRim; uniform float uFrostDk; uniform float uRimDk;
 varying vec3 vN; varying vec3 vV;
 void main() {
   vec3 n = normalize(vN);
   float ndv = clamp(abs(dot(n, normalize(vV))), 0.0, 1.0);
   vec2 uv = gl_FragCoord.xy / uRes - n.xy * uRefract * (1.0 + 3.0 * (1.0 - ndv));
   vec4 b = texture2D(uBackdrop, clamp(uv, vec2(0.001), vec2(0.999)));
+  // Light ink = a dark page: a milkier pane with a brighter rim, or it reads as a black block there.
+  float inkL = dot(uInk, vec3(0.2126, 0.7152, 0.0722));
+  float dk = step(0.5, inkL);
   float fres = pow(1.0 - ndv, 3.0);
   // A milky film: a little light scattered by the frost, more at grazing angles (the slab's edges).
-  float film = uFrost * (1.0 + 2.5 * fres);
+  float film = mix(uFrost, uFrostDk, dk) * (1.0 + 2.5 * fres);
   vec3 col = b.rgb * uTint + vec3(film * 0.9);
   float a = clamp(b.a + film * (1.0 - b.a), 0.0, 1.0);
-  gl_FragColor = vec4(col, a);
+  // Tone map the straight colour, then premultiply again: tone mapping premultiplied colour lifts and
+  // saturates the soft edges (a bright yellow ring round a frosted gold coin).
+  gl_FragColor = vec4(a > 1e-4 ? col / a : vec3(0.0), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= a;
+  // the rim, in display space (it is a line colour, not light), composited over the premultiplied pane
+  // On a light page the glass needs a darker outline to read at all (dark ink: 2.4x).
+  float rim = smoothstep(0.55, 0.95, 1.0 - ndv) * mix(uRim * 2.4, uRimDk, dk);
+  gl_FragColor = vec4(gl_FragColor.rgb * (1.0 - rim) + uInk * rim, a * (1.0 - rim) + rim);
 }`;
 // Separable Gaussian (5 taps with linear filtering, 9-tap quality); clamps HDR highlights on the first pass.
 const BLUR_FS = `uniform sampler2D tSrc; uniform vec2 uDir; uniform float uClamp; varying vec2 vUv;
@@ -168,13 +165,83 @@ void main() {
   gl_FragColor = tap(vec2(0.0)) * 0.2270270270 + (tap(o1) + tap(-o1)) * 0.3162162162 + (tap(o2) + tap(-o2)) * 0.0702702703;
 }`;
 
+// ------------------------------------------------------------------ frame timing (lab)
+// GPU time per frame where EXT_disjoint_timer_query_webgl2 exists, and the gaps between animation
+// frames (a long gap is a dropped frame, whatever caused it). CPU time alone said 0.3 ms for the vault.
+class Timing {
+  constructor(renderer) {
+    const gl = renderer.getContext();
+    this.gl = gl;
+    this.ext = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
+      ? gl.getExtension('EXT_disjoint_timer_query_webgl2')
+      : null;
+    this.pending = [];
+    this.gpu = [];
+    this.gaps = [];
+    this.prev = 0;
+  }
+  begin() {
+    if (!this.ext || this.active || this.pending.length > 4) return;
+    const q = this.gl.createQuery();
+    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q);
+    this.active = q;
+  }
+  end() {
+    if (!this.active) return;
+    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+    this.pending.push(this.active);
+    this.active = null;
+  }
+  poll() {
+    const gl = this.gl;
+    if (!this.ext) return;
+    const disjoint = gl.getParameter(this.ext.GPU_DISJOINT_EXT);
+    while (this.pending.length) {
+      const q = this.pending[0];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      if (!disjoint) this.gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+      this.pending.shift();
+    }
+    if (this.gpu.length > 90) this.gpu.splice(0, this.gpu.length - 90);
+  }
+  gap(now, continuing) {
+    if (continuing && this.prev) {
+      this.gaps.push(now - this.prev);
+      if (this.gaps.length > 180) this.gaps.shift();
+    }
+    this.prev = now;
+  }
+  dispose() {
+    for (const q of this.pending) this.gl.deleteQuery(q);
+    this.pending = [];
+  }
+}
+const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+
 // ------------------------------------------------------------------ the stage
 class Stage {
   constructor(canvas, opts) {
     const def = DEFS[opts.scene];
     if (!def) throw new Error(`[stage] unknown scene ${opts.scene}`);
-    if (liveCount >= MAX_LIVE && !opts.force) throw new Error('[stage] too many live coin stages on this page');
-    liveCount++;
+    // Claim a context first and give it back if anything below fails (a failed stage must not use up a slot).
+    this.release = claimContext(opts.force);
+    try {
+      this._build(canvas, opts, def);
+    } catch (err) {
+      this.disposed = true;
+      this.ro?.disconnect();
+      this.stopDPR?.();
+      this.io?.disconnect();
+      this.mo?.disconnect();
+      if (this.onVis) document.removeEventListener('visibilitychange', this.onVis);
+      try { this.renderer?.dispose(); this.renderer?.forceContextLoss(); } catch { /* nothing to free */ }
+      this.release();
+      throw err;
+    }
+  }
+
+  _build(canvas, opts, def) {
     this.canvas = canvas;
     this.opts = opts;
     this.def = def;
@@ -184,6 +251,7 @@ class Stage {
     this.still = !!opts.still;
     this.state = def.states.includes(opts.state) ? opts.state : def.initial;
     this.from = opts.intro === false ? this.state : def.prev?.[this.state] ?? this.state;
+    this.introDelay = opts.introDelay ?? 0;
     this.t0 = performance.now();
     this.clock0 = this.t0;
     this.scrub = null;
@@ -191,7 +259,6 @@ class Stage {
     this.progress = this.progressTarget;
     this.progressVel = 0;
     this.value = opts.value ?? def.value?.initial ?? 0;
-    this.focus = null;
     this.anchors = opts.anchors ?? null;
     this.memo = {};
     this.visible = true;
@@ -207,11 +274,10 @@ class Stage {
     this.tracked = [];
     this.blend = null;
 
-    this.renderer = makeRenderer(canvas, { exposure: def.exposure ?? 1 });
+    this.renderer = makeRenderer(canvas, { exposure: def.exposure ?? 1, mark: this.mark });
+    this.timing = opts.profile ? new Timing(this.renderer) : null;
     this.scene = new THREE.Scene();
-    // def.envRot turns the studio for scenes where coins lie flat (the overhead box would wash them out).
-    const er = def.envRot ?? ENV_ROTATION;
-    this.scene.environmentRotation.set(er.pitch ?? 0, er.yaw ?? 0, 0);
+    this._envRot();
     this.scene.environmentIntensity = def.envIntensity ?? 1;
     this.camera = new THREE.PerspectiveCamera(def.fov ?? 28, 1, 0.1, 200);
     this.camera.layers.enable(1); // layer 1: glass, left out of the frost backdrop
@@ -223,6 +289,8 @@ class Stage {
 
     this.ro = new ResizeObserver(() => { this.measure(); this.wake(); });
     this.ro.observe(canvas);
+    // Another screen (DPR 1 <-> 2) changes the drawing buffer but not the CSS box: ResizeObserver misses it.
+    this.stopDPR = watchDPR(() => { this.measure(); this.wake(); });
     this.io = new IntersectionObserver((entries) => {
       for (const e of entries) this.visible = e.isIntersecting;
       if (this.visible) this.wake();
@@ -230,21 +298,59 @@ class Stage {
     this.io.observe(canvas);
     this.onVis = () => { if (!document.hidden) this.wake(); };
     document.addEventListener('visibilitychange', this.onVis);
-
-    loadEnvironment(this.renderer, opts.envUrl).then((env) => {
+    // A lost context leaves a hole: tell the owner, who shows the still again and may build a new stage.
+    this.onLost = () => {
       if (this.disposed) return;
-      this.scene.environment = env;
-      this.ready = true;
-      this.t0 = performance.now();
-      this.clock0 = this.t0;
+      this.lost = true;
+      this.ready = false;
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      opts.onLost?.();
+    };
+    canvas.addEventListener('webglcontextlost', this.onLost);
+    // The page's ink colour (lines, glows, glass rims) follows a theme switch.
+    this.mo = new MutationObserver(() => {
+      this._readInk();
+      this.dirty = true;
       this.wake();
-      opts.onReady?.();
-    }).catch((err) => {
-      console.warn('[stage] environment failed to load, rendering without it', err);
-      this.ready = true;
-      this.wake();
-      opts.onReady?.();
     });
+    this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+
+    loadEnvironment(this.renderer, opts.envUrl)
+      .then((env) => { if (!this.disposed) this.scene.environment = env; })
+      .catch((err) => console.warn('[stage] environment failed to load, rendering without it', err))
+      .then(() => this._warm());
+  }
+
+  /** Compile every shader and draw the first pose while the canvas is still hidden, then go. */
+  async _warm() {
+    if (this.disposed) return;
+    this.def.pose(this.ctx, this.S, this._f(performance.now(), 0, true));
+    try { await this.renderer.compileAsync(this.scene, this.camera); } catch { /* compiles on the first render */ }
+    if (this.disposed || this.lost) return;
+    // One full frame off-screen (also builds the frost targets and the render-target shader variants).
+    if (this.glasses.length) this._renderBackdrop();
+    this.renderer.render(this.scene, this.camera);
+    // The first real draw builds the pipelines on the GPU (over a second in SwiftShader): wait for it, so
+    // the move starts on a canvas that can keep up.
+    await gpuSettled(this.renderer);
+    if (this.disposed || this.lost) return;
+    requestAnimationFrame(() => {
+      if (this.disposed || this.lost) return;
+      this.ready = true;
+      this.times = [];
+      this.t0 = performance.now() + (this.from !== this.state ? this.introDelay : 0);
+      this.clock0 = performance.now();
+      this.wake();
+      this.opts.onReady?.();
+    });
+  }
+
+  _envRot() {
+    // def.envRot turns the studio, per mark where needed (coins lying flat, gold that must read warm).
+    const e = typeof this.def.envRot === 'function' ? this.def.envRot(this.mark) : this.def.envRot;
+    const er = e ?? ENV_ROTATION;
+    this.scene.environmentRotation.set(er.pitch ?? 0, er.yaw ?? 0, 0);
   }
 
   _readInk() {
@@ -253,6 +359,18 @@ class Stage {
       const m = c.match(/[\d.]+/g);
       if (m && m.length >= 3) this.ink.setRGB(+m[0] / 255, +m[1] / 255, +m[2] / 255, THREE.SRGBColorSpace);
     } catch { /* keep white */ }
+    // Glass reflections: stronger on dark pages (light ink), where the pane has nothing else to show.
+    const dark = this.inkIsLight;
+    for (const g of this.glasses) {
+      const shell = g.userData.shell;
+      if (shell) shell.specularIntensity = dark ? g.userData.glossDark : g.userData.gloss;
+    }
+  }
+
+  /** True when the page's ink is light (a dark page). */
+  get inkIsLight() {
+    const c = this.ink;
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.5;
   }
 
   measure() {
@@ -286,6 +404,7 @@ class Stage {
   }
 
   _context() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the getters below read the live stage
     const stage = this;
     const M = materials();
     return {
@@ -308,19 +427,30 @@ class Stage {
       own(x) { stage.owned.push(x); return x; },
       /** Objects whose pose is blended when a move is interrupted. */
       track(...objs) { stage.tracked.push(...objs); return objs[0]; },
-      /** One coin: { obj (pose this group), rig }. */
-      coin(mark = stage.mark, { glow = false, parent = stage.scene } = {}) {
-        const rig = buildCoinRig(mark, { glow });
+      /** One coin: { obj (pose this group), rig }; reflect: { strength, depth } for a floor reflection. */
+      coin(mark = stage.mark, { glow = false, reflect = null, parent = stage.scene } = {}) {
+        const rig = buildCoinRig(mark, { glow, reflect });
         const obj = new THREE.Group();
+        if (reflect) obj.renderOrder = -10; // before the shadows and pools on the floor
         obj.add(rig.root);
         parent.add(obj);
         stage.owned.push(rig);
         return { obj, rig, apply: (p) => applyRig(rig, p) };
       },
-      /** Many coins in one draw batch: kind 'zec' | 'mini' (chrome with gate leaves) | 'blank' (chrome disc). */
+      /** Take a coin made by coin() out of the scene and free its rig (after a mark swap). */
+      discard(c) {
+        if (!c) return;
+        c.obj.parent?.remove(c.obj);
+        c.rig.dispose();
+        const i = stage.owned.indexOf(c.rig);
+        if (i >= 0) stage.owned.splice(i, 1);
+        const j = stage.tracked.indexOf(c.obj);
+        if (j >= 0) stage.tracked.splice(j, 1);
+      },
+      /** Many coins in one draw batch: kind 'zec' (lighter build, for piles) | 'blank' (chrome disc). */
       instanced(kind, count, parent = stage.scene) {
-        const geo = kind === 'zec' ? geometries.zec().merged : kind === 'mini' ? gateMiniGeometry() : geometries.blank();
-        const mat = kind === 'zec' ? [M.gold, M.goldSatin, M.goldSatin] : kind === 'mini' ? [M.mirror, M.satin] : M.mirror;
+        const geo = kind === 'zec' ? geometries.zec(1).merged : geometries.blank(96);
+        const mat = kind === 'zec' ? [M.gold, M.goldSatin, M.goldSatin] : M.mirror;
         const mesh = new THREE.InstancedMesh(geo, mat, count);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         mesh.frustumCulled = false;
@@ -338,19 +468,28 @@ class Stage {
           commit() { mesh.instanceMatrix.needsUpdate = true; },
         };
       },
-      /** Soft contact shadows lying in the parent's XZ plane. set(i, x, y, z, sx, sz, rotY, alpha). */
-      shadows(count, parent = stage.scene, opacity = 0.6) {
+      /**
+       * Soft pools lying in the parent's XZ plane: contact shadows (black) or, with glow, light in the
+       * page's ink colour. set(i, x, y, z, sx, sz, rotY, alpha).
+       */
+      shadows(count, parent = stage.scene, opacity = 0.6, { glow = false } = {}) {
         const mat = new THREE.ShaderMaterial({
-          uniforms: { uOpacity: { value: opacity } },
+          uniforms: { uOpacity: { value: opacity }, uColor: { value: glow ? stage.ink : new THREE.Color(0, 0, 0) }, uDither: { value: stage.still ? 0 : 1 } },
           vertexShader: SHADOW_VS,
           fragmentShader: SHADOW_FS,
           transparent: true,
           depthWrite: false,
+          blending: THREE.CustomBlending,
+          blendEquation: THREE.AddEquation,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
         });
         const mesh = new THREE.InstancedMesh(shadowGeometry(), mat, count);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         mesh.frustumCulled = false;
-        mesh.renderOrder = -2;
+        mesh.renderOrder = glow ? -3 : -2;
         const c = new THREE.Color();
         for (let i = 0; i < count; i++) mesh.setColorAt(i, c.setRGB(0, 0, 0));
         parent.add(mesh);
@@ -373,10 +512,15 @@ class Stage {
       /**
        * Frosted glass: a rounded slab. Its front faces show the scene behind them blurred (the frost
        * pass, see _renderBackdrop) and replace what was drawn there; a second shell adds the studio's
-       * reflections (Fresnel, bright on the rounded edges). No transmission pass: we control the blur,
-       * clamp HDR highlights before blurring, and keep the canvas transparent.
+       * reflections (Fresnel, bright on the rounded edges) as premultiplied light, so the pane works on
+       * light pages too. No transmission pass: we control the blur, clamp HDR highlights before
+       * blurring, and keep the canvas transparent.
        */
-      glass({ w, h, d, r = 0.12, frost = 0.045, refract = 0.012, tint = 0.92 } = {}) {
+      glass({
+        w, h, d, r = 0.12, frost = 0.025, refract = 0.012, tint = 0.97, roughness = 0.22, rim = 0.12, gloss = 0.8,
+        // on dark pages (light ink)
+        frostDark = 0.06, rimDark = 0.28, glossDark = 1.0,
+      } = {}) {
         const geo = new RoundedBoxGeometry(w, h, d, 6, Math.min(r, d / 2 - 1e-3, w / 2, h / 2));
         const F = stage._frost();
         const mat = new THREE.ShaderMaterial({
@@ -386,6 +530,10 @@ class Stage {
             uFrost: { value: frost },
             uRefract: { value: refract },
             uTint: { value: tint },
+            uInk: { value: stage.ink },
+            uRim: { value: rim },
+            uFrostDk: { value: frostDark },
+            uRimDk: { value: rimDark },
           },
           vertexShader: FROST_VS,
           fragmentShader: FROST_FS,
@@ -401,31 +549,42 @@ class Stage {
         const shell = new THREE.MeshPhysicalMaterial({
           color: 0x000000,
           metalness: 0,
-          roughness: 0.1,
+          roughness,
           ior: 1.5,
-          specularIntensity: 1,
+          specularIntensity: gloss,
           transparent: true,
           depthWrite: false,
           blending: THREE.CustomBlending,
           blendEquation: THREE.AddEquation,
           blendSrc: THREE.OneFactor,
-          blendDst: THREE.OneFactor,
-          blendSrcAlpha: THREE.ZeroFactor,
-          blendDstAlpha: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
         });
+        // Premultiplied output: the reflection is light with an alpha of its own brightness (it used to
+        // add colour with alpha 0, which blew out to a white slab over a light page).
+        shell.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            '#include <dithering_fragment>\n  gl_FragColor.a = clamp(max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b), 0.0, 1.0);',
+          );
+        };
+        shell.customProgramCacheKey = () => 'qaqpa-glass-shell';
         const group = new THREE.Group();
+        group.userData = { shell, gloss, glossDark };
+        shell.specularIntensity = stage.inkIsLight ? glossDark : gloss;
         const body = new THREE.Mesh(geo, mat);
-        const gloss = new THREE.Mesh(geo, shell);
+        const glossM = new THREE.Mesh(geo, shell);
         body.renderOrder = 5;
-        gloss.renderOrder = 6;
-        for (const m of [body, gloss]) { m.layers.set(1); }
-        group.add(body, gloss);
+        glossM.renderOrder = 6;
+        for (const m of [body, glossM]) { m.layers.set(1); }
+        group.add(body, glossM);
         stage.glasses.push(group);
         stage.owned.push(geo, mat, shell);
         return group;
       },
-      /** A path on the floor plane along x from x0 to x1 (see TRACK_FS). */
-      path({ x0, x1, width = 0.012, ticks = 0, tickR = 0.035, depth = 0.2, fade = 0.4 } = {}) {
+      /** A path on the floor plane along x from x0 to x1 (see TRACK_FS); ticks = intervals (1: a dot at each end). */
+      path({ x0, x1, width = 0.012, ticks = 0, tickR = 0.035, depth = 0.24, fade = 0.4 } = {}) {
         const len = x1 - x0;
         const geo = new THREE.PlaneGeometry(len, depth);
         geo.rotateX(-Math.PI / 2);
@@ -434,26 +593,25 @@ class Stage {
           uniforms: {
             uInk: { value: stage.ink },
             uX0: { value: x0 }, uX1: { value: x1 }, uHead: { value: x0 }, uTail: { value: x0 },
-            uTrail: { value: 0.5 }, uAhead: { value: 0.16 }, uW: { value: width },
+            uTrail: { value: 0.6 }, uAhead: { value: 0.2 }, uW: { value: width },
             uTicks: { value: ticks }, uTickR: { value: tickR }, uFade: { value: fade },
           },
           vertexShader: TRACK_VS,
           fragmentShader: TRACK_FS,
           transparent: true,
           depthWrite: false,
+          blending: THREE.CustomBlending,
+          blendEquation: THREE.AddEquation,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
           extensions: { derivatives: true },
         });
         const mesh = new THREE.Mesh(geo, mat);
         mesh.renderOrder = -3;
         stage.owned.push(geo, mat);
         return mesh;
-      },
-      /** A hairline ring (orbit paths). */
-      ring(radius, opacity = 0.16) {
-        const geo = new THREE.TorusGeometry(radius, 0.005, 6, 220);
-        const mat = new THREE.MeshBasicMaterial({ color: stage.ink, transparent: true, opacity, depthWrite: false });
-        stage.owned.push(geo, mat);
-        return new THREE.Mesh(geo, mat);
       },
       /** CSS px (from the canvas's top-left) to world x, y on the look-at plane. */
       px(x, y) {
@@ -475,7 +633,7 @@ class Stage {
     this.blend = null;
     this.from = from;
     this.t0 = performance.now();
-    this.def.onReplay?.(this.ctx, this.S);
+    this.def.onReplay?.(this.ctx, this.S, this);
     this.wake();
   }
   _change(from, to) {
@@ -507,12 +665,6 @@ class Stage {
     this.def.onValue?.(this.ctx, this.S, old, v, this);
     this.wake();
   }
-  setFocus(i) {
-    if (i === this.focus) return;
-    this.focus = i;
-    this.opts.onFocus?.(i);
-    this.wake();
-  }
   setAnchors(a) {
     this.anchors = a;
     this.dirty = true;
@@ -532,13 +684,11 @@ class Stage {
   setMark(m) {
     if (!this.def.marks?.includes(m) || m === this.mark) return;
     this.mark = m;
+    this.renderer.toneMapping = toneFor(m);
+    this._envRot();
     this.def.setMark?.(this.ctx, this.S, m);
     this.dirty = true;
     this.wake();
-  }
-  /** Index of the coin under a CSS px point (scenes that support it), or null. */
-  pick(x, y) {
-    return this.def.pick ? this.def.pick(this.ctx, this.S, x, y) : null;
   }
   /** Duration of the current move in seconds (for the scrub slider). */
   get duration() {
@@ -546,10 +696,23 @@ class Stage {
     return typeof d === 'function' ? d(this.from, this.state, this) : d ?? 2;
   }
   stats() {
-    const n = this.times.length;
-    const avg = n ? this.times.reduce((a, b) => a + b, 0) / n : 0;
-    const max = n ? Math.max(...this.times) : 0;
-    return { avgMs: avg, maxMs: max, frames: n, drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
+    const T = this.timing;
+    if (T) T.poll();
+    const gaps = T ? T.gaps : [];
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const med = sorted.length ? sorted[sorted.length >> 1] : 0;
+    return {
+      avgMs: avg(this.times),
+      maxMs: this.times.length ? Math.max(...this.times) : 0,
+      frames: this.times.length,
+      gpuMs: T && T.gpu.length ? avg(T.gpu) : null,
+      gpuMaxMs: T && T.gpu.length ? Math.max(...T.gpu) : null,
+      frameGapMs: med,
+      dropped: med ? gaps.filter((g) => g > med * 1.6).length : 0,
+      gapCount: gaps.length,
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+    };
   }
   /** Render now and return a data URL of the frame (transparent background); type 'image/webp' for stills. */
   snapshot(type = 'image/png', quality) {
@@ -578,11 +741,15 @@ class Stage {
     return this.frost;
   }
 
-  /** The frost pass: everything but the glass at half size, clamped and blurred at quarter size. */
+  /**
+   * The frost pass: everything but the glass at half the CSS size, clamped and blurred at a quarter. Sized
+   * in CSS px, not device px, so the blur is as wide on a retina screen as on DPR 1 (sized by device px it
+   * halved there and the Z read through the glass), and it costs a quarter as much there.
+   */
   _renderBackdrop() {
     const F = this._frost();
     const r = this.renderer;
-    const W = Math.max(2, Math.round((this.cssW * this.pr) / 2)), H = Math.max(2, Math.round((this.cssH * this.pr) / 2));
+    const W = Math.max(2, Math.round(this.cssW / 2)), H = Math.max(2, Math.round(this.cssH / 2));
     const w = Math.max(1, W >> 1), h = Math.max(1, H >> 1);
     if (F.a.width !== W || F.a.height !== H) F.a.setSize(W, H);
     if (F.b.width !== w || F.b.height !== h) { F.b.setSize(w, h); F.c.setSize(w, h); }
@@ -621,28 +788,63 @@ class Stage {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    liveCount--;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    this.stopDPR?.();
     this.io.disconnect();
+    this.mo.disconnect();
     document.removeEventListener('visibilitychange', this.onVis);
+    this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.def.dispose?.(this.ctx, this.S);
+    this.timing?.dispose();
     for (const x of this.owned) x.dispose?.();
     this.renderer.dispose();
-    this.renderer.forceContextLoss?.();
+    try { this.renderer.forceContextLoss(); } catch { /* already lost */ }
+    this.release();
   }
 
   // ---------------------------------------------------------------- frame
   wake() {
     if (this.raf || this.disposed || document.hidden) return;
     this.last = performance.now();
-    this.raf = requestAnimationFrame((now) => this._loop(now));
+    this.raf = requestAnimationFrame((now) => this._loop(now, false));
   }
-  _loop(now) {
+  _loop(now, continuing) {
     this.raf = 0;
     if (this.disposed || !this.ready || !this.visible || document.hidden) return;
+    this.timing?.gap(now, continuing);
+    // A hitch (a frame over 200 ms: a late pipeline build, a busy page) pauses the move instead of
+    // skipping part of it; a steadily slow device still plays in real time.
+    if (continuing && this.prevLoop != null && this.scrub == null) {
+      const gap = now - this.prevLoop;
+      if (gap > 200) {
+        this.t0 += gap - 33;
+        this.clock0 += gap - 33;
+      }
+    }
+    this.prevLoop = now;
     const more = this._frame(now, false);
-    if (more) this.raf = requestAnimationFrame((n) => this._loop(n));
+    if (more) this.raf = requestAnimationFrame((n) => this._loop(n, true));
+  }
+  /** The frame description handed to pose(); atStart: the first pose of the current move (t = 0). */
+  _f(now, dt, atStart = false) {
+    const settled = this.reduced || this.still;
+    const raw = settled ? 1e4 : atStart ? 0 : this.scrub != null ? this.scrub : (now - this.t0) / 1000;
+    const clock = settled || atStart ? 0 : this.scrub != null ? this.scrub : (now - this.clock0) / 1000;
+    return {
+      from: settled ? this.state : this.from,
+      to: this.state,
+      // Before the intro starts (introDelay) the move holds its first pose.
+      t: Math.max(0, raw),
+      waiting: !settled && raw < 0,
+      clock,
+      dt: settled ? 0 : dt,
+      p: this.progress,
+      value: this.value,
+      reduced: settled,
+      scrubbing: this.scrub != null,
+      memo: this.memo,
+    };
   }
   _frame(now, force) {
     const t0 = performance.now();
@@ -662,23 +864,9 @@ class Stage {
     }
     const pMoving = Math.abs(this.progress - this.progressTarget) > 1e-4 || Math.abs(this.progressVel) > 1e-4;
 
-    const t = settled ? 1e4 : this.scrub != null ? this.scrub : (now - this.t0) / 1000;
-    const clock = settled ? 0 : this.scrub != null ? this.scrub : (now - this.clock0) / 1000;
-    this._lastT = t;
-    const f = {
-      from: settled ? this.state : this.from,
-      to: this.state,
-      t,
-      clock,
-      dt: settled ? 0 : dt,
-      p: this.progress,
-      value: this.value,
-      focus: this.focus,
-      reduced: settled,
-      scrubbing: this.scrub != null,
-      memo: this.memo,
-    };
-    let busy = !!this.def.pose(this.ctx, this.S, f);
+    const f = this._f(now, dt);
+    this._lastT = f.t;
+    let busy = !!this.def.pose(this.ctx, this.S, f) || f.waiting;
     this._lastBusy = busy;
 
     // Blend from where things were when the move was interrupted.
@@ -693,8 +881,10 @@ class Stage {
       else busy = true;
     }
 
+    this.timing?.begin();
     if (this.glasses.length) this._renderBackdrop();
     this.renderer.render(this.scene, this.camera);
+    this.timing?.end();
     const ms = performance.now() - t0;
     if (!force) {
       this.times.push(ms);
@@ -708,15 +898,18 @@ class Stage {
 
 /**
  * createStage(canvas, options) -> handle
- *   scene     one of SCENE_NAMES
- *   state     a state of that scene (see sceneInfo(name).states)
- *   progress  0..1 for progress-driven scenes; value: a number for value-driven ones
- *   mark      'zec' | 'gate' where the scene allows both
- *   intro     play the move into the first state (default true)
- *   still     render the settled pose once, no motion
- *   anchors   slide: { from: {x, y, d}, to: {x, y, d} } in CSS px from the canvas's top-left
+ *   scene       one of SCENE_NAMES
+ *   state       a state of that scene (see sceneInfo(name).states)
+ *   progress    0..1 for progress-driven scenes; value: a number for value-driven ones
+ *   mark        'zec' | 'gate' where the scene allows both
+ *   intro       play the move into the first state (default true)
+ *   introDelay  ms to hold the first pose after the first frame (cover the canvas fade-in)
+ *   still       render the settled pose once, no motion
+ *   anchors     slide: { from: {x, y, d}, to: {x, y, d} } in CSS px from the canvas's top-left
  *   reducedMotion  override prefers-reduced-motion
- * Throws when WebGL is missing or MAX_LIVE stages already run: show the still.
+ *   profile     measure GPU time and frame gaps (the lab)
+ *   onReady, onLost  first frame drawn; WebGL context lost (show the still; build a new stage to retry)
+ * Throws when WebGL is missing or MAX_LIVE canvases already run: show the still.
  */
 export function createStage(canvas, options = {}) {
   const s = new Stage(canvas, options);
@@ -724,13 +917,11 @@ export function createStage(canvas, options = {}) {
     setState: (x) => s.setState(x),
     setProgress: (p) => s.setProgress(p),
     setValue: (v) => s.setValue(v),
-    setFocus: (i) => s.setFocus(i),
     setAnchors: (a) => s.setAnchors(a),
     setScrub: (t) => s.setScrub(t),
     setReducedMotion: (r) => s.setReducedMotion(r),
     setMark: (m) => s.setMark(m),
     replay: () => s.replay(),
-    pick: (x, y) => s.pick(x, y),
     stats: () => s.stats(),
     snapshot: (type, quality) => s.snapshot(type, quality),
     dispose: () => s.dispose(),
@@ -740,23 +931,9 @@ export function createStage(canvas, options = {}) {
   };
 }
 
-/** Static facts about a scene, for controls. */
+/** Static facts about a scene, for controls (also importable without three.js from scene-meta.js). */
 export function sceneInfo(name) {
-  const d = DEFS[name];
-  if (!d) return null;
-  return {
-    name,
-    title: d.title,
-    kind: d.kind,
-    use: d.use,
-    states: d.states,
-    initial: d.initial,
-    marks: d.marks ?? [d.mark],
-    mark: d.mark,
-    progress: d.progress ?? null,
-    value: d.value ?? null,
-    hover: !!d.pick,
-  };
+  return SCENE_META[name] ? { name, ...SCENE_META[name] } : null;
 }
 export const SCENE_NAMES = Object.keys(DEFS);
 export { COIN };

@@ -51,6 +51,9 @@
 .qcoin:is([data-state="seen"], [data-state="confirmed"]) .qcoin__strip--open { background-image: url(/coin/coin-open.webp); }
 .qcoin:is(.qcoin--96, .qcoin--hd):is([data-state="seen"], [data-state="confirmed"]) .qcoin__strip--open { background-image: url(/coin/coin-open@2x.webp); }
 .qcoin__glow { opacity: 0; transition: opacity 160ms var(--q-ease); }
+/* Small coins on dark pages: the chrome is mostly dark reflections, which at 24 px read as a black smudge
+   on a near-black page. Lift it about +0.6 EV (web app only; brand/motion/css/loader.css has no theme). */
+html:not(.light) .qcoin--sm .qcoin__art { filter: brightness(1.55); }
 
 /* Seen: the doorway light breathes; setCoinState slows the turn to 0.6. */
 .qcoin[data-state="seen"] .qcoin__glow { animation: qcoin-pulse 2.4s ease-in-out infinite; }

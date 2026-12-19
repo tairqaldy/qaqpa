@@ -1,12 +1,15 @@
 /*
   coin.js: the Qaqpa coin as a live three.js object.
 
+  The web app keeps a copy at apps/web/lib/coin/coin.js (keep the two in step;
+  only DEFAULT_ENV differs). Multi-coin scenes are apps/web/lib/coin/stage.js.
+
   One import, one call per canvas:
 
     import { createCoin } from './coin.js';
     const coin = createCoin(canvas, { mark: 'gate', size: 96, state: 'waiting' });
     coin.setState('seen');       // 'waiting' | 'seen' | 'confirmed'
-    coin.setMark('q');           // 'gate' (B-10) | 'q' (C-2)
+    coin.setMark('q');           // 'gate' (B-10) | 'q' (C-2) | 'zec' (gold Zcash coin)
     coin.dispose();
 
   The coin is built in code, so the gate leaves can move:
@@ -23,10 +26,22 @@
   Sizes up to 64 px (or { shared: true }) render through ONE shared WebGL
   context and are copied into a 2D canvas, so a page can have many small
   spinners without running out of WebGL contexts.
+
+  The 'zec' mark is the gold ZEC coin: the official Zcash brandmark (a disc
+  with the Z and its two stems knocked out) as a 0.6 mm raised plateau on a
+  polished gold coin. It shows coin amounts and is never the Qaqpa logo.
+  Gold renders with Khronos PBR Neutral tone mapping (ACES turns saturated
+  orange yellow and cream); chrome keeps ACES (see toneFor).
+  The builders (geometry, materials, rigs, renderer, environment) are exported
+  for stage.js, which plays the multi-coin scenes.
+
+  WebGL contexts: every coin canvas with its own renderer, every stage and the
+  shared small-coin renderer claim one of MAX_CONTEXTS (claimContext); past
+  that createCoin and createStage throw and the caller keeps its still.
 */
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toCreasedNormals, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ------------------------------------------------------------------ sizes
 // 1 unit = 20 mm, so the coin radius is 1 (same as coin.glb).
@@ -39,6 +54,9 @@ const MARK_BEVEL = 0.12 * MM;  // rounded shoulder on the mark, catches light
 const EMBED = MARK_BEVEL;      // the mark's base sinks this far into the face
 const RECESS = 1.2 * MM;       // depth of the Q's lit doorway on each face
 const EXTENT = 0.74;           // mark half-width as a fraction of the radius
+
+/** Coin dimensions in scene units (1 unit = 20 mm, radius 1). */
+export const COIN = { MM, R, HALF_T, EDGE_R, RELIEF, EXTENT };
 
 // ------------------------------------------------------------------ motion
 // Exported so the page (and Amina) can read the real numbers.
@@ -84,9 +102,22 @@ const QM = (() => {
   return { cx, R0, x0, x1, floor, spring, r, tx0, tx1, ty0, ty1, doorX: cx, doorY: (floor + spring + r) / 2 };
 })();
 
+// Zcash brandmark: a disc with the Z knocked out. Traced from the official
+// "Brandmark Yellow" SVG (viewBox 1080, disc r 270 at 540,540); the same outline
+// is simple-icons' zcash.svg in a 24 grid (disc r 12 at 12,12), used here.
+// The Z: two 2.01-wide stems, bars 1.83 tall at the outer end and 2.42 at the
+// diagonal end, point-symmetric. y down in the SVG.
+const ZEC_Z = [
+  [10.992, 4.418], [13.006, 4.418], [13.006, 6.432], [16.281, 6.430], [16.281, 8.256],
+  [11.201, 15.145], [16.281, 15.145], [16.281, 17.568], [13.006, 17.568], [13.006, 19.574],
+  [10.994, 19.574], [10.994, 17.568], [7.72, 17.568], [7.72, 15.742], [12.794, 8.854],
+  [7.719, 8.854], [7.719, 6.432], [10.992, 6.432],
+];
+
 // ------------------------------------------------------------------ helpers
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const smoother = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * t * (t * (t * 6 - 15) + 10); };
 const approach = (cur, tgt, dt, rate) => cur + (tgt - cur) * (1 - Math.exp(-dt * rate));
 
 /** Damped spring 0 -> 1 (the same character as --ease-spring in tokens.css). */
@@ -302,6 +333,43 @@ function qGeometry() {
   return GEO.q;
 }
 
+/** The ZEC coin; lod 1 is a lighter build (96 segments) for coins that are small on screen (piles). */
+function zecGeometry(lod = 0) {
+  const key = lod ? 'zecLod' : 'zec';
+  if (GEO[key]) return GEO[key];
+  const k = EXTENT / 12;
+  const z = ZEC_Z.map(([x, y]) => [(x - 12) * k, -(y - 12) * k]);
+  const disc = dedupe(arc(0, 0, EXTENT, 0, Math.PI * 2, lod ? 72 : 160));
+  const relief = reliefGeometry(disc, [z]);
+  const back = relief.clone();
+  back.rotateY(Math.PI); // reads correctly from behind
+  const body = latheGeometry(0, Math.PI * 2, lod ? 96 : 192);
+  GEO[key] = {
+    body,
+    relief,
+    reliefBack: back,
+    /** Body + both reliefs in one geometry with groups [body, relief, relief]: one draw per instance batch. */
+    merged: mergeGeometries([body.toNonIndexed(), relief, back], true),
+    z,
+  };
+  return GEO[key];
+}
+
+/** Plain disc (no mark), for small coins in scenes and digit coins; fewer segments for tiny coins. */
+function blankGeometry(nSeg = 128) {
+  const key = `blank${nSeg}`;
+  if (!GEO[key]) GEO[key] = latheGeometry(0, Math.PI * 2, nSeg);
+  return GEO[key];
+}
+
+/** Geometry builders, shared by every coin and stage (do not dispose). */
+export const geometries = {
+  gate: () => gateGeometry(),
+  q: () => qGeometry(),
+  zec: (lod) => zecGeometry(lod),
+  blank: (nSeg) => blankGeometry(nSeg),
+};
+
 // ------------------------------------------------------------------ shaders
 const f6 = (x) => x.toFixed(6);
 const SD_BOX = 'float sdBox(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }\n';
@@ -332,26 +400,31 @@ float doorD(vec2 p) {
 const GLOW_VS = `varying vec2 vXY;
 void main() { vXY = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
-const GLOW_FS = `uniform float uCore; uniform float uHalo; uniform float uSlit; uniform float uBase;
+const GLOW_FS = `uniform float uCore; uniform float uHalo; uniform float uSlit; uniform float uBase; uniform float uMax;
+uniform vec3 uTint;
 varying vec2 vXY;
 void main() {
   float d = doorD(vXY);
-  float inside = 1.0 - smoothstep(-0.006, 0.006, d - DILATE);
+  // A soft edge (the light blooms past the doorway a little) so the door reads as light, not a flat sticker.
+  float inside = 1.0 - smoothstep(-0.03, 0.01, d - DILATE);
   float od = max(d, 0.0);
   float halo = exp(-od * HALO_K) * (1.0 - smoothstep(0.2, 0.9, od));
   // Light is brightest at the top of the doorway and a little softer at its edges.
   float lift = mix(0.62, 1.0, smoothstep(DOOR_Y0, DOOR_Y1, vXY.y));
-  float edge = mix(0.82, 1.0, smoothstep(0.0, 0.07, -d));
+  float edge = mix(0.78, 1.0, smoothstep(0.0, 0.09, -d));
   float v = inside * uCore * lift * edge + halo * uHalo;
 #ifdef SLIT
   float ds = sdBox(vXY, vec2(0.0), vec2(SLIT_G + 0.012, 1.2));
   v += (1.0 - smoothstep(-0.004, 0.008, ds)) * uSlit;
 #endif
+  // Capped below white (the output is not tone mapped), so the gradient stays visible instead of clipping.
+  v = min(v, uMax);
   v *= 1.0 - smoothstep(0.84, 0.95, length(vXY));
 #ifdef GLOW_SOLID
-  gl_FragColor = vec4(vec3(uBase + v), 1.0);
+  gl_FragColor = vec4(vec3(uBase) + uTint * v, 1.0);
 #else
-  gl_FragColor = vec4(vec3(v), clamp(v, 0.0, 1.0));
+  // Premultiplied light: white light vanishes on a light page; a tinted light (uTint) still shows there.
+  gl_FragColor = vec4(uTint * v, clamp(v, 0.0, 1.0));
 #endif
 }`;
 
@@ -360,7 +433,7 @@ function glowMaterial(mark, { opaque = false, depthTest = true, dilate = 0.04, h
   if (opaque) defines.GLOW_SOLID = 1;
   if (slit) defines.SLIT = 1;
   return new THREE.ShaderMaterial({
-    uniforms: { uCore: { value: 0 }, uHalo: { value: 0 }, uSlit: { value: 0 }, uBase: { value: 0.012 } },
+    uniforms: { uCore: { value: 0 }, uHalo: { value: 0 }, uSlit: { value: 0 }, uBase: { value: 0.012 }, uMax: { value: 0.92 }, uTint: { value: new THREE.Color(1, 1, 1) } },
     vertexShader: GLOW_VS,
     fragmentShader: doorGLSL(mark) + GLOW_FS,
     defines,
@@ -397,10 +470,38 @@ void main() { float r = length(vUv); float v = uI * exp(-r * r * 4.2) * (1.0 - s
   });
 }
 
+// Linear output is capped (studio highlights can pass half-float range in the stage's frost render
+// target; ACES maps anything above ~16 to white, so the cap changes nothing on screen) and an optional
+// gain is applied after lighting (gold, see GOLD).
+const capGLSL = (gain = 1) => `#include <opaque_fragment>
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb * ${gain.toFixed(4)}, vec3(0.0), vec3(32.0));
+  if (any(isnan(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);`;
+const CAP_GLSL = capGLSL(1);
+function capped(m, key, gain = 1) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', capGLSL(gain));
+  };
+  m.customProgramCacheKey = () => `qaqpa-cap-${key}-${gain}`;
+  return m;
+}
+// Gold's gain is one shared uniform (GOLD_GAIN.value), so it can be tuned live against measurements.
+export const GOLD_GAIN = { value: 1 };
+function goldCapped(m, key) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGain = GOLD_GAIN;
+    sh.fragmentShader = `uniform float uGain;\n${sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb * uGain, vec3(0.0), vec3(32.0));
+  if (any(isnan(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);`)}`;
+  };
+  m.customProgramCacheKey = () => `qaqpa-gold-${key}`;
+  return m;
+}
+
 /** Chrome with a 2D cut (discard) so the lathe disc can have a slit, a doorway or a recess. */
 function cutMaterial(base, key, glsl) {
   const m = base.clone();
   m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', CAP_GLSL);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCoinP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoinP = position;');
@@ -412,12 +513,26 @@ function cutMaterial(base, key, glsl) {
   return m;
 }
 
+// Gold: tuned so a face-on plateau reads within about dE 10 of #F4B728 under PBR Neutral tone mapping
+// (measured Dec 19 on the pop still: lit half dE 3, shaded half dE 16, nothing above L* 88; ACES moved it
+// to mustard and cream). Body roughness 0.18 keeps the Z (cut to the body) readable against the
+// plateau; plateau roughness 0.4 keeps its shaded half gold instead of bronze. The base colour is a
+// real metal reflectance (each channel <= 1: above 1, three's multiscatter term 1 - Ems * Favg goes
+// negative at grazing angles and the rims turn green and red). The studio is mostly black, so the
+// reflection is lifted by `gain` after lighting; scene.environmentIntensity is shared with the chrome
+// and material.envMapIntensity is ignored with scene.environment.
+export const GOLD = { body: [0.95, 0.5, 0.025], relief: [0.96, 0.53, 0.03], gain: 3.0, bodyRough: 0.18, reliefRough: 0.4 };
+
 let MAT = null;
-function materials() {
+/** Shared materials (do not dispose): mirror, satin, gold, goldSatin, gateBody, qBody. */
+export function materials() {
   if (MAT) return MAT;
+  GOLD_GAIN.value = GOLD.gain;
   const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
   const mirror = new THREE.MeshPhysicalMaterial({ color: lin(0.9, 0.9, 0.91), metalness: 1, roughness: 0.05 });
   const satin = new THREE.MeshPhysicalMaterial({ color: lin(0.95, 0.95, 0.95), metalness: 1, roughness: 0.3 });
+  const gold = new THREE.MeshPhysicalMaterial({ color: lin(...GOLD.body), metalness: 1, roughness: GOLD.bodyRough });
+  const goldSatin = new THREE.MeshPhysicalMaterial({ color: lin(...GOLD.relief), metalness: 1, roughness: GOLD.reliefRough });
   const gateCut = `${doorGLSL('gate')}
 bool coinCut(vec3 p) { return p.x > -SLIT_G || doorD(p.xy) < 0.0; }`;
   const qCut = `${doorGLSL('q')}
@@ -427,15 +542,67 @@ bool coinCut(vec3 p) {
   return doorD(q) < 0.0;
 }`;
   MAT = {
-    mirror,
-    satin,
+    mirror: capped(mirror, 'mirror'),
+    satin: capped(satin, 'satin'),
+    gold: goldCapped(gold, 'body'),
+    goldSatin: goldCapped(goldSatin, 'relief'),
     gateBody: cutMaterial(mirror, 'gate', gateCut),
     qBody: cutMaterial(mirror, 'q', qCut),
   };
   return MAT;
 }
 
+// Silver for a ZEC coin whose money is still pending: bright polished metal under the same Neutral tone
+// mapping as gold (the chrome values, 0.9 and roughness 0.05 with no gain, read as grey plastic there).
+export const SILVER = { body: [0.97, 0.97, 0.98], relief: [0.96, 0.96, 0.97], gain: 1.8, bodyRough: 0.08, reliefRough: 0.22 };
+
+/**
+ * A fresh body + plateau pair for a ZEC coin that turns from silver (w = 0) to gold (w = 1): pending
+ * money is silver, confirmed money is gold. set(w) blends colour, roughness and the gain. Turn it
+ * with a timed ease (0.35 s), not with a position: halfway the blend is a dull beige.
+ * reflect: { strength, depth } makes the pair for a floor reflection (see reflectMaterial).
+ * Owned by the caller (dispose()).
+ */
+export function goldBlend({ reflect = null } = {}) {
+  const gain = { value: 1 };
+  const mk = () => {
+    const m = new THREE.MeshPhysicalMaterial({ metalness: 1 });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uGain = gain;
+      sh.fragmentShader = `uniform float uGain;\n${sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb * uGain, vec3(0.0), vec3(32.0));
+  if (any(isnan(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);`)}`;
+    };
+    m.customProgramCacheKey = () => 'qaqpa-gold-blend';
+    return reflect ? reflectify(m, reflect) : m;
+  };
+  const body = mk(), relief = mk();
+  const mix3 = (a, b, w) => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * w);
+  let cur = -1;
+  const set = (w) => {
+    w = clamp(w);
+    if (w === cur) return;
+    cur = w;
+    body.color.setRGB(...mix3(SILVER.body, GOLD.body, w), THREE.LinearSRGBColorSpace);
+    relief.color.setRGB(...mix3(SILVER.relief, GOLD.relief, w), THREE.LinearSRGBColorSpace);
+    body.roughness = SILVER.bodyRough + (GOLD.bodyRough - SILVER.bodyRough) * w;
+    relief.roughness = SILVER.reliefRough + (GOLD.reliefRough - SILVER.reliefRough) * w;
+    gain.value = SILVER.gain + (GOLD.gain - SILVER.gain) * w;
+  };
+  set(0);
+  return {
+    body,
+    relief,
+    set,
+    get w() { return cur; },
+    /** Put the pair on a ZEC rig (buildCoinRig('zec')) in place of the shared gold. */
+    wear(rig) { rig.root.children[0].material = [body, relief, relief]; },
+    dispose() { body.dispose(); relief.dispose(); },
+  };
+}
+
 // ------------------------------------------------------------------ environment
+// In the web app the environment map is served from public/coin/.
 const DEFAULT_ENV = new URL('./assets/studio-env.hdr', import.meta.url).href;
 const hdrCache = new Map();
 function loadHDR(url) {
@@ -465,6 +632,12 @@ async function loadHDRText(url) {
   return t;
 }
 const envCache = new WeakMap();
+/** The studio environment for a renderer (PMREM, cached per renderer). */
+export async function loadEnvironment(renderer, url = DEFAULT_ENV) {
+  return envFor(renderer, await loadHDR(url));
+}
+/** Rotation that makes studio-env.hdr light a face-on coin like the renders. */
+export const ENV_ROTATION = { yaw: ENV_YAW, pitch: ENV_PITCH };
 function envFor(renderer, hdr) {
   let e = envCache.get(renderer);
   if (!e) {
@@ -478,7 +651,54 @@ function envFor(renderer, hdr) {
 
 // ------------------------------------------------------------------ renderers
 const TONE = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
-function makeRenderer(canvas, opts = {}) {
+/**
+ * Resolves once the GPU has finished everything submitted so far (a WebGL2 fence, polled; at most maxMs).
+ * Drivers build a shader's pipeline at its first real draw (ANGLE on Metal, SwiftShader), so the first
+ * frame after compileAsync can take far longer than the rest: wait for it before showing the canvas or
+ * starting a move, or the move skips its first second.
+ */
+export function gpuSettled(renderer, maxMs = 2500) {
+  const gl = renderer.getContext();
+  const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+  const sync = gl2 ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+  gl.flush();
+  const start = performance.now();
+  return new Promise((resolve) => {
+    const poll = () => {
+      const lost = gl.isContextLost();
+      const done = lost || !sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || performance.now() - start > maxMs;
+      if (!done) return void setTimeout(poll, 16);
+      if (sync && !lost) gl.deleteSync(sync);
+      resolve();
+    };
+    // WebGL1: two animation frames are the best available guess.
+    if (sync) poll();
+    else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
+/** Tone mapping per mark: PBR Neutral keeps gold's hue (#F4B728 stays orange-gold); ACES gives chrome its contrast. */
+export function toneFor(mark) {
+  return mark === 'zec' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+}
+
+// Live WebGL contexts on the page: every renderer this module or stage.js makes claims one.
+export const MAX_CONTEXTS = 2;
+let liveContexts = 0;
+/** Claim one of MAX_CONTEXTS contexts; returns release(). Throws when none is left (unless force). */
+export function claimContext(force = false) {
+  if (!force && liveContexts >= MAX_CONTEXTS) throw new Error('[coin] too many live WebGL canvases on this page');
+  liveContexts++;
+  let done = false;
+  return () => {
+    if (!done) { done = true; liveContexts--; }
+  };
+}
+/** Contexts in use now (for the lab). */
+export const liveContextCount = () => liveContexts;
+
+/** A transparent WebGL renderer with the coin's tone mapping (opts.toneMapping, else by opts.mark). */
+export function makeRenderer(canvas, opts = {}) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -487,7 +707,7 @@ function makeRenderer(canvas, opts = {}) {
     powerPreference: 'high-performance',
   });
   renderer.setClearColor(0x000000, 0);
-  renderer.toneMapping = TONE[opts.toneMapping] ?? THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = TONE[opts.toneMapping] ?? toneFor(opts.mark);
   renderer.toneMappingExposure = opts.exposure ?? 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   return renderer;
@@ -496,22 +716,70 @@ function makeRenderer(canvas, opts = {}) {
 let SHARED = null;
 function sharedRenderer() {
   if (!SHARED) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    SHARED = { canvas, renderer: makeRenderer(canvas), w: 8, h: 8, users: 0 };
+    const release = claimContext();
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 8;
+      SHARED = { canvas, renderer: makeRenderer(canvas), w: 8, h: 8, users: 0, release };
+    } catch (err) {
+      release();
+      throw err;
+    }
     SHARED.renderer.setPixelRatio(1);
+    SHARED.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      for (const c of live) if (c.shared) c._lose();
+    });
   }
   return SHARED;
 }
+function releaseShared() {
+  if (!SHARED || --SHARED.users > 0) return;
+  // Nobody draws through it any more: give the context back.
+  const s = SHARED;
+  SHARED = null;
+  s.renderer.dispose();
+  try { s.renderer.forceContextLoss(); } catch { /* already lost */ }
+  s.release();
+}
 
-/** True when this browser can make a WebGL context. */
+let webgl = null;
+/** True when this browser can make a WebGL context (checked once). */
 export function hasWebGL() {
+  if (webgl != null) return webgl;
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    webgl = !!gl;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
-    return false;
+    webgl = false;
   }
+  return webgl;
+}
+
+/**
+ * Calls cb when the device pixel ratio changes (the window moved to a screen with another density, or
+ * the page was zoomed); ResizeObserver does not see that. Returns stop().
+ */
+export function watchDPR(cb) {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  let mq = null;
+  let stopped = false;
+  const on = () => {
+    if (stopped) return;
+    cb();
+    arm();
+  };
+  const arm = () => {
+    mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    mq.addEventListener('change', on, { once: true });
+  };
+  arm();
+  return () => {
+    stopped = true;
+    mq?.removeEventListener('change', on);
+  };
 }
 
 // ------------------------------------------------------------------ ticker
@@ -543,6 +811,172 @@ if (typeof document !== 'undefined') {
   });
 }
 
+// ------------------------------------------------------------------ rigs
+export const MARKS = ['gate', 'q', 'zec'];
+
+/**
+ * One coin as a scene graph: rig.root holds the parts (and, for the chrome
+ * marks, the doorway glow and its point light). Drive it with applyRig().
+ * Geometry and materials are shared; rig.dispose() frees only the glow.
+ */
+export function buildCoinRig(mark = 'gate', { glow = true, reflect = null } = {}) {
+  const M0 = materials();
+  // A floor reflection uses faded copies of the shared materials (see reflectMaterial).
+  const M = reflect ? new Proxy(M0, { get: (o, k) => reflectMaterial(o[k], reflect) }) : M0;
+  const root = new THREE.Group();
+  const rig = { mark, root, pivots: null, coreMat: null, floodMat: null, floodGroup: null, light: null, door: null, glowMats: [], reflect };
+
+  if (mark === 'zec') {
+    const G = zecGeometry();
+    root.add(new THREE.Mesh(G.merged, [M.gold, M.goldSatin, M.goldSatin]));
+  } else if (mark === 'gate') {
+    const G = gateGeometry();
+    const half = new THREE.Group();
+    half.add(new THREE.Mesh(G.body, M.gateBody));
+    half.add(new THREE.Mesh(G.walls, M.mirror));
+    half.add(new THREE.Mesh(G.leaf, M.satin));
+    const back = new THREE.Mesh(G.leaf, M.satin);
+    back.scale.z = -1; // the other leaf, seen from behind
+    half.add(back);
+    const left = new THREE.Group();
+    left.position.x = -R; // hinge at the rim
+    half.position.x = R;
+    left.add(half);
+    const halfR = half.clone();
+    halfR.scale.x = -1;
+    halfR.position.x = -R;
+    const right = new THREE.Group();
+    right.position.x = R;
+    right.add(halfR);
+    root.add(left, right);
+    rig.pivots = [left, right];
+    rig.door = GATE;
+    if (glow) {
+      rig.coreMat = glowMaterial('gate', { dilate: 0.05, slit: true, haloK: 5.5 });
+      const core = new THREE.Mesh(G.core, rig.coreMat);
+      core.renderOrder = 2;
+      root.add(core);
+    }
+  } else {
+    const G = qGeometry();
+    root.add(new THREE.Mesh(G.body, M.qBody));
+    rig.coreMat = glowMaterial('q', { opaque: true, dilate: 0.03 });
+    const face = new THREE.Group();
+    face.add(new THREE.Mesh(G.relief, M.satin));
+    face.add(new THREE.Mesh(G.walls, M.mirror));
+    face.add(new THREE.Mesh(G.floor, rig.coreMat));
+    const back = face.clone();
+    back.rotation.y = Math.PI;
+    root.add(face, back);
+    rig.door = QM;
+  }
+
+  if (rig.coreMat) {
+    rig.glowMats.push(rig.coreMat);
+    // Soft light that spills out of the doorway, in front of the face.
+    rig.floodGroup = new THREE.Group();
+    rig.floodMat = glowMaterial(mark, { depthTest: !!reflect, dilate: 0.0, haloK: 4.2 });
+    const flood = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), rig.floodMat);
+    flood.position.z = HALF_T + RELIEF + 0.02;
+    flood.renderOrder = 3;
+    rig.floodGroup.add(flood);
+    if (!reflect) {
+      // (a reflection must not light the real coin from under the floor)
+      rig.light = new THREE.PointLight(0xffffff, 0, 4, 2);
+      rig.light.position.set(rig.door.doorX, rig.door.doorY + 0.05, 0.55);
+      rig.floodGroup.add(rig.light);
+    }
+    root.add(rig.floodGroup);
+    rig.glowMats.push(rig.floodMat);
+    rig.floodGeo = flood.geometry;
+  }
+  rig.dispose = () => {
+    rig.glowMats.forEach((m) => m.dispose());
+    rig.floodGeo?.dispose();
+    rig.light?.dispose?.();
+  };
+  return rig;
+}
+
+/**
+ * Pose a rig: gate leaves open 0..1 (faceSign: which face looks at the camera), doorway glow.
+ * openDeg: how far each leaf swings at open = 1 (default TIMING.gateOpenDeg); tint: the colour of the
+ * doorway light (a THREE.Color; default white, which disappears on a light page).
+ */
+export function applyRig(rig, { open = 0, faceSign = 1, seen = 0, flood = 0, openDeg = TIMING.gateOpenDeg, tint = null } = {}) {
+  const ang = ((openDeg * Math.PI) / 180) * open * faceSign;
+  if (rig.pivots) {
+    rig.pivots[0].rotation.y = ang;
+    rig.pivots[1].rotation.y = -ang;
+  }
+  if (!rig.coreMat) return;
+  for (const m of rig.glowMats) {
+    if (tint) m.uniforms.uTint.value.copy(tint);
+    else m.uniforms.uTint.value.setRGB(1, 1, 1);
+  }
+  const gate = rig.mark === 'gate';
+  // The gate's light comes out only once the leaves have parted a little; before that a closed coin
+  // would show a ghost of the doorway and a grey film over its face.
+  const o = gate ? smooth(0.04, 0.18, open) : 1;
+  rig.floodGroup.rotation.y = faceSign > 0 ? 0 : Math.PI;
+  const floodHalo = flood * (gate ? 0.3 : 0.26) * o + seen * 0.22;
+  rig.coreMat.uniforms.uCore.value = Math.max(seen, flood * (gate ? 1.3 : 1.7) * o);
+  // Light through the crack between the leaves: a short flash as they part, gone once they are apart (it
+  // drew a bar across the whole face, above and below the doorway, while the gate stood open).
+  rig.coreMat.uniforms.uSlit.value = gate ? Math.max(seen * 1.05, flood * (1 - smooth(0.06, 0.3, open)) * 1.6 * o) : 0;
+  rig.coreMat.uniforms.uHalo.value = gate ? flood * 0.55 * o : 0;
+  // The flood plane adds its own light over the doorway: together they stay just below white.
+  rig.coreMat.uniforms.uMax.value = Math.max(0.35, 0.92 - floodHalo);
+  rig.floodMat.uniforms.uHalo.value = floodHalo;
+  if (rig.light) {
+    rig.light.intensity = flood * (gate ? 1.4 : 0.45) * o;
+    if (tint) rig.light.color.copy(tint);
+    else rig.light.color.setRGB(1, 1, 1);
+  }
+  if (rig.reflect) {
+    const k = rig.reflect.strength;
+    for (const m of rig.glowMats) for (const u of ['uCore', 'uSlit', 'uHalo']) m.uniforms[u].value *= k;
+  }
+}
+
+// A floor reflection: the shared material, faded by depth below the floor (world y < 0) and drawn as
+// premultiplied light, so it fades into whatever page is behind the canvas. Cached per material.
+const reflectCache = new Map();
+function reflectMaterial(base, opts = {}) {
+  const key = `${base.uuid}-${opts.strength ?? 0.16}-${opts.depth ?? 0.55}`;
+  let m = reflectCache.get(key);
+  if (m) return m;
+  m = reflectify(base.clone(), opts, base);
+  reflectCache.set(key, m);
+  return m;
+}
+/** Turn material m (a clone of base, or a fresh one) into a floor reflection in place. */
+function reflectify(m, { strength = 0.16, depth = 0.55 } = {}, base = m) {
+  const prev = base.onBeforeCompile;
+  const baseKey = base.customProgramCacheKey();
+  m.transparent = true;
+  m.depthWrite = true;
+  m.blending = THREE.CustomBlending;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.OneFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.OneFactor;
+  m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vReflY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vReflY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vReflY;')
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  float reflK = ${strength.toFixed(4)} * (1.0 - smoothstep(0.0, ${depth.toFixed(4)}, -vReflY));
+  gl_FragColor = vec4(gl_FragColor.rgb * reflK, reflK);`);
+  };
+  m.customProgramCacheKey = () => `${baseKey}-reflect-${strength}-${depth}`;
+  return m;
+}
+
 // ------------------------------------------------------------------ the coin
 const STATES = ['waiting', 'seen', 'confirmed'];
 
@@ -550,8 +984,11 @@ class Coin {
   constructor(canvas, opts) {
     this.canvas = canvas;
     this.opts = opts;
-    this.mark = opts.mark === 'q' ? 'q' : 'gate';
+    this.mark = MARKS.includes(opts.mark) ? opts.mark : 'gate';
     this.state = STATES.includes(opts.state) ? opts.state : 'waiting';
+    // ZEC coin: silver while the money is pending (waiting, seen), gold once confirmed (opt-in, see createCoin).
+    this.pendingSilver = !!opts.pendingSilver;
+    this.goldLin = this.state === 'confirmed' ? 1 : 0;
     this.reduced = opts.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.size = opts.size || 0;
     this.shared = opts.shared ?? (this.size > 0 && this.size <= 64);
@@ -595,12 +1032,7 @@ class Coin {
     this.halo.renderOrder = -1;
     this.tilt.add(this.halo);
 
-    this.floodGroup = new THREE.Group();
-    this.light = new THREE.PointLight(0xffffff, 0, 4, 2);
-    this.floodGroup.add(this.light);
-    this.spin.add(this.floodGroup);
-
-    // Output: own WebGL canvas, or a 2D canvas fed by the shared renderer.
+    // Output: own WebGL canvas (claims a context), or a 2D canvas fed by the shared renderer.
     if (this.shared) {
       this.ctx = canvas.getContext('2d');
       if (!this.ctx) throw new Error('2D canvas unavailable');
@@ -608,7 +1040,15 @@ class Coin {
       s.users++;
       this.renderer = s.renderer;
     } else {
-      this.renderer = makeRenderer(canvas, opts);
+      this.release = claimContext(opts.force);
+      try {
+        this.renderer = makeRenderer(canvas, { ...opts, mark: this.mark });
+      } catch (err) {
+        this.release();
+        throw err;
+      }
+      this.onLost = (e) => { e.preventDefault(); this._lose(); };
+      canvas.addEventListener('webglcontextlost', this.onLost);
     }
     if (this.size) {
       canvas.style.width = `${this.size}px`;
@@ -620,6 +1060,7 @@ class Coin {
 
     this.ro = new ResizeObserver(() => { this._measure(); this._dirty = true; wake(); });
     this.ro.observe(canvas);
+    this.stopDPR = watchDPR(() => { this._measure(); this._dirty = true; wake(); });
     this.io = new IntersectionObserver((entries) => {
       for (const e of entries) this.visible = e.isIntersecting;
       if (this.visible) { this._dirty = true; wake(); }
@@ -627,21 +1068,54 @@ class Coin {
     this.io.observe(canvas);
 
     const envUrl = opts.envUrl || DEFAULT_ENV;
-    loadHDR(envUrl).then((hdr) => {
+    const go = async () => {
       if (this.disposed) return;
-      this.scene.environment = envFor(this.renderer, hdr);
+      // Draw the first frame and let the GPU finish it before the canvas fades in (no blank frame).
+      if (!this.shared && !this.lost) {
+        try {
+          this._update(performance.now(), 0);
+          this._render();
+          await gpuSettled(this.renderer);
+        } catch { /* the loop draws it */ }
+        if (this.disposed || this.lost) return;
+      }
       this.ready = true;
       this._dirty = true;
       opts.onReady?.(this);
       wake();
+    };
+    loadHDR(envUrl).then(async (hdr) => {
+      if (this.disposed) return;
+      this.scene.environment = envFor(this.renderer, hdr);
+      // Compile the shaders before the first frame, so the first moves do not stall.
+      this._prepTone();
+      try { await this.renderer.compileAsync(this.scene, this.camera); } catch { /* compiles on first render */ }
+      go();
     }).catch((err) => {
       console.warn('[coin] environment failed to load, rendering without it', err);
-      this.ready = true;
-      this._dirty = true;
-      wake();
+      go();
     });
 
     live.add(this);
+  }
+
+  _prepTone() {
+    this.renderer.toneMapping = toneFor(this.mark);
+  }
+
+  /** The WebGL context was lost: stop drawing and tell the owner (who shows the still). */
+  _lose() {
+    if (this.lost || this.disposed) return;
+    this.lost = true;
+    this.ready = false;
+    this.opts.onLost?.();
+  }
+
+  /** Render now and return a data URL of the frame (transparent background). */
+  snapshot(type = 'image/png', quality) {
+    this._update(performance.now(), 0);
+    this._render();
+    return this.canvas.toDataURL(type, quality);
   }
 
   _measure() {
@@ -663,64 +1137,20 @@ class Coin {
   }
 
   build() {
-    for (const ch of [...this.spin.children]) if (ch !== this.floodGroup) this.spin.remove(ch);
-    this.glowMats?.forEach((m) => m.dispose());
-    this.glowMats = [];
-    this.pivots = null;
-    const M = materials();
-
-    if (this.mark === 'gate') {
-      const G = gateGeometry();
-      const half = new THREE.Group();
-      half.add(new THREE.Mesh(G.body, M.gateBody));
-      half.add(new THREE.Mesh(G.walls, M.mirror));
-      half.add(new THREE.Mesh(G.leaf, M.satin));
-      const back = new THREE.Mesh(G.leaf, M.satin);
-      back.scale.z = -1; // the other leaf, seen from behind
-      half.add(back);
-      const left = new THREE.Group();
-      left.position.x = -R; // hinge at the rim
-      half.position.x = R;
-      left.add(half);
-      const halfR = half.clone();
-      halfR.scale.x = -1;
-      halfR.position.x = -R;
-      const right = new THREE.Group();
-      right.position.x = R;
-      right.add(halfR);
-      this.spin.add(left, right);
-      this.pivots = [left, right];
-
-      this.coreMat = glowMaterial('gate', { dilate: 0.05, slit: true, haloK: 5.5 });
-      const core = new THREE.Mesh(G.core, this.coreMat);
-      core.renderOrder = 2;
-      this.spin.add(core);
-      this.glowMats.push(this.coreMat);
-      this.door = GATE;
-    } else {
-      const G = qGeometry();
-      this.spin.add(new THREE.Mesh(G.body, M.qBody));
-      this.coreMat = glowMaterial('q', { opaque: true, dilate: 0.03 });
-      const face = new THREE.Group();
-      face.add(new THREE.Mesh(G.relief, M.satin));
-      face.add(new THREE.Mesh(G.walls, M.mirror));
-      face.add(new THREE.Mesh(G.floor, this.coreMat));
-      const back = face.clone();
-      back.rotation.y = Math.PI;
-      this.spin.add(face, back);
-      this.glowMats.push(this.coreMat);
-      this.door = QM;
+    if (this.rig) {
+      this.spin.remove(this.rig.root);
+      this.rig.dispose();
     }
-
-    // Soft light that spills out of the doorway, in front of the face.
-    this.floodMat = glowMaterial(this.mark, { depthTest: false, dilate: 0.0, haloK: 4.2 });
-    for (const ch of [...this.floodGroup.children]) if (ch !== this.light) this.floodGroup.remove(ch);
-    const flood = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.floodMat);
-    flood.position.z = HALF_T + RELIEF + 0.02;
-    flood.renderOrder = 3;
-    this.floodGroup.add(flood);
-    this.glowMats.push(this.floodMat);
-    this.light.position.set(this.door.doorX, this.door.doorY + 0.05, 0.55);
+    this.goldMix?.dispose();
+    this.goldMix = null;
+    this.rig = buildCoinRig(this.mark);
+    if (this.mark === 'zec' && this.pendingSilver) {
+      this.goldMix = goldBlend();
+      this.goldMix.wear(this.rig);
+      this.goldMix.set(smoother(0, 1, this.goldLin));
+    }
+    this.spin.add(this.rig.root);
+    if (!this.shared) this._prepTone();
   }
 
   // ---------------------------------------------------------------- public
@@ -742,7 +1172,7 @@ class Coin {
   }
 
   setMark(m) {
-    const mark = m === 'q' ? 'q' : 'gate';
+    const mark = MARKS.includes(m) ? m : 'gate';
     if (mark === this.mark) return;
     this.mark = mark;
     this.build();
@@ -758,7 +1188,29 @@ class Coin {
     if (!this.reduced) wake();
   }
 
-  /** Scroll-driven control for the landing hero: faceOn and open in 0..1; null to release. */
+  /**
+   * Change options after creation: pointerTilt, float, turnPeriod, diameter, size (keeps the shared or
+   * own-canvas choice made at creation), pendingSilver.
+   */
+  setOptions(o = {}) {
+    for (const k of ['pointerTilt', 'float']) if (k in o) this.opts[k] = o[k];
+    if (o.turnPeriod != null) this.turnPeriod = o.turnPeriod;
+    if ('diameter' in o) this.diameter = o.diameter || 0;
+    if (o.size && o.size !== this.size) {
+      this.size = o.size;
+      this.canvas.style.width = `${this.size}px`;
+      this.canvas.style.height = `${this.size}px`;
+      this._measure();
+    }
+    if ('pendingSilver' in o && !!o.pendingSilver !== this.pendingSilver) {
+      this.pendingSilver = !!o.pendingSilver;
+      this.goldLin = this.state === 'confirmed' ? 1 : 0;
+      this.build();
+    }
+    this._dirty = true;
+    wake();
+  }
+
   /** Jump to where the current state settles, with no motion (stills, tests). */
   snap() {
     this._snap = true;
@@ -766,6 +1218,7 @@ class Coin {
     wake();
   }
 
+  /** Scroll-driven control for the landing hero: faceOn and open in 0..1; null to release. */
   setDrive(d) {
     this.drive = d ? { faceOn: clamp(d.faceOn ?? 0), open: clamp(d.open ?? 0) } : null;
     this._dirty = true;
@@ -780,18 +1233,23 @@ class Coin {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     live.delete(this);
     this.ro?.disconnect();
     this.io?.disconnect();
-    this.glowMats?.forEach((m) => m.dispose());
+    this.stopDPR?.();
+    this.rig?.dispose();
+    this.goldMix?.dispose();
     this.halo.material.dispose();
     this.halo.geometry.dispose();
     if (this.shared) {
-      SHARED.users--;
+      releaseShared();
     } else {
+      this.canvas.removeEventListener('webglcontextlost', this.onLost);
       this.renderer.dispose();
-      this.renderer.forceContextLoss?.();
+      try { this.renderer.forceContextLoss(); } catch { /* already lost */ }
+      this.release();
     }
   }
 
@@ -887,6 +1345,17 @@ class Coin {
     this.seen = reduced ? seenTgt : approach(this.seen, seenTgt, dt, 5);
     if (Math.abs(prevSeen - this.seen) > 1e-4) moving = true;
 
+    // ZEC silver -> gold: a timed 0.35 s turn when the payment is confirmed (back to silver the same way).
+    if (this.goldMix) {
+      const tgt = S === 'confirmed' ? 1 : 0;
+      if (reduced) this.goldLin = tgt;
+      else if (this.goldLin !== tgt) {
+        this.goldLin = clamp(this.goldLin + (tgt > this.goldLin ? 1 : -1) * (dt / 0.35));
+        moving = true;
+      }
+      this.goldMix.set(smoother(0, 1, this.goldLin));
+    }
+
     // Tilt: a slight lean back (so the face catches the top light), a slow
     // wobble while idle, and the pointer.
     const baseTilt = this.opts.tilt ?? 0.14;
@@ -902,20 +1371,8 @@ class Coin {
     // Apply.
     this.spin.rotation.y = this.yaw;
     this.tilt.rotation.set(-this.tiltCur.x, this.tiltCur.y, 0);
-    const ang = (TIMING.gateOpenDeg * Math.PI) / 180 * this.open * this.faceSign;
-    if (this.pivots) {
-      this.pivots[0].rotation.y = ang;
-      this.pivots[1].rotation.y = -ang;
-    }
-    this.floodGroup.rotation.y = this.faceSign > 0 ? 0 : Math.PI;
-
-    const core = Math.max(this.seen, this.flood * (this.mark === 'gate' ? 1.3 : 1.7));
-    this.coreMat.uniforms.uCore.value = core;
-    if (this.coreMat.uniforms.uSlit) this.coreMat.uniforms.uSlit.value = this.mark === 'gate' ? Math.max(this.seen * 1.05, this.flood * (1 - this.open) * 1.6) : 0;
-    this.coreMat.uniforms.uHalo.value = this.mark === 'gate' ? this.flood * 0.55 : 0;
-    this.floodMat.uniforms.uHalo.value = this.flood * (this.mark === 'gate' ? 0.3 : 0.26) + this.seen * 0.22;
-    this.halo.material.uniforms.uI.value = this.flood * 0.3;
-    this.light.intensity = this.flood * (this.mark === 'gate' ? 1.4 : 0.45);
+    applyRig(this.rig, { open: this.open, faceSign: this.faceSign, seen: this.seen, flood: this.flood });
+    this.halo.material.uniforms.uI.value = this.rig.coreMat ? this.flood * 0.3 : 0;
 
     // Layout and float.
     const visH = 2 * this.camera.position.z * Math.tan((this.camera.fov * Math.PI) / 360);
@@ -944,6 +1401,7 @@ class Coin {
       s.renderer.setSize(s.w, s.h, false);
     }
     const r = s.renderer;
+    r.toneMapping = toneFor(this.mark);
     r.setViewport(0, 0, w, h);
     r.setScissor(0, 0, w, h);
     r.setScissorTest(true);
@@ -958,7 +1416,7 @@ class Coin {
  * createCoin(canvas, options) -> { setState, setMark, setPointer, setDrive, setLayout, snap, dispose }
  *
  * options
- *   mark        'gate' (B-10, default) | 'q' (C-2)
+ *   mark        'gate' (B-10, default) | 'q' (C-2) | 'zec' (gold Zcash coin, for amounts)
  *   state       'waiting' (default) | 'seen' | 'confirmed'
  *   size        CSS px of a square canvas. Leave out to fill the canvas's CSS box.
  *   diameter    coin diameter in CSS px (default 80% of the smaller side)
@@ -966,9 +1424,14 @@ class Coin {
  *   turnPeriod  seconds per turn while waiting
  *   float       gentle up-down float (hero)
  *   pointerTilt 0..1, tilt toward setPointer()
- *   envUrl      URL of studio-env.hdr (default: ./assets/studio-env.hdr next to this file)
+ *   pendingSilver  mark 'zec' only: silver while waiting or seen, gold over 0.35 s on 'confirmed'
+ *               (gold means confirmed money). Default false (gold in every state) for older callers;
+ *               components/coin/coin.tsx turns it on.
+ *   envUrl      URL of studio-env.hdr (default: DEFAULT_ENV, see "environment" above)
  *   reducedMotion  override prefers-reduced-motion
- * Throws if WebGL is not available: catch it and show a still image.
+ *   onReady     called once the studio is loaded and the shaders are compiled (fade the canvas in)
+ *   onLost      called when the WebGL context is lost (show the still again; make a new coin to retry)
+ * Throws if WebGL is not available or MAX_CONTEXTS canvases already run: catch it and show a still image.
  */
 export function createCoin(canvas, options = {}) {
   const coin = new Coin(canvas, options);
@@ -979,7 +1442,9 @@ export function createCoin(canvas, options = {}) {
     setPointer: (x, y) => coin.setPointer(x, y),
     setDrive: (d) => coin.setDrive(d),
     setLayout: (l) => coin.setLayout(l),
+    setOptions: (o) => coin.setOptions(o),
     snap: () => coin.snap(),
+    snapshot: (type, quality) => coin.snapshot(type, quality),
     dispose: () => coin.dispose(),
     get state() { return coin.state; },
     get mark() { return coin.mark; },

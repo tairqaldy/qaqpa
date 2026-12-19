@@ -67,7 +67,6 @@ export function drop(t, h0, g, e = 0.2, bounces = 1) {
   return { y: 0, tc: t - tf, v: 0 };
 }
 
-const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 /** Quaternion from Euler angles (radians, order XYZ unless given). */
