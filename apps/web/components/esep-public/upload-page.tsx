@@ -177,7 +177,7 @@ export function UploadPage() {
         )}
 
         <GlassCard as="section" spotlight={false} className="grid gap-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-end gap-4">
+          <div className="flex flex-wrap items-start gap-4">
             {months.length > 1 && chosen && (
               <div className="grid gap-1.5">
                 <Label htmlFor="esep-month">{t("upload.preview.month")}</Label>
@@ -187,10 +187,10 @@ export function UploadPage() {
                 </Select>
               </div>
             )}
-            <div className="grid gap-1.5">
+            <div className="grid w-full gap-1.5 sm:w-auto">
               <Label htmlFor="esep-regime">{t("upload.options.regime")}</Label>
               <Select value={regime} onValueChange={(v) => setRegime(v as ReportRegime)}>
-                <SelectTrigger id="esep-regime" className="w-72 max-w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="esep-regime" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {REGIMES.map((r) => <SelectItem key={r} value={r}>{t(`upload.regimes.${r}`)}</SelectItem>)}
                 </SelectContent>
@@ -198,7 +198,7 @@ export function UploadPage() {
               <p className="text-xs text-ink-3">{t(`upload.regimes.${regime}Hint`)}</p>
             </div>
             <div className="grid gap-1.5">
-              <span className="text-sm font-medium">{t("upload.options.lang")}</span>
+              <span className="text-small leading-snug font-medium text-ink-2">{t("upload.options.lang")}</span>
               <ToggleGroup type="single" value={reportLang} onValueChange={(v) => v && setReportLang(v as ReportLang)} variant="outline" aria-label={t("upload.options.lang")}>
                 {LANGS.map((l) => <ToggleGroupItem key={l.id} value={l.id} className="px-3">{l.label}</ToggleGroupItem>)}
               </ToggleGroup>

@@ -1,0 +1,165 @@
+{
+  "_note": "Live testnet run of Esep for hire (reports.ts), 20 Dec 2026 Astana time: POST /api/esep/orders with 5 made-up payments, paid 0.001 TAZ from the team's test payer wallet, report written by openai/gpt-5-mini through Overpay. Order token and pay address removed. Totals checked by hand: 5 payments sum to base_kzt; tax_kzt = 4% of it; weekly split sums match.",
+  "order": {
+    "testnet": true,
+    "demo": false,
+    "number": 1,
+    "status": "done",
+    "price": {
+      "zat": "100000",
+      "zec": "0.001"
+    },
+    "paid": {
+      "zat": "100000",
+      "zec": "0.001"
+    },
+    "pay": null,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-19"
+    },
+    "regime": "simplified",
+    "lang": "en",
+    "rows": 5,
+    "rowsZec": "2.94",
+    "payments": [
+      {
+        "at": "2026-12-19T18:21:00Z",
+        "zec": "0.001",
+        "confirmations": 3,
+        "simulated": false
+      }
+    ],
+    "createdAt": "2026-12-19T18:20:56Z",
+    "deleteAt": "2026-12-26T18:23:53Z",
+    "keepDays": 7,
+    "unpaidHours": 2,
+    "paidAt": "2026-12-19T18:22:40Z",
+    "doneAt": "2026-12-19T18:23:53Z",
+    "deleted": false,
+    "payload": {
+      "lang": "en",
+      "period": {
+        "from": "2026-12-01",
+        "to": "2026-12-19",
+        "timezone": "Asia/Almaty"
+      },
+      "network": "testnet",
+      "source": "uploaded list of received payments: dates and ZEC amounts only",
+      "valuation": "ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan, official) on each payment's day",
+      "regime": {
+        "id": "simplified",
+        "label": "Sole proprietor, simplified declaration 910 (4%)",
+        "rate": 0.04,
+        "monthly_limit_kzt": null,
+        "filing": "form 910.00, twice a year"
+      },
+      "computed": {
+        "income_kzt": 1090644.64,
+        "income_zec": "2.94",
+        "tax_kzt": 43625.79,
+        "payments": 5,
+        "flags": [
+          "testnet_valuation"
+        ]
+      },
+      "notes": [
+        "No official guidance exists on recording crypto income for a sole proprietor.",
+        "Unbacked crypto is not recognized as a means of payment (Law on Digital Assets, Art. 12-1(2)).",
+        "Selling ZEC later is property income (form 270.00); Esep does not compute it.",
+        "This is an uploaded list of received payments: there is no subscriber, plan or renewal data. Do not mention subscribers, new members or renewals."
+      ],
+      "by_plan": [
+        {
+          "plan": "Uploaded payments",
+          "price_kzt": null,
+          "payments": 5,
+          "income_kzt": 1090644.64
+        }
+      ],
+      "by_week": [
+        {
+          "week": "2026-W49",
+          "income_kzt": 618811.54
+        },
+        {
+          "week": "2026-W50",
+          "income_kzt": 393993.43
+        },
+        {
+          "week": "2026-W51",
+          "income_kzt": 77839.67
+        }
+      ],
+      "payments": [
+        {
+          "date": "2026-12-02",
+          "plan": "Uploaded payments",
+          "zec": "0.42",
+          "kzt": 158115.89
+        },
+        {
+          "date": "2026-12-05",
+          "plan": "Uploaded payments",
+          "zec": "1.1",
+          "kzt": 460695.65
+        },
+        {
+          "date": "2026-12-09",
+          "plan": "Uploaded payments",
+          "zec": "0.35",
+          "kzt": 124753.31
+        },
+        {
+          "date": "2026-12-12",
+          "plan": "Uploaded payments",
+          "zec": "0.8",
+          "kzt": 269240.12
+        },
+        {
+          "date": "2026-12-16",
+          "plan": "Uploaded payments",
+          "zec": "0.27",
+          "kzt": 77839.67
+        }
+      ]
+    },
+    "report": {
+      "headline": "Income report: 2.94 ZEC → 1090644.64 KZT (testnet valuations)",
+      "summary": "You received 2.94 ZEC recorded as 5 payments, valued to 1090644.64 KZT and taxed as computed. The payments are all under the plan named \"Uploaded payments\". There is no subscriber/new vs renewal data in the uploaded list. The chosen regime is Sole proprietor, simplified declaration 910 (4%); filing is form 910.00 twice a year. Computed tax for these receipts is 43625.79 KZT.",
+      "highlights": [
+        "Total recorded income: 1090644.64 KZT from the plan \"Uploaded payments\" across 5 payments (2.94 ZEC).",
+        "Payments: 2026-12-02 — 158115.89 KZT; 2026-12-05 — 460695.65 KZT; 2026-12-09 — 124753.31 KZT.",
+        "Payments continued: 2026-12-12 — 269240.12 KZT; 2026-12-16 — 77839.67 KZT.",
+        "Weekly split: 2026-W49 — 618811.54 KZT; 2026-W50 — 393993.43 KZT; 2026-W51 — 77839.67 KZT.",
+        "Tax computed under the regime: 43625.79 KZT using Sole proprietor, simplified declaration 910 (4%)."
+      ],
+      "tax": {
+        "base_kzt": 1090644.64,
+        "tax_kzt": 43625.79,
+        "regime_label": "Sole proprietor, simplified declaration 910 (4%)",
+        "explanation": "This regime taxes gross receipts at 4%. Filing is form 910.00, twice a year. No monthly limit was provided. The tax shown (43625.79 KZT) is the amount computed on the recorded receipts; this report does not replace official filing or advice."
+      },
+      "flags": [
+        {
+          "level": "info",
+          "text": "testnet valuation: tenge values are illustrative. Questions: was the 460695.65 KZT entry a single intentional payment or multiple amounts combined? Did the 77839.67 KZT payment on 2026-12-16 have any special note (refund, tip, partial)?"
+        }
+      ],
+      "next_steps": [
+        "Keep original ZEC receipts and the per-day valuation source for each payment.",
+        "Prepare your form 910.00 filings using these records and the computed amounts.",
+        "Record any later sale of ZEC separately as property (form 270.00) if applicable.",
+        "If you need authoritative values, re-run valuations on mainnet data rather than testnet."
+      ],
+      "disclaimer": "This is not legal advice. No legal certainty is offered. Tenge values shown are illustrative because the network is testnet."
+    },
+    "ai": {
+      "costCents": 0.7654,
+      "simulated": false,
+      "fallback": false,
+      "attempts": 1
+    },
+    "problem": null
+  }
+}
