@@ -26,6 +26,11 @@ const en = {
   /** §3.13, under the Partly paid card. */
   notes: {
     lateRate: "A payment that arrives after the price hold is valued at that day's rate.",
+    /**
+     * Once near the top while the pass gives access, when a payment has PaymentDTO.transparent (G24). The bot DMs the
+     * same warning once per pass (apps/server/src/bot).
+     */
+    transparent: "A payment to this pass came from a transparent address, so its sender and amount are public on the chain. Pay from a shielded balance next time.",
   },
   /** §3.14. {price} = "2 000 ₸", {period} = "30 days". */
   facts: {
@@ -118,6 +123,7 @@ const ru: Strings<typeof en> = {
   },
   notes: {
     lateRate: "Платёж после окончания фиксированной цены считается по курсу своего дня.",
+    transparent: "Платёж по этому пропуску пришёл с открытого адреса, поэтому его отправитель и сумма видны в блокчейне. В следующий раз платите с экранированного баланса.",
   },
   facts: {
     title: "О пропуске",
@@ -207,6 +213,8 @@ const kk: Strings<typeof en> = {
   },
   notes: {
     lateRate: "Баға бекітілген уақыт өткен соң келген төлем сол күнгі бағаммен есептеледі.",
+    // KK proofread (Dec 20).
+    transparent: "Бұл рұқсатнамаға төлем ашық мекенжайдан келді, сондықтан жіберушісі мен сомасы блокчейнде көрінеді. Келесі жолы экрандалған баланстан төлеңіз.",
   },
   facts: {
     title: "Рұқсатнама туралы",

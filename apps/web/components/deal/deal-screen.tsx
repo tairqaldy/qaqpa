@@ -8,7 +8,9 @@
 //   · 24 · state card (its last block is the BotStep when there is one; the receipt follows a final card)
 //   · 16 · demo controls (deal.demo only) · 16 · WatchLine (while the 3 s poll runs)
 //   · 32 · timeline · 32 · terms · 16 · amounts · 16 · my address · 24 · who-sees pill · 24 · custodial note
-//   · 32 · questions
+//   · 32 · questions · [48 · Delete my data, once the deal is over and the shell gives `onForget`; on a live server
+//   the /forget line and "Open the bot" instead (`forgetHere`)]
+// After a 200 from Delete my data the done face replaces the column (DealDataDeleted).
 // Column: the shell's 560 px pay column, as the pass page (side padding 16 / 24, top 24 / 48, bottom 96).
 //
 // State (lib/flow/deal-view.ts deriveDeal): `memory` is the device memory as it was before the latest write (§4.1),
@@ -33,7 +35,7 @@ import { NAV_FORWARD } from "@/components/flow/page-transition";
 import { Money } from "@/components/primitives/money";
 import { WatchLine } from "@/components/primitives/watch-line";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import type { DealDTO } from "@/lib/dto";
+import type { DealDTO, DealForgetResponse } from "@/lib/dto";
 import type { DealMemory } from "@/lib/flow/deal-memory";
 import { deriveDeal, type DealCard, type DealView, type DemoAction, type VaultState } from "@/lib/flow/deal-view";
 import { zecToZat } from "@/lib/flow/status";
@@ -48,6 +50,7 @@ import { DealReceipt } from "./parts/deal-receipt";
 import { DealTerms } from "./parts/deal-terms";
 import { DealTimeline } from "./parts/deal-timeline";
 import { DeliveredCard } from "./parts/delivered-card";
+import { DealDataDeleted, DealForget } from "./parts/deal-forget";
 import { DemoActions } from "./parts/demo-actions";
 import { FinalCard, finalHasGold } from "./parts/final-card";
 import { HeldCard } from "./parts/held-card";
@@ -171,6 +174,22 @@ export interface DealScreenProps {
   onUnauthorized?: () => void;
   /** The view's poll interval (§4.1; null for released and refunded). Called on mount and on every change. */
   onPollChange?: (ms: number | null) => void;
+  /**
+   * POST forget (PRIV-6): resolve with the 200's body, reject with the ApiError. Without it there is no Delete my data
+   * (the fixed sample deal). Shown only once the deal is released, refunded, cancelled or expired.
+   */
+  onForget?: () => Promise<DealForgetResponse>;
+  /**
+   * This page can delete this side (DealForget `here`): a demo server with its in-memory wallet, or the mock server.
+   * Default: deal.demo. False: the /forget line and "Open the bot" stand in place of the button (a live server, where
+   * a Telegram account holds every side).
+   */
+  forgetHere?: boolean;
+  /** After a 200 the page shows the done face: stop polling. */
+  onDeleted?: (result: DealForgetResponse) => void;
+  /** Previews: open the forget tray on mount, or start on the done face. */
+  initialForgetOpen?: boolean;
+  initialDeleted?: DealForgetResponse | null;
   className?: string;
 }
 
@@ -192,10 +211,26 @@ export function DealScreen({
   onAction = noAction,
   onUnauthorized,
   onPollChange,
+  onForget,
+  forgetHere,
+  onDeleted,
+  initialForgetOpen = false,
+  initialDeleted = null,
   className,
 }: DealScreenProps) {
   const reduced = useReducedMotionConfig() === true;
   const view = deriveDeal(deal, memory, now);
+
+  // ---- Delete my data (PRIV-6): the done face replaces the column
+  const [deleted, setDeleted] = useState<DealForgetResponse | null>(initialDeleted);
+  const deletedRef = useRef(onDeleted);
+  useEffect(() => {
+    deletedRef.current = onDeleted;
+  });
+  const onDataDeleted = useCallback((r: DealForgetResponse) => {
+    setDeleted(r);
+    deletedRef.current?.(r);
+  }, []);
 
   // ---- the vault moment (§4.6, §4.10): keyed by the state it plays into, so each change plays once.
   const [moment, setMoment] = useState<Moment | null>(null);
@@ -223,6 +258,14 @@ export function DealScreen({
   const demo = deal.demo === true && view.demoActions.length > 0;
   const seenLine = (view.card === "seen" || view.card === "seenSeller") && !offline;
   const showWatch = view.pollMs === MONEY_POLL_MS && view.card !== "payoutFailed";
+
+  if (deleted) {
+    return (
+      <div data-screen="deal" data-deleted="" className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}>
+        <DealDataDeleted refundAddressKept={deleted.refundAddressKept} focus={initialDeleted === null} className="mt-4" />
+      </div>
+    );
+  }
 
   return (
     <LayoutGroup id="deal-screen">
@@ -279,6 +322,16 @@ export function DealScreen({
           <DealTimeline deal={deal} now={now} headingAs="h2" className="mt-8" />
           <DealTerms deal={deal} now={now} headingAs="h2" className="mt-8" />
           <Help testnet={deal.testnet} demo={deal.demo === true} className="mt-8" />
+          {onForget && (
+            <DealForget
+              deal={deal}
+              here={forgetHere ?? deal.demo === true}
+              forget={onForget}
+              onDeleted={onDataDeleted}
+              defaultOpen={initialForgetOpen}
+              className="mt-12"
+            />
+          )}
         </motion.div>
       </div>
     </LayoutGroup>

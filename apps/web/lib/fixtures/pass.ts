@@ -68,6 +68,9 @@ export const PASS_FIXTURE_NAMES = [
   "deleted",
   "offline",
   "demo-awaiting",
+  "forget-telegram",
+  "transparent",
+  "renew-paused",
 ] as const;
 
 export type PassFixtureName = (typeof PASS_FIXTURE_NAMES)[number];
@@ -106,6 +109,8 @@ export interface PassFixture {
   open?: "renew" | "forget";
   /** The done face of Delete my data. */
   deleted?: true;
+  /** Every quote answers 409 (PLAN_PAUSED): the plan no longer sells passes. */
+  paused?: true;
 }
 
 // ---------- building blocks
@@ -420,5 +425,25 @@ export const PASS_FIXTURES: Record<PassFixtureName, PassFixture> = {
     name: "demo-awaiting",
     shows: "Waiting for payment on a server in demo mode: the Demo controls card simulates a payment",
     pass: { ...AWAITING, demo: true, plan: { ...AWAITING.plan, maxPeriods: 12 } },
+  },
+  "forget-telegram": {
+    ...base,
+    name: "forget-telegram",
+    shows: "Expired, held by a Telegram account: no Delete button, the /forget line and Open the bot",
+    pass: { ...EXPIRED, heldByTelegram: true },
+  },
+  transparent: {
+    ...base,
+    name: "transparent",
+    shows: "Active, paid from a transparent address: the line near the top and the note on the payment row",
+    pass: { ...ACTIVE, payments: ACTIVE.payments.map((p, i) => (i === 0 ? { ...p, transparent: true } : p)) },
+  },
+  "renew-paused": {
+    ...base,
+    name: "renew-paused",
+    shows: "Expired, the renew tray open on a plan that no longer sells passes (a quote answers 409)",
+    pass: EXPIRED,
+    open: "renew",
+    paused: true,
   },
 };

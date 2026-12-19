@@ -50,6 +50,22 @@ export interface PassDTO extends Flags {
   remaining: (ZecAmount & { uri: string }) | null;   // after an underpayment (F-PASS-5)
   payments: PaymentDTO[];
   telegramUrl: string | null;       // where "Open Telegram" goes once active
+  /**
+   * A Telegram account holds this pass (a join request, or /start in the bot): "Delete my data" then works only in the
+   * bot (/forget) or the Mini App; the web's POST …/forget answers 401 (AUTH-1). Optional here so older fixtures and
+   * mocks still type-check; absent counts as false.
+   */
+  heldByTelegram?: boolean;
+}
+
+/** POST /api/deals/:token/forget → 200 (packages/core/src/deals.ts DealForgetResult, PRIV-6). The same again for a link already forgotten. */
+export interface DealForgetResponse {
+  dealId: number;
+  role: DealRole;
+  /** The link was already forgotten: nothing changed this time. */
+  already: boolean;
+  /** The buyer's refund address stays, so money that still reaches the deal address can go back. */
+  refundAddressKept: boolean;
 }
 
 // ---------- deals (Kepil)

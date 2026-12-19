@@ -3,12 +3,18 @@
 // /styleguide/flow/pass/<fixture> (flow spec §3.18, §1.6, D9, D14; job P7): the pass page's pure screen
 // (components/pass/pass-screen.tsx) inside the real PublicShell, fed by a fixture from lib/fixtures/pass.ts.
 // No network: the WatchLine shows the fixture's block height, a period pick or the renew tray gets a quote
-// computed here, and "Delete" answers like a 204 after a short wait.
+// computed here (renew-paused: every quote answers 409, the plan no longer sells passes), and "Delete" answers
+// like a 204 after a short wait.
 //
 // Query (read by PreviewFrame, lib/flow/preview.ts):
 //   ?now=<ISO>     moves the frozen clock (default FIXTURE_NOW)
 //   ?rm=1          reduced motion          ?lang=ru|kk   the language
 //   ?from=start    the coach marks (awaiting-practice and youre-in-start imply it)
+//   ?forget=401|409|409-lifetime  "Delete" answers that refusal instead of 204 (forget-confirm: the inline lines)
+//   ?paused=1      the plan no longer sells passes: the page starts as after a quote answered 409 (awaiting and
+//                  partly-paid: the paused line in the pay card's place; expired, grace, active: in Renew's place)
+//                  and every quote answers 409; ?paused=quote starts as usual and the first quote (a period pick,
+//                  the price hold's end, the renew tray) answers 409
 //   ?prev=<status> mounts the pass at that status and changes to the fixture 600 ms later, the way the data
 //                  shell sees a poll land: the screen gets the memory as it was before that fetch, so
 //                  ?prev=seen plays You're in and ?prev=awaiting on `seen` plays the fold
@@ -24,6 +30,7 @@ import { PassSkeleton } from "@/components/flow/skeletons";
 import { PassScreen } from "@/components/pass/pass-screen";
 import { PreviewFrame, useNow, usePreview, useReplay } from "@/components/preview/preview-frame";
 import { PublicShell } from "@/components/shell/public-shell";
+import { ApiError } from "@/lib/api";
 import type { PassDTO, PassStatus, QuoteDTO } from "@/lib/dto";
 import { isPassFixtureName, PASS_FIXTURES, passAt, quoteFor, type PassFixture } from "@/lib/fixtures/pass";
 import { readPassMemory, writePassMemory, type PassMemory } from "@/lib/flow/pass-memory";
@@ -97,7 +104,7 @@ const simulated = (p: PassDTO): PassDTO => ({ ...p, payments: p.payments.map((x)
  * On demo-awaiting the Demo controls move it on like the demo server: seen at once, active (You're in) 4 s later;
  * half a payment leaves it partly paid.
  */
-function usePreviewPass(fixturePass: PassDTO, now: number) {
+function usePreviewPass(fixturePass: PassDTO, now: number, paused = false) {
   const [quote, setQuote] = useState<QuoteDTO>(fixturePass.quote);
   const [sim, setSim] = useState<Simulated | null>(null);
   const pass = useMemo<PassDTO>(() => {
@@ -125,14 +132,30 @@ function usePreviewPass(fixturePass: PassDTO, now: number) {
   const onQuote = useCallback(
     async (periods: number) => {
       await wait(QUOTE_MS);
+      // The server's answer for a paused plan (packages/core/src/passes.ts newQuote, PLAN_PAUSED).
+      if (paused) throw new ApiError("conflict", "This channel no longer sells passes.", 409);
       setQuote(quoteFor(fixturePass, periods, now));
     },
-    [fixturePass, now],
+    [fixturePass, now, paused],
   );
   return { pass, onQuote, onSimulate, simulatedFrom: sim?.before ?? null };
 }
 
-const onForget = () => wait(FORGET_MS);
+/** The server's refusals (packages/core/src/passes.ts FORGET_REFUSED_*), for ?forget. */
+const FORGET_ANSWERS: Record<string, ApiError> = {
+  "401": new ApiError("unauthorized", "This pass is linked to a Telegram account. Delete it from the bot: send /forget.", 401),
+  "409": new ApiError("conflict", "This pass still gives access to the channel. When access ends, Qaqpa forgets your Telegram account on its own.", 409),
+  "409-lifetime": new ApiError("conflict", "A lifetime pass has no end date, so Qaqpa keeps the Telegram account linked to it.", 409),
+};
+
+/** "Delete": a 204 after a short wait, or the refusal ?forget names. */
+function forgetWith(answer: string | undefined): () => Promise<void> {
+  return async () => {
+    await wait(FORGET_MS);
+    const refusal = answer ? FORGET_ANSWERS[answer] : undefined;
+    if (refusal) throw refusal;
+  };
+}
 
 /** The screen with the fixture's flags: trays open on load, the done face, offline, the frozen block height. */
 function Screen({
@@ -151,6 +174,9 @@ function Screen({
   onSimulate?: (fraction: number) => Promise<void>;
 }) {
   const now = useNow();
+  const params = usePreview()?.params;
+  const answer = params?.forget;
+  const onForget = useMemo(() => forgetWith(answer), [answer]);
   return (
     <PassScreen
       pass={pass}
@@ -165,6 +191,7 @@ function Screen({
       initialRenewOpen={f.open === "renew"}
       initialForgetOpen={f.open === "forget"}
       initialDeleted={f.deleted === true}
+      initialPaused={params?.paused === "1"}
       onSimulate={f.pass.demo ? onSimulate : undefined}
       demoUnderpay={f.pass.demo}
     />
@@ -178,7 +205,9 @@ function Screen({
  */
 function ReplayScreen({ f, from, prev }: { f: PassFixture; from: string | null; prev: PassStatus | null }) {
   const now = useNow();
-  const { pass, onQuote, onSimulate, simulatedFrom } = usePreviewPass(f.pass, now);
+  const pausedParam = usePreview()?.params.paused;
+  const paused = f.paused === true || pausedParam === "1" || pausedParam === "quote";
+  const { pass, onQuote, onSimulate, simulatedFrom } = usePreviewPass(f.pass, now, paused);
   const before = useMemo(() => (prev && prev !== pass.status ? passAt(pass, prev, now) : null), [prev, pass, now]);
   const shown = useReplay(before, pass);
   let memory: PassMemory | null = f.memory;
@@ -211,7 +240,9 @@ function DeviceScreen({ f, from }: { f: PassFixture; from: string | null }) {
 
 function DeviceMemoryScreen({ f, from }: { f: PassFixture; from: string | null }) {
   const now = useNow();
-  const { pass, onQuote } = usePreviewPass(f.pass, now);
+  const pausedParam = usePreview()?.params.paused;
+  const paused = f.paused === true || pausedParam === "1" || pausedParam === "quote";
+  const { pass, onQuote } = usePreviewPass(f.pass, now, paused);
   const [memory] = useState(() => readPassMemory(f.pass.number));
   useEffect(() => {
     writePassMemory(pass);

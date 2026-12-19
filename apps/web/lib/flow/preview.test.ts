@@ -244,7 +244,7 @@ describe("the index catalog", () => {
   it("lists every fixture and kit name of the spec, grouped by area", () => {
     const counts = Object.fromEntries(PREVIEW_AREAS.map((a) => [a, PREVIEW_CATALOG[a].length]));
     // §3.18, §4.14, §5.6, §7.3–§7.4, §7.1, §13 kit pages, §6.9 dashboard, §6.9 Esep
-    expect(counts).toEqual({ pass: 20, deal: 30, join: 5, states: 6, skeleton: 7, kit: 15, dash: 13, esep: 6 });
+    expect(counts).toEqual({ pass: 23, deal: 30, join: 5, states: 6, skeleton: 7, kit: 15, dash: 13, esep: 6 });
     for (const a of PREVIEW_AREAS) {
       const names = PREVIEW_CATALOG[a].map((e) => e.name);
       expect(new Set(names).size, a).toBe(names.length);

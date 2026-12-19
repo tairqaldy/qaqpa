@@ -15,6 +15,8 @@
 //   done     the renewal landed (a later `pass.expiresAt` than the tray opened with, or `renewed` turning true
 //            while open): Check 20 + "Renewed", announced, for 1200 ms; then the tray closes itself
 //            (onOpenChange(false)) with the `tray` motion. Latched until the next opening.
+//   paused   a quote answered 409 (PLAN_PAUSED, `paused`): the channel no longer sells passes. The pay body gives
+//            way to that one line (PausedNotice), with no period control, no skeleton and no retry.
 // Footer, in pay and seen: the WatchLine (waiting with the block height, seen with the ring, or offline), pinned
 // under the scrolling body (§3.12 item 3). The data shell keeps polling while the tray is open and for 15 min
 // after it closes; that, the page's date roll and the gate moment (§3.12 item 5) are the screen's, not the tray's.
@@ -39,6 +41,7 @@ import { useT } from "@/lib/i18n";
 import { passInfo } from "@/lib/i18n/flow/pass-info";
 import { passPay } from "@/lib/i18n/flow/pass-pay";
 import { cn } from "@/lib/utils";
+import { PausedNotice } from "./notices";
 import { SeenCard } from "./seen-card";
 
 /** How long "Renewed" stays before the tray closes (§3.12 item 5). */
@@ -73,9 +76,11 @@ export interface RenewTrayProps {
   now?: number;
   /** The pass still gives access (active or grace): the seen block says the new time is added (SeenCard `renewal`). */
   accessOpen?: boolean;
+  /** A quote answered 409 (PLAN_PAUSED): the pay body is the "no longer sells passes" line instead. */
+  paused?: boolean;
 }
 
-type Phase = "pay" | "seen" | "done";
+type Phase = "pay" | "seen" | "done" | "paused";
 
 interface Session {
   open: boolean;
@@ -107,6 +112,7 @@ export function RenewTray({
   pollHealth = true,
   now,
   accessOpen = false,
+  paused = false,
 }: RenewTrayProps) {
   const t = useT(passInfo);
   const tp = useT(passPay);
@@ -170,11 +176,11 @@ export function RenewTray({
     onQuote(n);
   };
 
-  const phase: Phase = done ? "done" : seenPayment ? "seen" : "pay";
+  const phase: Phase = done ? "done" : seenPayment ? "seen" : paused ? "paused" : "pay";
 
   // When the time paid for starts, from the end date this opening started with.
   const start = session.open ? session.exp : pass.expiresAt;
-  const description = pass.lifetime
+  const description = pass.lifetime || phase === "paused"
     ? undefined
     : start && Date.parse(start) > clock
       ? t("renew.addsAfter", { date: clockDateTime(start, t.lang, clock) })
@@ -239,7 +245,7 @@ export function RenewTray({
   // overflow-hidden for the fold; -m-1 p-1 keeps room for the 2 px focus ring at its 2 px offset.
   const wrap = "-m-1 min-w-0 overflow-hidden p-1";
 
-  const watch = phase === "done" ? undefined : (
+  const watch = phase === "done" || phase === "paused" ? undefined : (
     <WatchLine
       state={offline ? "offline" : phase === "seen" ? "seen" : "waiting"}
       height={height}
@@ -259,6 +265,11 @@ export function RenewTray({
               <Delayed show={quote === null} ready={payBody}>
                 <PaySkeleton label={t("renew.loading")} />
               </Delayed>
+            </motion.div>
+          )}
+          {phase === "paused" && (
+            <motion.div key="paused" className={wrap} {...fold}>
+              <PausedNotice />
             </motion.div>
           )}
           {phase === "seen" && (

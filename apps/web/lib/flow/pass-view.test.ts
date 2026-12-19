@@ -11,7 +11,7 @@ import passPartial from "@/mocks/pass-partial.json";
 import passSeen from "@/mocks/pass-seen.json";
 import plans from "@/mocks/plans.json";
 import { markGatePlayed, readPassMemory, writePassMemory, type MemoryStorage, type PassMemory } from "./pass-memory";
-import { accessUntil, derivePass, zatToZec, type DeriveOptions, type PassView } from "./pass-view";
+import { accessUntil, derivePass, forgetLineOf, zatToZec, type DeriveOptions, type PassView } from "./pass-view";
 import { YOURE_IN_MS } from "./status";
 
 // ---------- the §3.18 fixtures, built on mocks/pass-*.json with the table's overrides
@@ -360,6 +360,16 @@ describe("rules", () => {
     expect(derivePass(held(lifetime), null, NOW)).toMatchObject({ canForget: false, forgetReason: "lifetime" });
     // false or missing: the button stays.
     expect(derivePass({ ...awaiting, heldByTelegram: false } as PassDTO, null, NOW)).toMatchObject({ canForget: true, forgetReason: null });
+  });
+
+  it("forgetLineOf: the server's access and lifetime words only for a pass a Telegram account holds", () => {
+    expect(forgetLineOf("access", true)).toBe("access");
+    expect(forgetLineOf("access", false)).toBe("accessWeb");
+    expect(forgetLineOf("lifetime", true)).toBe("lifetime");
+    expect(forgetLineOf("lifetime", false)).toBe("lifetimeWeb");
+    expect(forgetLineOf("telegram", true)).toBe("telegram");
+    expect(forgetLineOf("confirming", false)).toBe("confirming");
+    expect(forgetLineOf(null, true)).toBeNull();
   });
 
   it("accessUntil: lifetime and not-yet-open passes have none; fractional grace days count", () => {

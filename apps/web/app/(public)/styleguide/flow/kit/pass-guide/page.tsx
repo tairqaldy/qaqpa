@@ -300,10 +300,10 @@ function ForgetSection() {
           </Case>
           <Case label={t("kit.forget.refusedTitle")}>
             <div className="grid gap-4">
-              {(["access", "lifetime", "telegram", "confirming"] as const).map((reason) => (
-                <div key={reason} className="grid gap-1.5">
-                  <p className="text-label">{t(`kit.forget.reasons.${reason}`)}</p>
-                  <DeleteMyData number={ACTIVE.number} canForget={false} reason={reason} paidZec={VIEW.active.paidZec} />
+              {REFUSED_LINES.map(({ line, reason, held }) => (
+                <div key={line} className="grid gap-1.5">
+                  <p className="text-label">{t(`kit.forget.reasons.${line}`)}</p>
+                  <DeleteMyData number={ACTIVE.number} canForget={false} reason={reason} held={held} paidZec={VIEW.active.paidZec} />
                 </div>
               ))}
             </div>
@@ -316,6 +316,16 @@ function ForgetSection() {
     </KitSection>
   );
 }
+
+/** Every line shown in place of the button: the server's words for a pass a Telegram account holds, and the web's. */
+const REFUSED_LINES = [
+  { line: "access", reason: "access", held: true },
+  { line: "accessWeb", reason: "access", held: false },
+  { line: "lifetime", reason: "lifetime", held: true },
+  { line: "lifetimeWeb", reason: "lifetime", held: false },
+  { line: "telegram", reason: "telegram", held: true },
+  { line: "confirming", reason: "confirming", held: false },
+] as const;
 
 // ---------- layout
 

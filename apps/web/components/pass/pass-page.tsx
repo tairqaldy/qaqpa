@@ -13,7 +13,8 @@
 //                            inline LoadError line shows over the dimmed page (§7.4).
 //   POST …/quote {periods}   a period pick, the price hold at 0:00 (RateHold) and the renew tray: the answer
 //                            replaces pass.quote. A read already in flight never puts an older quote back.
-//   POST …/forget            204: the device memory goes (DeleteMyData does that) and polling stops for good.
+//   POST …/forget            204: the device memory goes (DeleteMyData does that) and polling stops for good. 401 (a
+//                            Telegram account holds the pass): the pass is read again, so heldByTelegram is current.
 //   POST /api/demo/simulate  demo mode only (`pass.demo`, README "Judge quick start"): the Demo controls card's
 //                            "Simulate payment"; then the pass is read at once (seen, then active within ~15 s).
 //   device memory (D14)      after every successful read: `before = readPassMemory(n)`, then writePassMemory(pass),
@@ -265,23 +266,36 @@ function PassShell({ token, initial = null, from = null, serverNow = null }: Omi
 
   // POST forget: from the 204 on nothing is read again (the token is gone; a read would only answer 404).
   const onForget = useCallback(async () => {
-    await api.forgetPass(token);
+    try {
+      await api.forgetPass(token);
+    } catch (e) {
+      // 401: a Telegram account holds the pass now (a join request or /start since this page last read it). Read it
+      // again, so heldByTelegram turns true and the /forget line takes the button's place once the tray closes.
+      if (e instanceof ApiError && e.status === 401 && !ended.current) {
+        seq.current++;
+        inflight.current = false;
+        void read();
+      }
+      throw e;
+    }
     ended.current = true;
     seq.current++;
-  }, [token]);
+  }, [token, read]);
   const onDeleted = useCallback(() => setDeleted(true), []);
 
   // Demo mode only: the server pays from its in-memory wallet, then the page reads the pass at once (the poll timer
-  // restarts from that read). The fraction reaches the mock server only; lib/api.ts sends a real one no amount.
+  // restarts from that read). An underpayment sends its share of what is owed now (the rest after an earlier short
+  // payment, else the quote) as the demo route's `zec`; the mock server takes the fraction itself.
+  const owedZat = loaded?.pass.remaining?.zat ?? loaded?.pass.quote.zat;
   const onSimulate = useCallback(
     async (fraction: number) => {
-      await api.simulatePayment(token, fraction);
+      await api.simulatePayment(token, fraction, owedZat);
       if (ended.current) return;
       seq.current++;
       inflight.current = false;
       await read();
     },
-    [token, read],
+    [token, read, owedZat],
   );
 
   // The moment ended (markGatePlayed has run): the screen gets the memory it just marked.
@@ -335,7 +349,7 @@ function PassShell({ token, initial = null, from = null, serverNow = null }: Omi
             onGatePlayed={onGatePlayed}
             onSimulate={onSimulate}
             demo={shown.demo || USE_MOCKS}
-            demoUnderpay={USE_MOCKS}
+            demoUnderpay
           />
         </LoadError>
       ) : !loaded && failures > 0 ? (

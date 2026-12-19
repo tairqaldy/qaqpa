@@ -5,8 +5,9 @@
 //
 //   coin (88 / 112, centred) · 16 · head: "Pass #1042" · 4 · plan title (h1) · 12 · status chip
 //   · 24 · [coach mark · 16, ?from=start] · state card · [16 · What just happened, ?from=start]
-//   · [16 · Demo controls, demo mode only] · 16 · WatchLine (while polling) · [12 · the no-wallet line, testnet pay
-//   card] · [8 · the §3.13 late-rate line] · 32 · payments · 32 · facts
+//   · [16 · the transparent-payment line, once, while the pass gives access] · [16 · Demo controls, demo mode only]
+//   · 16 · WatchLine (while polling) · [12 · the no-wallet line, testnet pay card] · [8 · the §3.13 late-rate line]
+//   · 32 · payments · 32 · facts
 //   · 24 · who-sees pill · 32 · questions · 48 · Delete my data
 // Column: the shell's 560 px pay column; side padding 16 / 24, top 24 / 48, bottom 96 (the shell gives
 // 16 / 20 / 56 and this adds the rest).
@@ -23,6 +24,12 @@
 //             "pass-amount" (56 → 17 px, 320 ms) while that card's content rises from 120 ms; everything below
 //             slides up on `layout` in the same 320 ms. Reduced: the pay card goes, the status card fades in
 //             150 ms, no layoutId.
+//   paused    a quote answered 409 (PLAN_PAUSED: the channel no longer sells passes). A pay or partial card folds
+//             away like a paid one, QR, address, wallet button, period control and price hold with it, and the
+//             "no longer sells passes" line takes its place (no Demo controls, no no-wallet line; the WatchLine only
+//             for a payment already on the network). The server refuses new quotes only: money sent to the old
+//             address still lands, so the page stops offering it. On a member card the line takes Renew's place once
+//             the renew tray has gone (useAfterClose). Latched for the page view.
 //   moment    §3.8: the coin opens (Coin.setState("confirmed"): faces on, gate on the spring, 640), the card
 //             crossfades (180) while the column below re-flows on `layout` (320), and YoureIn rises its title,
 //             body, button (then focus) and facts at 200 / 320 / 520 / 640. When it ends, markGatePlayed().
@@ -41,6 +48,7 @@ import { WatchLine } from "@/components/primitives/watch-line";
 import { WhoSees } from "@/components/primitives/who-sees";
 import { ArrowRight } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { ApiError } from "@/lib/api";
 import type { PassDTO } from "@/lib/dto";
 import type { CoinHandle } from "@/lib/coin/coin";
 import { markGatePlayed, type PassMemory } from "@/lib/flow/pass-memory";
@@ -55,6 +63,8 @@ import { Coach } from "./parts/coach";
 import { DemoPay, PAYABLE } from "./parts/demo-pay";
 import { DataDeleted, DeleteMyData } from "./parts/forget";
 import { MemberCard } from "./parts/member-card";
+import { useAfterClose } from "./parts/after-close";
+import { PausedNotice, TransparentNotice } from "./parts/notices";
 import { PartialCard } from "./parts/partial-card";
 import { PassFacts } from "./parts/pass-facts";
 import { PayCard } from "./parts/pay-card";
@@ -175,7 +185,7 @@ export interface PassScreenProps {
    * been read again. The Demo controls card shows while the pass waits for money (README "Judge quick start").
    */
   onSimulate?: (fraction: number) => Promise<void>;
-  /** Offer "Simulate underpayment" too (the mock server and the previews; a real demo server pays in full). */
+  /** Offer "Simulate underpayment" too (the demo server takes an amount; the mock server and the previews a fraction). */
   demoUnderpay?: boolean;
   /** Show the Demo controls (default: `pass.demo`, the server's own flag; the mock server sets it too). */
   demo?: boolean;
@@ -184,6 +194,8 @@ export interface PassScreenProps {
   initialForgetOpen?: boolean;
   /** Fixtures: start on the done face of Delete my data (deleted). */
   initialDeleted?: boolean;
+  /** Fixtures (?paused=1): the plan no longer sells passes, as after a quote answered 409. */
+  initialPaused?: boolean;
   className?: string;
 }
 
@@ -214,6 +226,7 @@ export function PassScreen({
   initialRenewOpen = false,
   initialForgetOpen = false,
   initialDeleted = false,
+  initialPaused = false,
   className,
 }: PassScreenProps) {
   const reduced = useReducedMotionConfig() === true;
@@ -270,24 +283,35 @@ export function PassScreen({
   // ---- quotes (§3.4 period control and price hold, §3.12 the renew tray's first quote)
   const [quoting, setQuoting] = useState(false);
   const [renewQuoted, setRenewQuoted] = useState(false);
+  // A quote answered 409: the plan no longer sells passes (PLAN_PAUSED). Latched for this page view: no more asks.
+  const [paused, setPaused] = useState(initialPaused);
+  // The keyboard was in the state card when that quote was asked (the period control): the paused line takes it.
+  const [pausedFocus, setPausedFocus] = useState(false);
   const ask = useCallback(
     async (periods: number, renew: boolean) => {
-      if (!onQuote) {
+      if (!onQuote || paused) {
         if (renew) setRenewQuoted(true);
         return;
       }
       setQuoting(true);
+      // Read before the period control disables itself for the wait (it then gives focus up).
+      const inCard = document.activeElement?.closest("[data-frame]") != null;
       try {
         await onQuote(periods);
-      } catch {
-        // The old quote stays; the period control goes back to it (PayCard follows the quote).
+      } catch (e) {
+        // 409 (the only conflict a quote answers): the plan is paused, so say so and stop asking.
+        if (e instanceof ApiError && (e.status === 409 || e.code === "conflict")) {
+          setPausedFocus(inCard);
+          setPaused(true);
+        }
+        // Otherwise the old quote stays; the period control goes back to it (PayCard follows the quote).
       } finally {
         setQuoting(false);
         // A failed first quote shows the pass's current one rather than a skeleton that never ends.
         if (renew) setRenewQuoted(true);
       }
     },
-    [onQuote],
+    [onQuote, paused],
   );
   const onPeriods = useCallback((n: number) => void ask(n, false), [ask]);
   const onQuoteExpire = useCallback(() => void ask(pass.quote.periods, false), [ask, pass.quote.periods]);
@@ -302,6 +326,9 @@ export function PassScreen({
     },
     [now, onQuote],
   );
+
+  // Renew gives way to the paused line only once the renew tray (where the 409 showed) has gone.
+  const renewSettled = useAfterClose(renewOpen);
 
   // ---- Delete my data (§3.17): the done face replaces the column
   const [deleted, setDeleted] = useState(initialDeleted);
@@ -330,22 +357,28 @@ export function PassScreen({
 
   const coinState: PassCoin = view.coin;
   const after = view.card === "in" || view.card === "member";
-  const showWatch = view.poll && !renewOpen;
+  // A pay or partial card on a paused plan: the paused line in its place (see "paused" above).
+  const payPaused = paused && FOLDS.has(view.card);
+  const card: ScreenCard = payPaused ? "paused" : view.card;
+  const moneyMoving = view.key === "seen" || view.pending0;
+  const showWatch = view.poll && !renewOpen && (!payPaused || moneyMoving);
   // The seen card draws its own 0-of-1 ring, so under it the line keeps watching the chain (the block number rolls
   // as blocks arrive) instead of drawing a second ring. A renewal in flight on an active pass has no seen card:
   // there the line shows the ring.
   // §3.5: while money is on the network the line says so ("Seen on the network · 0 of 1 block, about 1 min"), under
   // the seen card too; otherwise it watches the chain and rolls the block number.
   const watchState = offline ? "offline" : view.key === "seen" || view.pending0 ? "seen" : "waiting";
-  const demoPay = (demo ?? pass.demo === true) && onSimulate !== undefined && PAYABLE.has(pass.status);
-  const noWallet = pass.testnet && view.card === "pay";
+  const demoPay = (demo ?? pass.demo === true) && onSimulate !== undefined && PAYABLE.has(pass.status) && !payPaused;
+  const accessOpen = pass.status === "active" || pass.status === "grace";
+  const transparentPaid = accessOpen && pass.payments.some((p) => p.transparent === true);
+  const noWallet = pass.testnet && card === "pay";
 
   return (
     <LayoutGroup id="pass-screen">
       <div
         data-screen="pass"
         data-key={view.key}
-        data-card={view.card}
+        data-card={card}
         data-moment={playing ? "play" : moment?.done ? "done" : "none"}
         className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}
       >
@@ -361,9 +394,9 @@ export function PassScreen({
 
         <Rise delay={STAGGER_S} reduced={reduced} skip={morphIn} className={cn("relative grid min-w-0", fromStart ? "mt-4" : "mt-6")}>
           <AnimatePresence mode="popLayout" initial={false}>
-            <CardFrame key={view.card} card={view.card} reduced={reduced}>
+            <CardFrame key={card} card={card} reduced={reduced}>
               <StateCard
-                card={view.card}
+                card={card}
                 entering={cards.changed}
                 pass={pass}
                 view={view}
@@ -374,6 +407,8 @@ export function PassScreen({
                 onPeriods={onPeriods}
                 onQuoteExpire={onQuoteExpire}
                 onRenew={() => onRenewOpenChange(true)}
+                renewPaused={paused && renewSettled ? (renewClosedAt !== null ? "focus" : "line") : null}
+                pausedFocus={pausedFocus}
                 onMomentEnd={endMoment}
               />
             </CardFrame>
@@ -386,6 +421,9 @@ export function PassScreen({
 
         {/* Everything below the card moves with it: the fold and the moment change the card's height. */}
         <motion.div layout="position" transition={{ duration: ENTER_S, ease: EASE }} className="grid min-w-0">
+          <Collapse show={transparentPaid} gap="pt-4" reduced={reduced} slot="transparent">
+            <TransparentNotice />
+          </Collapse>
           <Collapse show={demoPay} gap="pt-4" reduced={reduced} slot="demo">
             <DemoPay pass={pass} onSimulate={onSimulate} underpay={demoUnderpay} />
           </Collapse>
@@ -414,6 +452,7 @@ export function PassScreen({
             number={pass.number}
             canForget={view.canForget}
             reason={view.forgetReason}
+            held={heldByTelegram(pass)}
             paidZec={view.paidZec}
             partial={pass.status === "partial"}
             forget={onForget}
@@ -437,7 +476,8 @@ export function PassScreen({
             offline={offline}
             pollHealth={pollHealth}
             now={now}
-            accessOpen={pass.status === "active" || pass.status === "grace"}
+            accessOpen={accessOpen}
+            paused={paused}
           />
         )}
       </div>
@@ -573,10 +613,12 @@ function Head({ pass, keyName, reduced }: { pass: PassDTO; keyName: PassStatusKe
 
 // ---------------------------------------------------------------- the state card
 
+/** The card slot: the view's card, or the paused line in place of a pay or partial card (a quote answered 409). */
+type ScreenCard = PassCardKind | "paused";
 /** Cards that fold away (§3.6): the pay body closes and its amount moves into the status card. */
-const FOLDS: ReadonlySet<PassCardKind> = new Set(["pay", "partial"]);
+const FOLDS: ReadonlySet<ScreenCard> = new Set(["pay", "partial"]);
 /** Cards that bring their own entry (the seen card rises its content; You're in runs the moment). */
-const OWN_ENTRY: ReadonlySet<PassCardKind> = new Set(["seen", "in"]);
+const OWN_ENTRY: ReadonlySet<ScreenCard> = new Set(["seen", "in"]);
 
 /**
  * One state card in the AnimatePresence (popLayout: a leaving card is taken out of the flow at once, so the
@@ -585,7 +627,7 @@ const OWN_ENTRY: ReadonlySet<PassCardKind> = new Set(["seen", "in"]);
  * cards crossfade out (180). A card that arrives after the first render fades in (180) unless it brings its
  * own entry. Reduced motion: the pay card goes at once, the rest crossfade in 150.
  */
-function CardFrame({ card, reduced, children, ref }: { card: PassCardKind; reduced: boolean; children: ReactNode; ref?: React.Ref<HTMLDivElement> }) {
+function CardFrame({ card, reduced, children, ref }: { card: ScreenCard; reduced: boolean; children: ReactNode; ref?: React.Ref<HTMLDivElement> }) {
   const folds = FOLDS.has(card);
   const fade: Transition = { duration: reduced ? REDUCED_S : STATE_S, ease: EASE };
   return (
@@ -624,9 +666,11 @@ function StateCard({
   onPeriods,
   onQuoteExpire,
   onRenew,
+  renewPaused,
+  pausedFocus,
   onMomentEnd,
 }: {
-  card: PassCardKind;
+  card: ScreenCard;
   /** This card replaces another on this page view: it plays its entry (read at mount by the seen card). */
   entering: boolean;
   pass: PassDTO;
@@ -638,9 +682,16 @@ function StateCard({
   onPeriods: (n: number) => void;
   onQuoteExpire: () => void;
   onRenew: () => void;
+  /** The plan no longer sells passes: the member cards show that line in place of Renew ("focus": after the tray). */
+  renewPaused: "line" | "focus" | null;
+  /** The keyboard was in this card when the paused answer came: the line in its place takes it. */
+  pausedFocus: boolean;
   onMomentEnd: () => void;
 }) {
   switch (card) {
+    case "paused":
+      // In the pay card's place: it takes focus if the card it replaces had it (the period control, the hold).
+      return <PausedNotice takeFocus={pausedFocus ? "fromCard" : undefined} />;
     case "pay":
       return (
         <ViewTransition name="pay-card" share="morph" default="none">
@@ -676,7 +727,7 @@ function StateCard({
     case "member":
     case "grace":
     case "expired":
-      return <MemberCard card={card} pass={pass} onRenew={onRenew} now={now} chip={false} bound={heldByTelegram(pass)} />;
+      return <MemberCard card={card} pass={pass} onRenew={onRenew} paused={renewPaused} now={now} chip={false} bound={heldByTelegram(pass)} />;
   }
 }
 

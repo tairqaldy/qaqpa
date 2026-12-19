@@ -13,6 +13,7 @@ import { clockDateTime } from "@/lib/flow/time";
 import { useT } from "@/lib/i18n";
 import { fillTemplate, passStatus } from "@/lib/i18n/flow/pass-status";
 import { cn } from "@/lib/utils";
+import { PausedNotice } from "./notices";
 
 export type MemberCardKind = "member" | "grace" | "expired";
 
@@ -27,12 +28,15 @@ export type MemberCardKind = "member" | "grace" | "expired";
  *   Telegram" (secondary).
  * - `expired` (§3.11): chip "Expired" (neutral); "This pass has ended"; it ended at accessUntil; "Renew".
  *   No canvas here: the screen shows the coin still.
- * `onRenew` opens the renew tray (§3.12). Dates are Almaty time (lib/flow/time.ts); `now` freezes the clock.
+ * `onRenew` opens the renew tray (§3.12). `paused`: a quote answered 409 (the channel no longer sells passes), so the
+ * "no longer sells passes" line stands in Renew's place ("focus": it replaced Renew after the renew tray, and takes the
+ * keyboard if Renew had it). Dates are Almaty time (lib/flow/time.ts); `now` freezes the clock.
  */
 export function MemberCard({
   card,
   pass,
   onRenew,
+  paused = null,
   now,
   chip = true,
   bound = false,
@@ -42,6 +46,8 @@ export function MemberCard({
   card: MemberCardKind;
   pass: Pick<PassDTO, "expiresAt" | "lifetime" | "telegramUrl" | "plan">;
   onRenew: () => void;
+  /** The plan no longer sells passes: the paused line in Renew's place ("focus": after the renew tray closed). */
+  paused?: "line" | "focus" | null;
   /** A frozen clock (ms) for fixtures; leave out for live relative words. */
   now?: number;
   /** The grace and expired chips (§3.10, §3.11); turn them off where the head already shows the same chip. */
@@ -70,12 +76,14 @@ export function MemberCard({
       </a>
     </Button>
   );
-  const renew = (variant: "primary" | "secondary") => (
-    <Button type="button" variant={variant} size="lg" aria-haspopup="dialog" onClick={onRenew} className="w-full sm:w-auto">
-      <RotateCw aria-hidden />
-      {t("member.renew")}
-    </Button>
-  );
+  // A paused plan: no Renew (the line goes under the actions instead).
+  const renew = (variant: "primary" | "secondary") =>
+    paused ? null : (
+      <Button type="button" variant={variant} size="lg" aria-haspopup="dialog" onClick={onRenew} className="w-full sm:w-auto">
+        <RotateCw aria-hidden />
+        {t("member.renew")}
+      </Button>
+    );
 
   let head: React.ReactNode;
   let body: React.ReactNode = null;
@@ -93,19 +101,23 @@ export function MemberCard({
     head = end ? fillTemplate(t("grace.title"), { endDate: date(end) }) : t("expired.title");
     body = until ? (
       <p className="prose-width text-body text-ink-2">
-        {fillTemplate(t("grace.body"), { accessUntil: date(until), relative: <RelativeClock to={until} now={now} /> })}
+        {fillTemplate(t(paused ? "grace.bodyPaused" : "grace.body"), { accessUntil: date(until), relative: <RelativeClock to={until} now={now} /> })}
       </p>
     ) : null;
     actions = (
       <>
         {renew("primary")}
-        {open("secondary")}
+        {open(paused ? "primary" : "secondary")}
       </>
     );
   } else {
     head = t("expired.title");
     body = (
-      <p className="prose-width text-body text-ink-2">{until ? fillTemplate(t("expired.body"), { accessUntil: date(until) }) : t("expired.bodyNoDate")}</p>
+      <p className="prose-width text-body text-ink-2">
+        {until
+          ? fillTemplate(t(paused ? "expired.bodyPaused" : "expired.body"), { accessUntil: date(until) })
+          : t(paused ? "expired.bodyNoDatePaused" : "expired.bodyNoDate")}
+      </p>
     );
     actions = renew("primary");
   }
@@ -117,7 +129,8 @@ export function MemberCard({
         {head}
       </Heading>
       {body && <div className={card === "member" ? "mt-1" : "mt-2"}>{body}</div>}
-      <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">{actions}</div>
+      {card === "expired" && paused ? null : <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">{actions}</div>}
+      {paused && <PausedNotice takeFocus={paused === "focus" ? "ifLost" : undefined} className={card === "expired" ? "mt-6" : "mt-3"} />}
       {/* Where "Open in Telegram" shows and no account holds the pass yet: what the bot does when it opens. */}
       {card !== "expired" && !bound && <p className="mt-3 prose-width text-small text-pretty">{t("in.joinedBot")}</p>}
     </section>

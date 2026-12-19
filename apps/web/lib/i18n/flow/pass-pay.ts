@@ -44,6 +44,8 @@ export const passPay = defineDict({
       under: "Simulate underpayment",
       done: "Sent",
     },
+    /** A quote answered 409 (packages/core/src/passes.ts PLAN_PAUSED: the plan is off, or the channel changed hands). No retry. */
+    paused: "This channel no longer sells passes.",
     noWallet: {
       line: "No testnet wallet yet? The guide sets up Zingo, Zkool or Vizor and the faucet",
       live: "A pass we paid on 19 Dec:",
@@ -116,6 +118,7 @@ export const passPay = defineDict({
       under: "Имитировать неполную оплату",
       done: "Отправлено",
     },
+    paused: "Этот канал больше не продаёт пропуски.",
     noWallet: {
       line: "Ещё нет кошелька для тестовой сети? Гид поможет настроить Zingo, Zkool или Vizor и получить монеты в кране",
       live: "Пропуск, который мы оплатили 19 декабря:",
@@ -188,6 +191,7 @@ export const passPay = defineDict({
       under: "Толық емес төлемді имитациялау",
       done: "Жіберілді",
     },
+    paused: "Бұл арна енді рұқсатнама сатпайды.",
     noWallet: {
       line: "Тестілік желі әмияны әлі жоқ па? Нұсқаулық Zingo, Zkool немесе Vizor әмиянын және кранды баптауға көмектеседі",
       live: "Біз 19 желтоқсанда төлеген рұқсатнама:",

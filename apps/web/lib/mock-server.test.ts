@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mock from "./mock-server";
+import { underpayZec } from "./api";
 import type { PassStatus } from "./dto";
 
 beforeEach(() => {
@@ -52,8 +53,45 @@ describe("fixtures (api-contract §3)", () => {
     const at = mock.getLedger().map((r) => r.at);
     expect([...at].sort()).toEqual(at);
   });
-  it("fail where the server has no route: forget answers not found (W4)", () => {
-    expect(() => mock.forgetPass("demo-active")).toThrowError(mock.MockNotFound);
+  it("forget a pass in the server's order: access, Telegram, confirming, then 204 and a dead link (PRIV-6)", () => {
+    const refusal = (token: string) => {
+      try {
+        mock.forgetPass(token);
+      } catch (e) {
+        return e instanceof mock.MockRefused ? [e.status, e.message] : e;
+      }
+      return "ok";
+    };
+    expect(refusal("demo-active")).toEqual([409, expect.stringContaining("still gives access")]);
+    expect(refusal("demo-lifetime")).toEqual([409, expect.stringContaining("lifetime")]);
+    expect(refusal("demo-telegram")).toEqual([401, expect.stringContaining("/forget")]);
+    expect(refusal("demo-seen")).toEqual([409, expect.stringContaining("confirming")]);
+    expect(refusal("demo-expired")).toBe("ok");
+    expect(() => mock.getPass("demo-expired")).toThrowError(mock.MockNotFound);
+    expect(refusal("demo-expired")).toBe("ok"); // again: 204
+    expect(() => mock.forgetPass("nope")).toThrowError(mock.MockNotFound);
+  });
+  it("forget one side of a finished deal; refuse an open one (PRIV-6)", () => {
+    expect(() => mock.forgetDeal("demo-buyer-awaiting-payment")).toThrowError(/not over yet/);
+    const first = mock.forgetDeal("demo-seller-released");
+    expect(first).toMatchObject({ role: "seller", already: false, refundAddressKept: false });
+    expect(() => mock.getDeal("demo-seller-released")).toThrowError(mock.MockNotFound);
+    expect(mock.forgetDeal("demo-seller-released")).toMatchObject({ dealId: first.dealId, already: true });
+    // A repeat gives the first answer's refund-address flag, as the server reads it from the row.
+    const buyer = mock.forgetDeal("demo-buyer-refunded");
+    expect(mock.forgetDeal("demo-buyer-refunded")).toEqual({ ...buyer, already: true });
+  });
+  it("underpayZec: a share of what is owed in whole zatoshi, as the demo route's ZEC string", () => {
+    expect(underpayZec("632766", 0.5)).toBe("0.00316383");
+    expect(underpayZec("250000000", 0.5)).toBe("1.25");
+    expect(underpayZec("200000000", 0.5)).toBe("1");
+    expect(underpayZec("1", 0.5)).toBeNull();
+    expect(underpayZec("632766", 1)).toBeNull();
+    expect(underpayZec("oops", 0.5)).toBeNull();
+  });
+  it("refuse a renewal quote for a paused plan (BOT-10)", () => {
+    expect(() => mock.quotePass("demo-paused", 1)).toThrowError(/no longer sells passes/);
+    expect(() => mock.quotePass("demo-paused-pay", 2)).toThrowError(/no longer sells passes/);
   });
   it("create a practice pass from the public plan list", () => {
     expect(mock.getPlans().some((p) => p.slug === "practice")).toBe(true);

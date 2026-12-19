@@ -127,12 +127,24 @@ export function accessUntil(pass: Pick<PassDTO, "expiresAt" | "lifetime" | "plan
 }
 
 /**
- * The live PassDTO's `heldByTelegram` (packages/core/src/dto.ts): a Telegram account holds the pass, and the web's
- * forget answers 401. lib/dto.ts doesn't list the field yet (its owner adds it), so it is read here as optional;
- * an API without it counts as false.
+ * The PassDTO's `heldByTelegram` (packages/core/src/dto.ts): a Telegram account holds the pass, and the web's forget
+ * answers 401. An API (or a mock) without the field counts as false.
  */
-export function heldByTelegram(pass: PassDTO): boolean {
-  return (pass as PassDTO & { heldByTelegram?: unknown }).heldByTelegram === true;
+export function heldByTelegram(pass: Pick<PassDTO, "heldByTelegram">): boolean {
+  return pass.heldByTelegram === true;
+}
+
+/**
+ * The words shown for a ForgetReason. The server's 409 texts speak of "your Telegram account", which is true only for
+ * a pass an account holds; a pass paid on the web and never opened in the bot gets the web variants: "accessWeb"
+ * (Delete my data works here once access ends: expiry clears any Telegram account) and "lifetimeWeb".
+ */
+export type ForgetLine = ForgetReason | "accessWeb" | "lifetimeWeb";
+
+export function forgetLineOf(reason: ForgetReason | null, held: boolean): ForgetLine | null {
+  if (reason === "access" && !held) return "accessWeb";
+  if (reason === "lifetime" && !held) return "lifetimeWeb";
+  return reason;
 }
 
 /** §3.2 */

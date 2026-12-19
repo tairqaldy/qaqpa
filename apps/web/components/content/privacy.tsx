@@ -6,7 +6,7 @@ import { useT } from "@/lib/i18n";
 import { content } from "@/lib/i18n/content";
 import { ContentHeader, ContentPage, ContentSection, KeepReading, OutLink } from "./blocks";
 import { ChipGroup } from "./chips";
-import { DOCS, ISSUES_URL } from "./links";
+import { BOT_URL, DOCS, ISSUES_URL } from "./links";
 
 /** Each party's label: the keys of its sees / never lists in lib/i18n/content.ts (source: docs/privacy.md). */
 const PARTIES = [
@@ -18,7 +18,7 @@ const PARTIES = [
   { key: "kepil", icon: Landmark, sees: ["terms", "tg", "address", "txid"], never: ["balance", "history"] },
 ] as const;
 
-const RETENTION = ["passTg", "unpaid", "partial", "dealTg", "addresses", "receipts", "backups"] as const;
+const RETENTION = ["passTg", "unpaid", "partial", "dealTg", "addresses", "receipts", "esep", "edge", "backups"] as const;
 const LIMITS = ["telegram", "creator", "operator", "testnet", "audit"] as const;
 
 function PartyLabel({ icon: Icon, name, summary, sees, never, seesLabel, neverLabel }: {
@@ -97,11 +97,17 @@ export function Privacy() {
             </h2>
           </span>
           <p className="text-body text-ink-2">{t("privacy.forget.body")}</p>
+          {/* Personal data is deleted in the bot (/forget) or on the pass page, never through a public issue. */}
           <Button asChild variant="secondary" className="w-fit">
-            <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
-              {t("privacy.forget.cta")} <ArrowUpRight aria-hidden />
+            <a href={BOT_URL} target="_blank" rel="noopener noreferrer">
+              {t("privacy.forget.bot")} <ArrowUpRight aria-hidden />
+              <span className="sr-only"> ({t("shared.newTab")})</span>
             </a>
           </Button>
+          <p className="text-small text-ink-2">{t("privacy.forget.page")}</p>
+          <p className="text-small">
+            <OutLink href={ISSUES_URL}>{t("privacy.forget.cta")}</OutLink>
+          </p>
         </section>
       </div>
 

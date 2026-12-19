@@ -19,6 +19,11 @@
 //   ?stored=<status> writes this device's memory first; the screen then reads it on mount and writes the fixture's
 //                    status after, like the data shell (held-return always reads the device, so a reload without
 //                    ?stored shows the still once the vault has played)
+//   Delete my data (released, refunded, cancelled, expired): with no query the fixture is a live deal (demo false), so
+//                    the page shows the /forget line and "Open the bot" in place of the button. These act as a demo
+//                    server would (the button and its tray):
+//   ?forget=1|401|409|409-payout|kept   "Delete" answers a 200, or that instead (kept: the buyer's refund address
+//                    stays); ?tray=forget opens its tray on load; ?deleted=1|kept starts on the done face
 // This is a client page: the replay, the device memory and the demo answers are browser state. A fixture that reads
 // the device shows the deal skeleton on the server and renders once the browser can read localStorage.
 
@@ -29,7 +34,8 @@ import { LiveTxidLine, SampleTag } from "@/components/deal/sample-deal";
 import { DealSkeleton } from "@/components/flow/skeletons";
 import { PreviewFrame, useNow, usePreview, useReplay } from "@/components/preview/preview-frame";
 import { PublicShell } from "@/components/shell/public-shell";
-import type { DealDTO, DealEventDTO, DealStatus } from "@/lib/dto";
+import { ApiError } from "@/lib/api";
+import type { DealDTO, DealEventDTO, DealForgetResponse, DealStatus } from "@/lib/dto";
 import { carriesLiveTxid, dealAt, DEAL_FIXTURES, fixtureInLang, isDealFixtureName, payToFor, type DealFixture } from "@/lib/fixtures/deal";
 import { isDealStatus, readDealMemory, writeDealMemory, type DealMemory } from "@/lib/flow/deal-memory";
 import type { DemoAction } from "@/lib/flow/deal-view";
@@ -128,9 +134,47 @@ function usePreviewDeal(fixtureDeal: DealDTO, now: number) {
   return { deal: state.deal, changedFrom: state.before, onAction };
 }
 
+/** The server's refusals (packages/core/src/deals.ts DEAL_FORGET_REFUSED_* and the actor check), for ?forget. */
+const FORGET_REFUSALS: Record<string, ApiError> = {
+  "401": new ApiError("unauthorized", "This side of the deal belongs to a Telegram account: use the bot", 401),
+  "409": new ApiError("conflict", "This deal is not over yet. Your data can be deleted once it is released, refunded, cancelled or expired.", 409),
+  "409-payout": new ApiError("conflict", "A payout or refund of this deal is still on its way. Try again once it is confirmed.", 409),
+};
+
+/** "Delete my data": a 200 after a short wait, or the refusal ?forget names. */
+function forgetWith(deal: Pick<DealDTO, "id" | "role">, answer: string | undefined): () => Promise<DealForgetResponse> {
+  return async () => {
+    await wait(ACTION_MS);
+    const refusal = answer ? FORGET_REFUSALS[answer] : undefined;
+    if (refusal) throw refusal;
+    return { dealId: deal.id, role: deal.role, already: false, refundAddressKept: answer === "kept" && deal.role === "buyer" };
+  };
+}
+
 function Screen({ f, deal, memory, onAction }: { f: DealFixture; deal: DealDTO; memory: DealMemory | null; onAction: (a: DemoAction, input?: { address: string }) => Promise<void> }) {
   const now = useNow();
-  return <DealScreen deal={deal} memory={memory} now={now} height={f.height} pollHealth={false} onAction={onAction} />;
+  const params = usePreview()?.params ?? {};
+  const answer = params.forget;
+  const onForget = useMemo(() => forgetWith(deal, answer), [deal, answer]);
+  const initialDeleted = params.deleted
+    ? { dealId: deal.id, role: deal.role, already: false, refundAddressKept: params.deleted === "kept" }
+    : null;
+  // The fixtures are live deals (demo false): the forget query plays a demo server, where the page may act.
+  const forgetHere = deal.demo === true || answer !== undefined || params.tray === "forget" || initialDeleted !== null;
+  return (
+    <DealScreen
+      deal={deal}
+      memory={memory}
+      now={now}
+      height={f.height}
+      pollHealth={false}
+      onAction={onAction}
+      onForget={onForget}
+      forgetHere={forgetHere}
+      initialForgetOpen={params.tray === "forget"}
+      initialDeleted={initialDeleted}
+    />
+  );
 }
 
 /**

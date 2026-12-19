@@ -29,6 +29,12 @@
 //                            demo mode too (README "Judge quick start"): "Simulate payment" at awaiting_payment and
 //                            "Simulate ownership transfer" at awaiting_transfer, through api.simulateDeal; then the
 //                            deal is read at once.
+//   POST /api/deals/:token/forget
+//                            "Delete my data" once the deal is over (PRIV-6), only where the page can act for this side:
+//                            a demo deal that hasn't answered 401 (the server's bareTokensAct), or the mock server. On a
+//                            live server a Telegram account holds every side, so the page shows the /forget line and
+//                            "Open the bot" instead. The 200 retires this side's link, so from then on nothing is read
+//                            again; the screen shows its done face.
 //   404                      the route flags a bad shape (no request) or the API's 404 as `missing`, and DealPage calls
 //                            notFound() in render: the segment's not-found.tsx (the deal 404). A 404 on a later read
 //                            shows the same deal 404 in place.
@@ -315,6 +321,16 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
     [],
   );
 
+  // POST forget: from the 200 on nothing is read again (the link is retired; a read would only answer 404).
+  const onForget = useCallback(async () => {
+    const r = await api.forgetDeal(token);
+    ended.current = true;
+    seq.current++;
+    return r;
+  }, [token]);
+
+  const stopPolling = useCallback(() => setPollMs(null), []);
+
   const retry = useCallback(async () => {
     if (ended.current) return;
     // A manual try ignores the backoff timer: cancel any read still in flight and ask now.
@@ -352,6 +368,9 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
             onAction={onAction}
             onUnauthorized={onUnauthorized}
             onPollChange={setPollMs}
+            onForget={onForget}
+            forgetHere={shown.demo === true || USE_MOCKS}
+            onDeleted={stopPolling}
           />
         </LoadError>
       ) : !loaded && failures > 0 ? (

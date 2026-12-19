@@ -60,7 +60,8 @@ export const PREVIEW_CATALOG: Record<PreviewArea, readonly PreviewEntry[]> = {
     { name: "youre-in-start", query: "prev=seen&from=start" },
     { name: "youre-in-return", query: "stored=seen" },
     { name: "renewed-from-grace", query: "stored=grace" },
-    ...names(`active active-renew-tray grace expired lifetime forget-confirm forget-confirm-partial forget-refused deleted offline demo-awaiting`),
+    ...names(`active active-renew-tray grace expired lifetime forget-confirm forget-confirm-partial forget-refused deleted offline demo-awaiting
+      forget-telegram transparent renew-paused`),
   ],
   // §4.14
   deal: [
@@ -324,6 +325,9 @@ const en = {
       deleted: "After Delete my data: done",
       offline: "Waiting for payment, with the connection lost",
       "demo-awaiting": "Demo mode: Simulate payment, then the gate opens",
+      "forget-telegram": "Expired, held by Telegram: delete it in the bot",
+      transparent: "Active, paid from a transparent address",
+      "renew-paused": "Renew on a plan that no longer sells passes",
     },
     deal: {
       "bot-step-offered-creator": "Offered, the side that made it: waiting for the other side",
@@ -485,6 +489,9 @@ const ru: Strings<Copy> = {
       deleted: "После удаления данных: готово",
       offline: "Ждём оплату, связь потеряна",
       "demo-awaiting": "Демо-режим: имитация оплаты, затем ворота открываются",
+      "forget-telegram": "Истёк, привязан к Telegram: удалить можно в боте",
+      transparent: "Активен, оплачен с открытого адреса",
+      "renew-paused": "Продление тарифа, который больше не продаётся",
     },
     deal: {
       "bot-step-offered-creator": "Предложена, сторона-автор: ждём другую сторону",
@@ -644,6 +651,9 @@ const kk: Strings<Copy> = {
       deleted: "Деректер жойылғаннан кейін: дайын",
       offline: "Төлем күтілуде, байланыс үзілді",
       "demo-awaiting": "Демо режимі: төлемді имитациялау, содан кейін қақпа ашылады",
+      "forget-telegram": "Мерзімі өткен, Telegram-ға байланған: ботта жоюға болады",
+      transparent: "Белсенді, ашық мекенжайдан төленген",
+      "renew-paused": "Енді сатылмайтын тарифті ұзарту",
     },
     deal: {
       "bot-step-offered-creator": "Ұсынылды, мәмілені ашқан тарап: екінші тарапты күтуде",

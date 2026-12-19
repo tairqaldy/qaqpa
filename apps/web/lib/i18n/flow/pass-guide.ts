@@ -49,12 +49,23 @@ const en = {
     delete: "Delete",
     deleted: "Deleted",
     cancel: "Cancel",
-    /** Shown in place of the button (and inline after a 409). EN = the server's FORGET_REFUSED_* texts. */
+    /** In place of "Cancel" once only the bot can delete the pass (after a 401): there is nothing to cancel. */
+    close: "Close",
+    /** Under the telegram line: the bot, where /forget deletes the pass. */
+    openBot: "Open the bot",
+    newTab: "opens in a new tab",
+    /**
+     * Shown in place of the button (and inline after a 409 or 401). access, lifetime and telegram = the server's
+     * FORGET_REFUSED_* texts, for a pass a Telegram account holds; accessWeb and lifetimeWeb say the same for a pass
+     * no Telegram account holds (bought here and never opened in the bot), which has no account to forget.
+     */
     refused: {
       access: "This pass still gives access to the channel. When access ends, Qaqpa forgets your Telegram account on its own.",
       lifetime: "A lifetime pass has no end date, so Qaqpa keeps the Telegram account linked to it.",
       telegram: "This pass is linked to your Telegram account. Delete it from the bot: send /forget.",
       confirming: "Delete my data isn't available while a payment to this pass confirms.",
+      accessWeb: "This pass still gives access to the channel. You can delete your data here once access ends.",
+      lifetimeWeb: "A lifetime pass has no end date, so Delete my data isn't available for it.",
     },
     error: {
       notFound: "This link no longer opens a pass, so there is nothing to delete here.",
@@ -102,7 +113,7 @@ const en = {
       removed: "removed",
       reset: "Reset",
       refusedTitle: "Not allowed: a line in place of the button",
-      reasons: { access: "Active or grace period", lifetime: "Lifetime pass", telegram: "Linked to a Telegram account", confirming: "Payment still confirming" },
+      reasons: { access: "Active or grace, held by Telegram", lifetime: "Lifetime, held by Telegram", telegram: "Linked to a Telegram account", confirming: "Payment still confirming", accessWeb: "Active or grace, bought on the web", lifetimeWeb: "Lifetime, bought on the web" },
       doneTitle: "Done",
       doneNote: "After a 204 the page crossfades to this and stops polling. Focus moves to the title.",
     },
@@ -135,11 +146,16 @@ const ru: Strings<typeof en> = {
     delete: "Удалить",
     deleted: "Удалено",
     cancel: "Отмена",
+    close: "Закрыть",
+    openBot: "Открыть бот",
+    newTab: "откроется в новой вкладке",
     refused: {
       access: "Пропуск ещё даёт доступ к каналу. Когда доступ закончится, Qaqpa сам забудет ваш Telegram-аккаунт.",
       lifetime: "У пропуска навсегда нет даты окончания, поэтому Qaqpa хранит привязанный к нему Telegram-аккаунт.",
-      telegram: "Пропуск привязан к вашему Telegram. Удалите его в боте: отправьте /forget.",
+      telegram: "Этот пропуск привязан к вашему аккаунту Telegram. Удалите его в боте: отправьте /forget.",
       confirming: "Удаление недоступно, пока платёж по этому пропуску подтверждается.",
+      accessWeb: "Пропуск ещё даёт доступ к каналу. Удалить данные здесь можно, когда доступ закончится.",
+      lifetimeWeb: "У пропуска навсегда нет даты окончания, поэтому удалить данные по нему нельзя.",
     },
     error: {
       notFound: "Эта ссылка больше не открывает пропуск, поэтому удалять здесь нечего.",
@@ -185,7 +201,7 @@ const ru: Strings<typeof en> = {
       removed: "удалена",
       reset: "Сбросить",
       refusedTitle: "Нельзя: строка вместо кнопки",
-      reasons: { access: "Активен или льготный период", lifetime: "Пропуск навсегда", telegram: "Привязан к Telegram", confirming: "Платёж ещё подтверждается" },
+      reasons: { access: "Активен или льготный период, через Telegram", lifetime: "Навсегда, через Telegram", telegram: "Привязан к Telegram", confirming: "Платёж ещё подтверждается", accessWeb: "Активен или льготный период, куплен на сайте", lifetimeWeb: "Навсегда, куплен на сайте" },
       doneTitle: "Готово",
       doneNote: "После ответа 204 страница плавно сменяется этим видом и перестаёт опрашивать сервер. Фокус переходит на заголовок.",
     },
@@ -211,18 +227,24 @@ const kk: Strings<typeof en> = {
   },
   forget: {
     button: "Деректерімді жою",
-    title: "Деректерімді жою керек пе?",
+    title: "Деректеріңізді жоясыз ба?",
     body: "Qaqpa Telegram аккаунтыңызды осы рұқсатнамадан ажыратады, төлем мемоларын өшіреді және бұл сілтемені жабады: ол осында да, ботта да жұмыс істемейді. Автордың есебінде әр төлемнің сомасы, күні мен бағамы рұқсатнама нөмірімен, Telegram аккаунтыңызсыз сақталады. Блокчейндегі төлемдер сонда қалады.",
     after: "Бұдан кейін бұл мекенжайға ештеңе жібермеңіз: төлем есепке алынады, бірақ ештеңе ашпайды.",
     partial: "Бұл рұқсатнамаға {amount} төленді. Сілтеме жойылғаннан кейін бұл соманы пайдалану мүмкін болмайды.",
     delete: "Жою",
     deleted: "Жойылды",
     cancel: "Бас тарту",
+    close: "Жабу",
+    openBot: "Ботты ашу",
+    newTab: "жаңа бетте ашылады",
+    // KK proofread: telegram, accessWeb, lifetimeWeb (Dec 20).
     refused: {
       access: "Рұқсатнама әлі арнаға кіруге мүмкіндік береді. Қолжетімділік аяқталғанда Qaqpa Telegram аккаунтыңызды өзі ұмытады.",
       lifetime: "Мерзімсіз рұқсатнаманың аяқталу күні жоқ, сондықтан Qaqpa оған байланған Telegram аккаунтын сақтайды.",
-      telegram: "Рұқсатнама Telegram аккаунтыңызға байланған. Оны бот арқылы жойыңыз: /forget жіберіңіз.",
+      telegram: "Бұл рұқсатнама сіздің Telegram аккаунтыңызға байланысты. Оны ботта жойыңыз: /forget жіберіңіз.",
       confirming: "Бұл рұқсатнамаға төлем расталып жатқанда деректерді жою қолжетімсіз.",
+      accessWeb: "Рұқсатнама әлі арнаға кіруге мүмкіндік береді. Қолжетімділік аяқталғанда деректерді осында жоюға болады.",
+      lifetimeWeb: "Мерзімсіз рұқсатнаманың аяқталу күні жоқ, сондықтан оның деректерін жою мүмкін емес.",
     },
     error: {
       notFound: "Бұл сілтеме енді рұқсатнаманы ашпайды, сондықтан мұнда жоятын ештеңе жоқ.",
@@ -268,7 +290,7 @@ const kk: Strings<typeof en> = {
       removed: "өшірілді",
       reset: "Қалпына келтіру",
       refusedTitle: "Болмайды: батырманың орнында жол",
-      reasons: { access: "Белсенді немесе жеңілдік кезеңі", lifetime: "Мерзімсіз рұқсатнама", telegram: "Telegram аккаунтына байланған", confirming: "Төлем әлі расталуда" },
+      reasons: { access: "Белсенді немесе жеңілдік кезеңі, Telegram арқылы", lifetime: "Мерзімсіз, Telegram арқылы", telegram: "Telegram аккаунтына байланған", confirming: "Төлем әлі расталуда", accessWeb: "Белсенді, сайтта сатып алынған", lifetimeWeb: "Мерзімсіз, сайтта сатып алынған" },
       doneTitle: "Дайын",
       doneNote: "204 жауабынан кейін бет осы көрініске біртіндеп ауысады және серверге сұрау жіберуді тоқтатады. Фокус тақырыпқа өтеді.",
     },

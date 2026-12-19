@@ -5,6 +5,7 @@
 import type {
   CreatePassResponse,
   DealDTO,
+  DealForgetResponse,
   HealthDTO,
   LedgerRowDTO,
   PassDTO,
@@ -45,6 +46,11 @@ async function fromMock<T>(fn: (mock: Mock) => T): Promise<T> {
   } catch (e) {
     if (e instanceof Error && e.name === "MockNotFound") throw new ApiError("not_found", e.message || "Not found", 404);
     if (e instanceof Error && e.message === "conflict") throw new ApiError("conflict", "That already exists.", 409);
+    // A refusal with the server's own code, words and status (forget: 401 and 409).
+    if (e instanceof Error && e.name === "MockRefused") {
+      const r = e as Error & { code: ApiErrorCode; status: number };
+      throw new ApiError(r.code, r.message, r.status);
+    }
     throw new ApiError("unavailable", "Mock failed.", 500);
   }
 }
@@ -101,21 +107,40 @@ export const api = {
       ? fromMock((m) => m.quotePass(token, periods))
       : http<QuoteDTO>(`/api/passes/${enc(token)}/quote`, { method: "POST", body: JSON.stringify({ periods }) }),
 
-  /** DEMO_MODE only (F-DEMO-1). `fraction` < 1 is a mock-only underpayment helper. */
-  simulatePayment: (token: string, fraction = 1) =>
-    USE_MOCKS
-      ? fromMock((m) => m.simulatePass(token, fraction))
-      : http<{ txid: string }>(`/api/demo/simulate`, { method: "POST", body: JSON.stringify({ token }) }),
+  /**
+   * DEMO_MODE only (F-DEMO-1): POST /api/demo/simulate { token, zec? }. Without `zec` the server pays what is owed.
+   * "Simulate underpayment" passes a `fraction` < 1 and `owedZat` (PassDTO.remaining.zat, else quote.zat): the real
+   * server then gets that share as `zec` and leaves the pass partial (F-PASS-5); the mock takes the fraction itself.
+   */
+  simulatePayment: (token: string, fraction = 1, owedZat?: string) => {
+    if (USE_MOCKS) return fromMock((m) => m.simulatePass(token, fraction));
+    const zec = owedZat ? underpayZec(owedZat, fraction) : null;
+    // An underpayment of nothing would be a full payment without `zec`: refuse it rather than pay in full.
+    if (fraction < 1 && !zec) return Promise.reject(new ApiError("invalid", "Too little is owed to pay part of it.", 400));
+    return http<{ txid: string }>(`/api/demo/simulate`, { method: "POST", body: JSON.stringify(zec ? { token, zec } : { token }) });
+  },
 
   /**
-   * Not built on the server yet (architecture.md: P1): both the server and the mock answer 404 not_found.
-   * Don't show a "delete my data" control until this resolves.
+   * POST /api/passes/:token/forget ("Delete my data", PRIV-6): 204, and 204 again for a link already forgotten;
+   * 401 unauthorized for a pass a Telegram account holds (delete it in the bot: /forget); 409 conflict while the
+   * pass gives access (lifetime too) or a payment to it is confirming; 404 unknown.
    */
   forgetPass: (token: string) =>
     USE_MOCKS ? fromMock((m) => m.forgetPass(token)) : http<void>(`/api/passes/${enc(token)}/forget`, { method: "POST" }),
 
   // ---------- deals (public, each side has its own token)
   getDeal: (token: string) => (USE_MOCKS ? fromMock((m) => m.getDeal(token)) : http<DealDTO>(`/api/deals/${enc(token)}`)),
+
+  /**
+   * POST /api/deals/:token/forget ("Delete my data" for this side of a finished deal, PRIV-6): 200
+   * { dealId, role, already, refundAddressKept }, the same again with already: true for a link already forgotten;
+   * 401 unauthorized for a side a Telegram account holds (delete it in the bot: /forget); 409 conflict while the deal
+   * is open, or a payout or refund of it is still on its way; 404 unknown.
+   */
+  forgetDeal: (token: string) =>
+    USE_MOCKS
+      ? fromMock((m) => m.forgetDeal(token))
+      : http<DealForgetResponse>(`/api/deals/${enc(token)}/forget`, { method: "POST" }),
 
   simulateDeal: (token: string, step: "payment" | "transfer") =>
     USE_MOCKS
@@ -181,3 +206,17 @@ export const api = {
     },
   },
 };
+
+/**
+ * The amount "Simulate underpayment" sends to a real demo server: `fraction` of what is owed (the rest after an
+ * earlier underpayment, else the quote), in whole zatoshi, as the ZEC string the demo route takes (at most 8
+ * decimals). Null when nothing is owed or the amount would round to 0.
+ */
+export function underpayZec(owedZat: string, fraction: number): string | null {
+  if (!/^\d+$/.test(owedZat) || !(fraction > 0 && fraction < 1)) return null;
+  const zat = (BigInt(owedZat) * BigInt(Math.round(fraction * 1000))) / BigInt(1000);
+  if (zat <= BigInt(0)) return null;
+  const whole = zat / BigInt(100_000_000);
+  const frac = (zat % BigInt(100_000_000)).toString().padStart(8, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole.toString();
+}

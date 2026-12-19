@@ -48,6 +48,8 @@ const en = {
   grace: {
     title: "Your pass ended on {endDate}",
     body: "You keep access until {accessUntil} ({relative}). Renew to stay in the channel.",
+    /** The plan no longer sells passes (a quote answered 409): no renewing, so no "Renew to stay". */
+    bodyPaused: "You keep access until {accessUntil} ({relative}).",
   },
   /**
    * §3.11. {accessUntil} = expiresAt + grace days, the moment access ended. "If you were in the channel": a pass
@@ -57,6 +59,9 @@ const en = {
     title: "This pass has ended",
     body: "Access ended on {accessUntil}. If you were in the channel, the bot removed you. Pay again to come back.",
     bodyNoDate: "If you were in the channel, the bot removed you. Pay again to come back.",
+    /** The plan no longer sells passes: no "Pay again to come back". */
+    bodyPaused: "Access ended on {accessUntil}. If you were in the channel, the bot removed you.",
+    bodyNoDatePaused: "If you were in the channel, the bot removed you.",
   },
   /** Screen reader lines: `seen` for the head's aria-live region (§3.6), `in` for the You're in moment (§3.8). */
   announce: {
@@ -133,11 +138,14 @@ const ru: Strings<typeof en> = {
   grace: {
     title: "Пропуск закончился {endDate}",
     body: "Доступ сохранится до {accessUntil} ({relative}). Продлите, чтобы остаться в канале.",
+    bodyPaused: "Доступ сохранится до {accessUntil} ({relative}).",
   },
   expired: {
     title: "Пропуск закончился",
     body: "Доступ закончился {accessUntil}. Если вы были в канале, бот удалил вас из него. Оплатите снова, чтобы вернуться.",
     bodyNoDate: "Если вы были в канале, бот удалил вас из него. Оплатите снова, чтобы вернуться.",
+    bodyPaused: "Доступ закончился {accessUntil}. Если вы были в канале, бот удалил вас из него.",
+    bodyNoDatePaused: "Если вы были в канале, бот удалил вас из него.",
   },
   announce: {
     seen: "Платёж виден. Ждём 1 подтверждение.",
@@ -212,11 +220,14 @@ const kk: Strings<typeof en> = {
   grace: {
     title: "Рұқсатнама {endDate} аяқталды",
     body: "Қолжетімділік {accessUntil} дейін сақталады ({relative}). Арнада қалу үшін рұқсатнаманы ұзартыңыз.",
+    bodyPaused: "Қолжетімділік {accessUntil} дейін сақталады ({relative}).",
   },
   expired: {
     title: "Рұқсатнама аяқталды",
     body: "Қолжетімділік {accessUntil} аяқталды. Арнада болсаңыз, бот сізді шығарды. Қайта оралу үшін қайта төлеңіз.",
     bodyNoDate: "Арнада болсаңыз, бот сізді шығарды. Қайта оралу үшін қайта төлеңіз.",
+    bodyPaused: "Қолжетімділік {accessUntil} аяқталды. Арнада болсаңыз, бот сізді шығарды.",
+    bodyNoDatePaused: "Арнада болсаңыз, бот сізді шығарды.",
   },
   announce: {
     seen: "Төлем табылды. 1 растау күтілуде.",

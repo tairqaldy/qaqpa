@@ -6,8 +6,8 @@
 //
 // A solid card, radius 20, padding 20, under the state card (the same shape as the deal page's DemoActions):
 //   "Demo controls" (text-label) · "Demo only: no real payment is made. …" (text-small)
-//   secondary "Simulate payment" (StatefulButton) · ghost "Simulate underpayment" (the mock server only: on a real
-//   demo server lib/api.ts sends no amount, so it would pay in full)
+//   secondary "Simulate payment" (StatefulButton) · ghost "Simulate underpayment" (half of what is owed: the demo
+//   server gets it as the `zec` of POST /api/demo/simulate, the mock server as the fraction; the pass turns partial)
 // While a payment is on the network (seen) or the pass is already paid, the card hides: another simulated payment
 // would only overpay. `onSimulate(fraction)` posts and resolves once the page has read the pass again; a failure
 // shows one line under the buttons (white text, AlertCircle; never red: nothing is lost).
@@ -26,9 +26,9 @@ export const PAYABLE: ReadonlySet<PassDTO["status"]> = new Set(["awaiting", "par
 
 export interface DemoPayProps {
   pass: Pick<PassDTO, "status">;
-  /** Post a simulated payment (1 = the quote in full; 0.5 = half, mock server only) and read the pass again. */
+  /** Post a simulated payment (1 = what is owed in full; 0.5 = half of it) and read the pass again. */
   onSimulate?: (fraction: number) => Promise<void>;
-  /** Offer "Simulate underpayment" (the mock server honours the fraction; a real demo server pays in full). */
+  /** Offer "Simulate underpayment" (the demo server and the mock server both take a part payment). */
   underpay?: boolean;
   className?: string;
 }

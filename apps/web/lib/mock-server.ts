@@ -4,7 +4,7 @@
 //   deal: awaiting_payment → funded → awaiting_transfer → verified → releasing → released
 // Everything it produces is labelled simulated, like DEMO_MODE (F-DEMO-1, F-DEAL-14).
 
-import type { CreatePassResponse, DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, PublicHealthDTO, QuoteDTO, SummaryDTO } from "./dto";
+import type { CreatePassResponse, DealDTO, DealEventDTO, DealForgetResponse, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, PublicHealthDTO, QuoteDTO, SummaryDTO } from "./dto";
 import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { zatToZec } from "./format";
 
@@ -42,7 +42,16 @@ export const MOCK_PASSES: Record<string, PassDTO> = {
   "demo-grace": passGrace as PassDTO,
   "demo-expired": passExpired as PassDTO,
   "demo-lifetime": passLifetime as PassDTO,
+  // An ended pass a Telegram account holds: Delete my data answers 401 (delete it in the bot: /forget).
+  "demo-telegram": { ...(passExpired as PassDTO), heldByTelegram: true },
+  // An ended pass whose plan no longer sells passes: a renewal quote answers 409 (PLAN_PAUSED).
+  "demo-paused": passExpired as PassDTO,
+  // An unpaid pass whose plan no longer sells passes: a period pick or the price hold's end answers 409.
+  "demo-paused-pay": passAwaiting as PassDTO,
 };
+
+/** Passes whose plan is paused (packages/core/src/passes.ts newQuote: the channel changed hands, BOT-10). */
+const PAUSED = new Set(["demo-paused", "demo-paused-pay"]);
 
 export const MOCK_DEALS: Record<string, DealDTO> = {
   "demo-buyer": dealBuyerAwaiting as DealDTO,
@@ -60,6 +69,23 @@ export class MockNotFound extends Error {
   name = "MockNotFound";
 }
 
+/** A refusal the server answers with its own code and words (lib/api.ts fromMock passes them through). */
+export class MockRefused extends Error {
+  name = "MockRefused";
+  constructor(public code: "conflict" | "unauthorized", message: string, public status: 409 | 401) {
+    super(message);
+  }
+}
+
+// The server's words (packages/core/src/passes.ts, deals.ts and the deal actor check), copied for the mock.
+const PLAN_PAUSED = "This channel no longer sells passes.";
+const FORGET_REFUSED_ACCESS = "This pass still gives access to the channel. When access ends, Qaqpa forgets your Telegram account on its own.";
+const FORGET_REFUSED_LIFETIME = "A lifetime pass has no end date, so Qaqpa keeps the Telegram account linked to it.";
+const FORGET_REFUSED_CONFIRMING = "A payment to this pass is still confirming. Try again in a few minutes.";
+const FORGET_REFUSED_TELEGRAM = "This pass is linked to a Telegram account. Delete it from the bot: send /forget.";
+const DEAL_FORGET_REFUSED_OPEN = "This deal is not over yet. Your data can be deleted once it is released, refunded, cancelled or expired.";
+const DEAL_FORGET_REFUSED_PAYOUT = "A payout or refund of this deal is still on its way. Try again once it is confirmed.";
+
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const nowIso = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const SEEN_TO_ACTIVE_MS = 6000;
@@ -70,8 +96,12 @@ interface DealState { dto: DealDTO; stepAt?: number }
 
 const passes = new Map<string, PassState>();
 const deals = new Map<string, DealState>();
+/** Links "Delete my data" retired: a pass answers 404 after it; a deal side keeps its id and role for a repeat. */
+const forgottenPasses = new Set<string>();
+const forgottenDeals = new Map<string, Omit<DealForgetResponse, "already">>();
 
 function passState(token: string): PassState {
+  if (forgottenPasses.has(token)) throw new MockNotFound(token);
   let s = passes.get(token);
   if (!s) {
     const fx = MOCK_PASSES[token];
@@ -104,6 +134,7 @@ export function getPass(token: string): PassDTO {
 
 export function quotePass(token: string, periods: number): QuoteDTO {
   const s = passState(token);
+  if (PAUSED.has(token)) throw new MockRefused("conflict", PLAN_PAUSED, 409);
   const d = s.dto;
   const p = d.plan.periodDays === null ? 1 : Math.max(1, Math.min(periods, d.plan.maxPeriods));
   const zat = s.zatPerPeriod * BigInt(p);
@@ -143,10 +174,21 @@ export function simulatePass(token: string, fraction = 1): PassDTO {
   return clone(d);
 }
 
-/** The server has no forget route yet (architecture.md: P1), so the mock answers 404 like it does. */
-export function forgetPass(token: string): never {
-  void token;
-  throw new MockNotFound("Not found");
+/**
+ * POST /api/passes/:token/forget, in the server's order (packages/core/src/passes.ts forgetPass): 204 again for a
+ * link already forgotten, 404 unknown, 409 while the pass gives access, 401 for a pass a Telegram account holds,
+ * 409 while a payment is confirming, else 204 and the link stops working.
+ */
+export function forgetPass(token: string): void {
+  if (forgottenPasses.has(token)) return;
+  const d = passState(token).dto;
+  if (d.status === "active" || d.status === "grace") {
+    throw new MockRefused("conflict", d.plan.periodDays === null ? FORGET_REFUSED_LIFETIME : FORGET_REFUSED_ACCESS, 409);
+  }
+  if (d.heldByTelegram === true) throw new MockRefused("unauthorized", FORGET_REFUSED_TELEGRAM, 401);
+  if (d.status === "seen" || d.payments.some((p) => p.confirmations === 0)) throw new MockRefused("conflict", FORGET_REFUSED_CONFIRMING, 409);
+  passes.delete(token);
+  forgottenPasses.add(token);
 }
 
 /** POST /api/passes { planSlug }: a fresh awaiting pass. In the mock every plan opens the demo checkout. */
@@ -158,6 +200,7 @@ export function createPass(planSlug: string): CreatePassResponse {
 // ---------- deals
 
 function dealState(token: string): DealState {
+  if (forgottenDeals.has(token)) throw new MockNotFound(token);
   let s = deals.get(token);
   if (!s) {
     const fx = MOCK_DEALS[token];
@@ -213,6 +256,28 @@ export function simulateDeal(token: string, step: "payment" | "transfer"): DealD
     s.stepAt = Date.now();
   }
   return clone(d);
+}
+
+const DEAL_FINAL: readonly DealDTO["status"][] = ["cancelled", "expired", "released", "refunded"];
+
+/**
+ * POST /api/deals/:token/forget (packages/core/src/deals.ts forgetDealSide): 200 again (already) for a link already
+ * forgotten, 404 unknown, 409 while the deal is open or its payout is unconfirmed, else 200 and the link stops working.
+ * The mock has no Telegram accounts, so it never answers 401. A buyer's refund address stays only when the deal didn't
+ * settle (released or refunded with every receipt paid out): the mock counts released and refunded as settled.
+ */
+export function forgetDeal(token: string): DealForgetResponse {
+  // Again: the first answer, already (the server reads the kept refund address from the row, deals.ts).
+  const done = forgottenDeals.get(token);
+  if (done) return { ...done, already: true };
+  const d = dealState(token).dto;
+  if (!DEAL_FINAL.includes(d.status)) throw new MockRefused("conflict", DEAL_FORGET_REFUSED_OPEN, 409);
+  if (d.payout && d.payout.status !== "confirmed") throw new MockRefused("conflict", DEAL_FORGET_REFUSED_PAYOUT, 409);
+  const settled = d.status === "released" || d.status === "refunded";
+  const answer = { dealId: d.id, role: d.role, refundAddressKept: d.role === "buyer" && !settled && d.myAddress !== null };
+  deals.delete(token);
+  forgottenDeals.set(token, answer);
+  return { ...answer, already: false };
 }
 
 // ---------- creator / operator
@@ -287,4 +352,6 @@ export function ledgerCsv(): string {
 export function resetMocks() {
   passes.clear();
   deals.clear();
+  forgottenPasses.clear();
+  forgottenDeals.clear();
 }

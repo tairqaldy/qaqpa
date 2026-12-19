@@ -112,6 +112,7 @@ export function HowItWorks() {
       <ContentSection id="kepil" label={t("how.deal.label")} title={t("how.deal.title")} lead={t("how.deal.lead")}>
         <FlowSteps steps={dealSteps} lanes={dealLanes} lanesLabel={t("how.lanesLabel")} holderLabel={t("how.holder")} legend={legend} />
         <p className="text-small prose-width">{t("how.deal.otherwise")}</p>
+        <MoreLink href="/d/sample">{t("how.deal.sample")}</MoreLink>
         <PartyGlance
           title={t("how.seesTitle")}
           items={[
