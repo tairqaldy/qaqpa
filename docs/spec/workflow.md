@@ -15,7 +15,7 @@ The plan: put the tasks in GitHub issues, so that everyone's AI agents pick task
 GitHub commands for agents (run them from any folder; `<planning-repo>` is the private planning repo):
 
 ```bash
-gh issue list -R <planning-repo> -l owner:amina -l ready
+gh issue list -R <planning-repo> -l owner:anyone -l ready
 gh issue view 12 -R <planning-repo> --comments
 gh issue edit 12 -R <planning-repo> --add-assignee @me --remove-label ready --add-label in-progress
 gh issue comment 12 -R <planning-repo> --body "Started. Plan: …"
@@ -25,7 +25,7 @@ gh issue comment 12 -R <planning-repo> --body "Started. Plan: …"
 
 | Label | Meaning |
 | --- | --- |
-| `owner:tair`, `owner:amina`, `owner:dameli`, `owner:anyone` | Who the task is planned for. Anyone may take an `owner:anyone` task, or someone else's task after asking in its comments |
+| `owner:anyone`, `owner:tair`, `owner:amina`, `owner:dameli` | Who is on the task. **A new task starts as `owner:anyone`: nobody is assigned in advance.** Whoever starts it (or whose agent starts it) assigns themself and switches to their own `owner:` label plus `in-progress`. Dameli's tasks were unassigned on Dec 19, 21:15 because she was not active; `owner:dameli` stays for when she is back |
 | `P0`, `P1`, `P2` | P0 is needed for the video and submission; P1 only after P0 is green; P2 is README future work |
 | `ready` | Nothing blocks it: start now |
 | `blocked` | Waiting on another issue or a person; the comment says what |
@@ -56,7 +56,7 @@ Milestones are the checkpoints in [plan.md §2](plan.md): **M1** Sat 23:30, pass
 | Person | Owns in the code repo | Ask before touching |
 | --- | --- | --- |
 | Amina | `apps/web/app/(public)/**`, `apps/web/app/dashboard/**` (pages and UI), `apps/web/components/**`, `apps/web/styles/**`, `apps/web/mocks/**`, `apps/web/public/**` | `apps/web/app/api/**` |
-| Dameli | `apps/worker/src/bot/**` (built as `apps/server/src/bot/**`), `packages/core/src/{esep,tax-kz,texts}.ts`, `docs/**`, `README.md` | the DB schema |
+| Unowned (planned for Dameli; whoever starts it) | `apps/worker/src/bot/**` (built as `apps/server/src/bot/**`), `packages/core/src/{esep,tax-kz,texts}.ts`, `docs/**`, `README.md` | the DB schema |
 | Tair | `packages/core/src/**` (everything else), `apps/web/app/api/**` (built as the Hono API in `apps/server/src/http/`), `apps/worker/src/jobs/**` (built as `apps/server/src/jobs/`), `infra/**`, CI, `.env.example` | — |
 
 Shared files (`packages/core/src/dto.ts`, `schema.sql`, `package.json`, the lockfile) change only through a `contract` issue, or with a one-line heads-up in the chat. Never commit a lockfile that came from an install you didn't need.
@@ -76,7 +76,7 @@ Shared files (`packages/core/src/dto.ts`, `schema.sql`, `package.json`, the lock
 
 Paste this at the start of a session (Claude Code, Cursor, Codex and so on), with your name:
 
-> You are helping **[Amina / Dameli / Tair]** build Qaqpa for Zcash Build Weekend (deadline Sun 20 Dec, 23:59, Astana time). First read `AGENTS.md`, then `spec/workflow.md`, `spec/README.md` and `spec/api-contract.md` in the team's private planning repo. List the open issues with `gh issue list -R <planning-repo> -l owner:[name] -l ready` and propose the one to take, by milestone. Before coding, read the issue and every spec section it links, then post a three-line plan as an issue comment. Work only in the files my role owns (workflow §4). Follow the rules in workflow §5. In particular, never commit secrets and never add yourself as a co-author. When done, open a PR that references the issue and tick its "Done when" list.
+> You are helping **[your name]** build Qaqpa for Zcash Build Weekend (deadline Sun 20 Dec, 23:59, Astana time). First read `AGENTS.md`, then `spec/workflow.md`, `spec/README.md` and `spec/api-contract.md` in the team's private planning repo. List the open issues with `gh issue list -R <planning-repo> -l owner:anyone -l ready` and propose the one to take, by milestone. Before coding, read the issue and every spec section it links, then post a three-line plan as an issue comment. Work only in the files my role owns (workflow §4). Follow the rules in workflow §5. In particular, never commit secrets and never add yourself as a co-author. When done, open a PR that references the issue and tick its "Done when" list.
 
 ## 7. Rhythm
 

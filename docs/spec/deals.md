@@ -184,7 +184,7 @@ CREATE TABLE deal_payouts (
 
 ## 9. Interfaces
 
-**Bot** (Dameli): `/deal`; `/start d_<token>`; inline buttons Accept, Decline, Delivered, "Received, all good", Problem; `/deals` lists your open deals. The bot needs `my_chat_member` updates, so it notices being made an admin of a channel for sale.
+**Bot**: `/deal`; `/start d_<token>`; inline buttons Accept, Decline, Delivered, "Received, all good", Problem; `/deals` lists your open deals. The bot needs `my_chat_member` updates, so it notices being made an admin of a channel for sale.
 
 **HTTP** (Tair):
 

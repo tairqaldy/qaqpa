@@ -2,7 +2,7 @@
 
 > Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-Owner: Tair. **Change only through an issue labelled `contract`, reviewed by Tair**, because Amina's screens, Dameli's bot and Tair's core all build against it at the same time. Notes marked *As built* say where the code differs. Real responses from the demo are in [../api-examples](../api-examples).
+Owner: Tair. **Change only through an issue labelled `contract`, reviewed by Tair**, because Amina's screens, the bot and Tair's core all build against it at the same time. Notes marked *As built* say where the code differs. Real responses from the demo are in [../api-examples](../api-examples).
 
 This is the content of `packages/core/src/dto.ts` in the code repo, plus example responses. Amina builds every screen against these fixtures first (mock first, [plan.md §3](plan.md)), and swaps in the real API when it lands. Endpoints are listed in [architecture.md §7](architecture.md) and [deals.md §9](deals.md).
 

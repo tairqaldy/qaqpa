@@ -12,7 +12,7 @@ Read next: [how it works](docs/how-it-works.md) (flows, money rules, state machi
 | --- | --- | --- |
 | Tair Kaldybayev | [tairqaldy](https://github.com/tairqaldy) | Product, backend, bot and Zcash integration, submission |
 | Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app |
-| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Bot texts, Esep tax rules and docs |
+| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Team member |
 
 ## 2. Project Description
 

@@ -12,7 +12,7 @@ Deals (Kepil, [deals.md](deals.md)) and lifetime plans were added during plannin
 | --- | --- | --- |
 | **Tair** | Backend core (zecd, payments, money rules, API), the escrow wallet and payouts, Overpay, deploy, costs, the final commit and submission | Reviews every merge into `main` |
 | **Amina** | Design system and all web screens (landing, checkout and pass page, deal page, dashboard, Esep) | Video visuals (title and end cards, screen polish) |
-| **Dameli** | Telegram bot (worker) including deal flows, the AI terms card and Esep prompts, tax rules and texts, README and docs | Video script and voice-over |
+| **Dameli** | Not active since the morning of Dec 19: the D tasks below are unowned since Dec 19, 21:15 and open to anyone | — |
 
 Everyone uses Claude Code or another AI tool as a **tool**. People are the authors: no AI co-author lines in commits, and AI is named only in the README's AI section.
 
@@ -57,7 +57,7 @@ P = priority, h = estimated hours with AI help. Task IDs match requirement IDs i
 | T12 | `deals.ts`: schema, state machine, `deal_poll`/`deal_settle` on the escrow wallet, caps, fee math, unit tests ([deals.md §6–8, §13](deals.md)) | P0 | 2 | T3, T4 |
 | T13 | `payouts.ts` (built inside `deals.ts` as `runPayouts`): one payout per deal, `z_sendmany` → opid → txid, solvency check, crash-safe resume, fake-zecd tests; deal API routes and demo simulate | P0 | 2 | T11, T12 |
 
-### Dameli
+### D tasks (planned for Dameli; unowned since Dec 19, 21:15)
 
 | ID | Task | P | h | Depends on |
 | --- | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ P = priority, h = estimated hours with AI help. Task IDs match requirement IDs i
 
 | V1 | Launch video: references, storyboard and shot list (Tair's TikTok refs, FOMO, landscape B-roll), based on §5 | P0 | 1 | — |
 
-**Mock first.** Amina builds against a typed mock of the API ([api-contract.md](api-contract.md), later `packages/core/src/dto.ts`) so she isn't blocked on Tair. Dameli's bot uses the same `core` functions.
+**Mock first.** Amina builds against a typed mock of the API ([api-contract.md](api-contract.md), later `packages/core/src/dto.ts`) so she isn't blocked on Tair. The bot uses the same `core` functions.
 
 ## 4. Working rules
 

@@ -2,7 +2,7 @@
 
 > Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-Owner: Dameli (prompts, tax rules, texts), with Tair (Overpay integration). Notes marked *As built* say where the code differs. Requirements: F-ESEP-1…8 in [tz.md](tz.md). The sources for the tax facts are in our Kazakhstan research notes, §4.3 (private); the public sources are linked in the table in §2. **UNVERIFIED** marks what we couldn't confirm.
+Owner: none for now (planned for Dameli, unassigned on Dec 19, 21:15 because she was not active); Tair owns the Overpay integration. Notes marked *As built* say where the code differs. Requirements: F-ESEP-1…8 in [tz.md](tz.md). The sources for the tax facts are in our Kazakhstan research notes, §4.3 (private); the public sources are linked in the table in §2. **UNVERIFIED** marks what we couldn't confirm.
 
 ## 1. What Esep does and doesn't do
 
@@ -130,7 +130,7 @@ The dashboard tile "AI spend vs revenue" shows the real `charged_cents` sum agai
 - Per-member rate limit: 20 questions a day. Each call goes into `ai_runs`.
 - This makes the AI part of what subscribers pay for, which is the strongest framing for the Overpay challenge.
 
-## 8. Texts to write (Dameli)
+## 8. Texts to write
 
 - Report disclaimer in RU, EN and KZ. Kazakh is to be written or checked by a native speaker, not machine-translated.
 - Bot messages: the join-request DM, welcome, reminders (3 days, 1 day), the grace notice and the removal notice. RU and EN for P0, KZ for P1.
