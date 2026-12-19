@@ -95,6 +95,10 @@ describe("periods (F-PASS-7, F-PASS-9)", () => {
     expect(periodLabel(12, 30)).toBe("12 months");
     expect(periodLabel(1, null)).toBe("Forever");
     expect(periodLabel(2, 7)).toBe("14 days");
+    // the server's demo plan: 600 s periods
+    expect(periodLabel(1, 600 / 86400)).toBe("10 minutes");
+    expect(periodLabel(3, 600 / 86400)).toBe("30 minutes");
+    expect(periodLabel(1, 0.5)).toBe("12 hours");
   });
 });
 

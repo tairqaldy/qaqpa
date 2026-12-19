@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { PlanDTO } from "@/lib/dto";
-import { formatKzt } from "@/lib/format";
+import { durationLabel, formatKzt } from "@/lib/format";
 import { PageHead } from "@/components/shell/dashboard-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { CopyField } from "@/components/primitives/copy-field";
@@ -64,8 +64,8 @@ function PlanCard({ plan }: { plan: PlanDTO }) {
         <p className="font-mono text-lg num">{formatKzt(plan.price.kzt)}</p>
       </div>
       <dl className="grid grid-cols-3 gap-3 text-[13px]">
-        <div><dt className="text-xs text-ink-3">Period</dt><dd>{plan.periodDays === null ? "Lifetime" : `${plan.periodDays} days`}</dd></div>
-        <div><dt className="text-xs text-ink-3">Grace</dt><dd>{plan.graceDays} days</dd></div>
+        <div><dt className="text-xs text-ink-3">Period</dt><dd>{plan.periodDays === null ? "Lifetime" : durationLabel(plan.periodDays)}</dd></div>
+        <div><dt className="text-xs text-ink-3">Grace</dt><dd>{durationLabel(plan.graceDays)}</dd></div>
         <div><dt className="text-xs text-ink-3">Pay ahead</dt><dd>{plan.periodDays === null ? "once" : `up to ${plan.maxPeriods}×`}</dd></div>
       </dl>
       {plan.joinUrl ? (

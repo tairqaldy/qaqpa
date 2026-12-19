@@ -76,12 +76,19 @@ export function shortAddress(addr: string, head = 10, tail = 6): string {
   return addr.length <= head + tail + 1 ? addr : `${addr.slice(0, head)}…${addr.slice(-tail)}`;
 }
 
-/** 1 → "1 month", 3 → "3 months", 12 → "12 months"; lifetime → "Forever". */
+/** A length in days for people: 0.0069 → "10 minutes", 1 → "1 day", 365 → "365 days". */
+export function durationLabel(days: number): string {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (days < 1 / 24) return plural(Math.max(1, Math.round(days * 1440)), "minute");
+  if (days < 1) return plural(Math.round(days * 24), "hour");
+  return plural(Math.round(days * 100) / 100, "day");
+}
+
+/** 1 → "1 month", 3 → "3 months", 12 → "12 months"; lifetime → "Forever". Demo plans can be minutes long. */
 export function periodLabel(periods: number, periodDays: number | null): string {
   if (periodDays === null) return "Forever";
   if (periodDays === 30) return periods === 1 ? "1 month" : `${periods} months`;
-  const days = periods * periodDays;
-  return days === 1 ? "1 day" : `${days} days`;
+  return durationLabel(periods * periodDays);
 }
 
 /** Period choices the checkout offers: 1, 3, 12 as far as `maxPeriods` allows (F-PASS-7). */
