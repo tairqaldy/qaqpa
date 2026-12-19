@@ -13,7 +13,7 @@ pnpm demo                      # API on http://127.0.0.1:3101
 curl -s localhost:3101/api/health
 ```
 
-Real testnet: set up the two wallets (section 3), then in `.env` set `DEMO_MODE=0`, `ADMIN_TOKEN` (16+ characters), `ZECD_URL=http://127.0.0.1:18232/`, `ESCROW_ZECD_URL=http://127.0.0.1:18233/`, both RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. Start with `pnpm start`. The database lands in `apps/server/data/qaqpa.db`, because `DATABASE_PATH` is relative to `apps/server`. `/api/health` shows `zecd.ok`, the block height and `escrow.ok` once the wallets answer. `escrow.ok` is true when the escrow wallet answers and its spendable balance covers every open deal it could pay out now: deals whose funding has 10 confirmations and whose payout has not left (no payout row, a `failed` one, or one not yet handed to `z_sendmany`). A deal funded in the last 10 blocks does not count yet, because zecd does not count its notes as spendable. A `failed` payout counts as owed until the operator deals with it. `/api/admin/health` also gives `spendableZec` and `openDealsZec`, the total held for all open deals; the two can differ while `escrow.ok` is true.
+Real testnet: set up the two wallets (section 3), then in `.env` set `DEMO_MODE=0`, `ADMIN_TOKEN` (24+ random characters, `openssl rand -hex 24`), `ZECD_URL=http://127.0.0.1:18232/`, `ESCROW_ZECD_URL=http://127.0.0.1:18233/`, both RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. Start with `pnpm start`. The database lands in `apps/server/data/qaqpa.db`, because `DATABASE_PATH` is relative to `apps/server`. `/api/health` shows `zecd.ok`, the block height and `escrow.ok` once the wallets answer; `bot` and `jobs` say whether the long poll and the jobs are fresh, and it answers 503 when one is stale. `escrow.ok` is true when the escrow wallet answers and its spendable balance covers every open deal it could pay out now: deals whose funding has 10 confirmations and whose payout has not left (no payout row, a `failed` one, or one not yet handed to `z_sendmany`). A deal funded in the last 10 blocks does not count yet, because zecd does not count its notes as spendable. A `failed` payout counts as owed until the operator deals with it. `/api/admin/health` also gives `spendableZec` and `openDealsZec`, the total held for all open deals; the two can differ while `escrow.ok` is true.
 
 The web app (`apps/web`, Next.js) runs as a second process next to the server:
 
@@ -26,6 +26,8 @@ pnpm --filter web build && pnpm --filter web start      # production build, real
 The browser calls `/api` on the web app, and Next forwards it to `http://127.0.0.1:3101` (set `API_HOST` and `API_PORT` in the web app's environment if the server listens elsewhere). `next dev` uses the sample data in `apps/web/mocks` unless `NEXT_PUBLIC_USE_MOCKS=0`; a production build uses the server unless `NEXT_PUBLIC_USE_MOCKS=1`. Set `PUBLIC_BASE_URL` in `.env` to the address people open the web app at, because the bot's page links start with it.
 
 ## 2. Run with Docker
+
+The whole stack behind one TLS proxy (edge, web, server and both wallets) is `compose.yaml` at the repo root; how we run it for the judges is in [production.md](production.md), section 11. The files below run the server alone.
 
 ```bash
 cp .env.example .env
@@ -55,9 +57,10 @@ With pnpm, run zecd with plain Docker and publish RPC on loopback, as our live s
 ```bash
 set -a; . ./.env; set +a                                  # RPC users and passwords from .env
 export ZECD_UFVK='uviewtest1...' ZECD_BIRTHDAY=<height>   # setup only, never read by the server
-docker run --rm -v qaqpa-zecd-watch:/data ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+# the second -v makes a fresh volume writable for zecd's user 10001 on Linux (only /var/lib/zecd is its own)
+docker run --rm -v qaqpa-zecd-watch:/data -v qaqpa-zecd-watch:/var/lib/zecd ghcr.io/zecrocks/zecd:0.11.0-rc1 \
   --datadir /data --testnet --server zecrocks init --ufvk "$ZECD_UFVK" --birthday "$ZECD_BIRTHDAY"
-docker run --rm -v qaqpa-zecd-escrow:/data ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+docker run --rm -v qaqpa-zecd-escrow:/data -v qaqpa-zecd-escrow:/var/lib/zecd ghcr.io/zecrocks/zecd:0.11.0-rc1 \
   --datadir /data --testnet --server zecrocks init
 docker run -d --name qaqpa-zecd-watch --restart unless-stopped -p 127.0.0.1:18232:18232 \
   -v qaqpa-zecd-watch:/data -e ZECD_RPC_PASSWORD="$ZECD_RPC_PASSWORD" ghcr.io/zecrocks/zecd:0.11.0-rc1 \

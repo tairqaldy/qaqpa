@@ -47,10 +47,18 @@ export function jobList(ctx: Ctx): Job[] {
   return jobs;
 }
 
-export function startJobs(ctx: Ctx): { stop(): void } {
+/** One job's last finished run, for GET /api/health (ctx.clock seconds; null until its first run ends). */
+export interface JobRun { name: string; everySec: number; lastRunAt: number | null }
+
+export function startJobs(ctx: Ctx): { stop(): Promise<void>; liveness(): { startedAt: number; runs: JobRun[] } } {
   const timers: NodeJS.Timeout[] = [];
+  const startedAt = ctx.clock.now();
+  const runs: JobRun[] = [];
+  const inFlight = new Set<Promise<void>>();
   for (const job of jobList(ctx)) {
     let running = false;
+    const state: JobRun = { name: job.name, everySec: job.everySec, lastRunAt: null };
+    runs.push(state);
     const tick = async () => {
       if (running) return;
       running = true;
@@ -61,12 +69,21 @@ export function startJobs(ctx: Ctx): { stop(): void } {
         ctx.log.error("job failed", { job: job.name, error: e instanceof Error ? e.message.slice(0, 200) : "unknown" });
       } finally {
         running = false;
+        state.lastRunAt = ctx.clock.now();
         const ms = Date.now() - t0;
         if (ms > job.everySec * 1000) ctx.log.warn("job slow", { job: job.name, ms });
       }
     };
-    timers.push(setInterval(tick, job.everySec * 1000));
-    void tick();
+    const go = () => { const p = tick(); inFlight.add(p); void p.finally(() => inFlight.delete(p)); };
+    timers.push(setInterval(go, job.everySec * 1000));
+    go();
   }
-  return { stop: () => timers.forEach(clearInterval) };
+  return {
+    /** Stops the timers and waits up to 20 s for runs in progress (a payout mid-send), inside compose's 30 s grace. */
+    async stop() {
+      timers.forEach(clearInterval);
+      await Promise.race([Promise.allSettled([...inFlight]), new Promise((r) => setTimeout(r, 20_000).unref())]);
+    },
+    liveness: () => ({ startedAt, runs: runs.map((r) => ({ ...r })) }),
+  };
 }

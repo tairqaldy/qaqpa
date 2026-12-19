@@ -59,4 +59,41 @@ export interface AdminDealRow {
   deliverBy: string | null;
   createdAt: string;
   lateZat: string;
+  /** The AI cost of drafting this deal's terms; absent in older mocks, null when unknown. */
+  ai?: DealAiCostDTO | null;
+}
+
+/** GET /api/admin/credits (packages/core/src/credits.ts CreditsDTO): Overpay credits, the allowance top-up address, AI spend against deal fees. */
+export interface AdminCreditsDTO {
+  simulated: boolean;
+  /** Overpay credits are loaded with mainnet ZEC only, whatever network the passes run on. */
+  network: "mainnet";
+  balanceCents: number | null;
+  allowanceLeftCents: number | null;
+  resetsAt: string | null;
+  topUp: { address: string; uri: string; requiredConfirmations: number | null } | null;
+  ai: { cents: number; runs: number; byKind: Record<string, { cents: number; runs: number }> };
+  fees: { zat: string; zec: string; usdCents: number | null; deals: number };
+  aiShareOfFeesPct: number | null;
+  reload: {
+    enabled: boolean; minCents: number; topUpZec: string; maxTopUpZec: string; maxDayZec: string;
+    sentTodayZec: string; pending: boolean; last: { at: string; zec: string; txid: string | null } | null;
+  };
+  fetchedAt: string;
+}
+
+/** AI cost of a deal's terms card (packages/core/src/terms.ts DealAiCost), on each row of GET /api/admin/deals. */
+export interface DealAiCostDTO {
+  dealId: number;
+  /** recorded: linked by the bot; matched: the confirmed draft whose output equals the deal's terms; none. */
+  linked: "recorded" | "matched" | "none";
+  runs: number;
+  costCents: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningTokens: number | null;
+  simulated: boolean;
+  feeZat: number;
+  feeUsdCents: number | null;
+  aiShareOfFeePct: number | null;
 }

@@ -4,9 +4,9 @@
 .git
 .github
 .loop
-.secrets
-.env
-.env.*
+**/.secrets
+**/.env
+**/.env.*
 **/node_modules
 data
 apps/*/data

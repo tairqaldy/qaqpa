@@ -61,7 +61,7 @@ Transitive dependencies keep their own licences (see `pnpm-lock.yaml`). The only
 | --- | --- | --- |
 | [zecd](https://github.com/zecrocks/zecd) `ghcr.io/zecrocks/zecd:0.11.0-rc1` | MIT or Apache-2.0, at your choice (`license` in its `Cargo.toml`) | The two wallet daemons, `zecd-watch` (watch-only, for passes) and `zecd-escrow` (Kepil deals), reached over JSON-RPC. Pulled as published. |
 | `node:22-slim` (`infra/Dockerfile`, `infra/web.Dockerfile`) | Node.js: MIT; the Debian packages inside keep their own licences | Base image for the server. |
-| `caddy:2.11.9-alpine` (`infra/compose.yaml`) | Apache-2.0 | Reverse proxy in the production compose file. |
+| `caddy:2.11.9-alpine` (`compose.yaml`) | Apache-2.0 | Reverse proxy in the production compose file. |
 
 ## Brand assets
 

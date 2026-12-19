@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LedgerTable } from "./ledger-table";
 import { HealthCard } from "./health-card";
+import { CreditsTile } from "./credits-tile";
 import { useAdmin } from "./use-admin";
 import { LoadError } from "./load-error";
 
@@ -94,6 +95,7 @@ export function Overview() {
         </GlassCard>
         <div className="grid gap-3.5">
           <HealthCard health={health} />
+          <CreditsSlot />
           <GlassCard className="grid gap-2 p-4 text-[13px] text-ink-2" spotlight={false}>
             <p className="font-medium text-ink">Need a report?</p>
             <p>Esep turns this month into a tenge summary and a tax draft for your accountant.</p>
@@ -105,6 +107,12 @@ export function Overview() {
       </div>
     </>
   );
+}
+
+/** Overpay credits load on their own: an Overpay outage hides this tile and leaves the overview alone. */
+function CreditsSlot() {
+  const { data } = useAdmin(api.admin.credits);
+  return data ? <CreditsTile credits={data} /> : null;
 }
 
 function Tile({ label, value, sub, gold, children }: { label: string; value: string; sub: string; gold?: boolean; children?: React.ReactNode }) {

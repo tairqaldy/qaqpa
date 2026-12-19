@@ -13,7 +13,9 @@ services:
     command: [--datadir, /data, --testnet, --server, zecrocks, --rpcuser, "${ZECD_RPC_USER:-qaqpa}", --rpcbind, 0.0.0.0, --rpcport, "18232"]
     environment:
       ZECD_RPC_PASSWORD: ${ZECD_RPC_PASSWORD:?set ZECD_RPC_PASSWORD in .env and pass --env-file .env}
-    volumes: [zecd-watch:/data]
+    # Second mount: only /var/lib/zecd belongs to uid 10001 in the image, and a new volume mounted there takes that
+    # owner. Without it `init` on a fresh volume fails with "Permission denied (os error 13)" (seen 19 Dec on Linux).
+    volumes: [zecd-watch:/data, zecd-watch:/var/lib/zecd]
     restart: unless-stopped
 
   zecd-escrow:
@@ -21,7 +23,7 @@ services:
     command: [--datadir, /data, --testnet, --server, zecrocks, --rpcuser, "${ESCROW_ZECD_RPC_USER:-kepil}", --rpcbind, 0.0.0.0, --rpcport, "18232"]
     environment:
       ZECD_RPC_PASSWORD: ${ESCROW_ZECD_RPC_PASSWORD:?set ESCROW_ZECD_RPC_PASSWORD in .env and pass --env-file .env}
-    volumes: [zecd-escrow:/data]
+    volumes: [zecd-escrow:/data, zecd-escrow:/var/lib/zecd]
     restart: unless-stopped
 
   server:

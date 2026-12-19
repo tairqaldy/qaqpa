@@ -71,7 +71,7 @@ cp .env.example .env
 
 ## 5. Running the Project
 
-**Configuration.** Copy `.env.example` to `.env`. An empty service setting means "use the in-memory fake", so the same build runs the demo and the real testnet setup. Never put a seed phrase, spending key or bot token in the repo. For testnet you set `DEMO_MODE=0`, `ADMIN_TOKEN` (16 characters or more), `ZECD_URL`, `ESCROW_ZECD_URL`, both zecd RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`; every variable is listed in `.env.example`. The server never reads the viewing key: it goes into the watch-only zecd once, at `init`. Both zecd wallets are light clients that read blocks from the public testnet lightwalletd (`testnet.zec.rocks`), so no full node is needed. Wallet setup, Docker and ports: [docs/deploy.md](docs/deploy.md).
+**Configuration.** Copy `.env.example` to `.env`. An empty service setting means "use the in-memory fake", so the same build runs the demo and the real testnet setup. Never put a seed phrase, spending key or bot token in the repo. For testnet you set `DEMO_MODE=0`, `ADMIN_TOKEN` (24+ random characters, `openssl rand -hex 24`), `ZECD_URL`, `ESCROW_ZECD_URL`, both zecd RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`; every variable is listed in `.env.example`. The server never reads the viewing key: it goes into the watch-only zecd once, at `init`. Both zecd wallets are light clients that read blocks from the public testnet lightwalletd (`testnet.zec.rocks`), so no full node is needed. Wallet setup, Docker and ports: [docs/deploy.md](docs/deploy.md).
 
 **Run the demo (no wallet, no bot, no AI key):**
 

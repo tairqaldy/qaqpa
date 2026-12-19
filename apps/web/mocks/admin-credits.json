@@ -1,0 +1,40 @@
+{
+  "simulated": true,
+  "network": "mainnet",
+  "balanceCents": 4996.61,
+  "allowanceLeftCents": 996.61,
+  "resetsAt": "2026-12-20T00:00:00Z",
+  "topUp": null,
+  "ai": {
+    "cents": 3.3891,
+    "runs": 6,
+    "byKind": {
+      "esep": {
+        "cents": 2.6059,
+        "runs": 4
+      },
+      "deal_terms": {
+        "cents": 0.7832,
+        "runs": 2
+      }
+    }
+  },
+  "fees": {
+    "zat": "20000",
+    "zec": "0.0002",
+    "usdCents": 13.5774,
+    "deals": 1
+  },
+  "aiShareOfFeesPct": 25,
+  "reload": {
+    "enabled": false,
+    "minCents": 100,
+    "topUpZec": "0.002",
+    "maxTopUpZec": "0.005",
+    "maxDayZec": "0.01",
+    "sentTodayZec": "0",
+    "pending": false,
+    "last": null
+  },
+  "fetchedAt": "2026-12-19T10:00:00.000Z"
+}

@@ -13,7 +13,7 @@ import { reportForeignPayouts } from "@qaqpa/core/deals";
 import { createApp } from "./http/app.ts";
 import { seedDemo, tuneDemo } from "./demo.ts";
 import { startJobs } from "./jobs/scheduler.ts";
-import { createBot } from "./bot/bot.ts";
+import { botError, createBot } from "./bot/bot.ts";
 import { createRealTelegram } from "./bot/telegram.ts";
 
 const cfg = loadConfig();
@@ -36,10 +36,17 @@ const ctx: Ctx = {
     : createFakeOverpay(),
 };
 
+// A bot that cannot start or loses the poll ends the process with code 1: Docker (`restart: unless-stopped`) or
+// another supervisor starts it again. Without one (pnpm on the Mac), restart it by hand.
 let bot: ReturnType<typeof createBot> | null = null;
 if (cfg.TELEGRAM_BOT_TOKEN) {
-  ctx.tg = await createRealTelegram(cfg.TELEGRAM_BOT_TOKEN);
-  bot = createBot(ctx, cfg.TELEGRAM_BOT_TOKEN);
+  try {
+    ctx.tg = await createRealTelegram(cfg.TELEGRAM_BOT_TOKEN);
+  } catch (e) {
+    log.error("telegram start failed", { error: botError(e) });
+    process.exit(1);
+  }
+  bot = createBot(ctx, cfg.TELEGRAM_BOT_TOKEN, { onFatal: () => void shutdown(1) });
 }
 
 if (cfg.DEMO_MODE) {
@@ -52,11 +59,15 @@ if (cfg.DEMO_MODE) {
 // found tx against its row's address and amount anyway.
 void reportForeignPayouts(ctx).catch((e) => log.warn("escrow wallet check skipped", { error: String((e as Error).message).slice(0, 200) }));
 
-const app = createApp(ctx);
+const jobs = startJobs(ctx);
+// Bot and job liveness in /api/health (503 when either is stale).
+const app = createApp(ctx, { liveness: () => ({ bot: bot?.liveness() ?? null, jobs: jobs.liveness() }) });
 const server = serve({ fetch: app.fetch, port: cfg.API_PORT, hostname: cfg.API_HOST });
 
-const jobs = startJobs(ctx);
-if (bot) void bot.start();
+bot?.start().catch((e) => {
+  log.error("bot start failed", { error: botError(e) });
+  void shutdown(1);
+});
 
 log.info("qaqpa server up", {
   api: `http://${cfg.API_HOST}:${cfg.API_PORT}`, network: cfg.NETWORK, demo: cfg.DEMO_MODE,
@@ -64,12 +75,15 @@ log.info("qaqpa server up", {
   telegram: ctx.tg.simulated ? "fake" : `@${ctx.tg.botUsername()}`, ai: ctx.ai.simulated ? "fake" : "overpay",
 });
 
-async function shutdown() {
-  jobs.stop();
-  await bot?.stop();
+let closing = false;
+async function shutdown(code = 0) {
+  if (closing) return;
+  closing = true;
+  await jobs.stop(); // a run in progress finishes before db.close()
+  await bot?.stop().catch((e) => log.warn("bot stop failed", { error: botError(e) }));
   server.close();
   db.close();
-  process.exit(0);
+  process.exit(code);
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());

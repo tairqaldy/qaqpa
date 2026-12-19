@@ -16,7 +16,8 @@ let inflight: Promise<PublicHealthDTO | null> | null = null;
 async function load(): Promise<PublicHealthDTO | null> {
   try {
     const res = await fetch(`${API_ORIGIN}/api/health`, { cache: "no-store", signal: AbortSignal.timeout(BUDGET_MS) });
-    if (!res.ok) return memo?.h ?? null;
+    // 503 still carries the health JSON: the bot or a job is stale (bot.ok or jobs.ok false), the rest is accurate.
+    if (!res.ok && res.status !== 503) return memo?.h ?? null;
     const h = (await res.json()) as PublicHealthDTO;
     if (!h || (h.network !== "testnet" && h.network !== "mainnet")) return memo?.h ?? null;
     memo = { at: performance.now(), h };

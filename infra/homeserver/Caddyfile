@@ -1,0 +1,69 @@
+# Qaqpa edge: Caddy 2.11.9 (pinned in compose.yaml at the repo root). Plain HTTP on :8080 inside the compose network; compose
+# publishes it on the host's 127.0.0.1:${PORT} only. Tailscale Funnel (or a tailnet device) reaches it there; tailscaled
+# on the home server ends TLS with the node's ts.net certificate. Guide: docs/production.md, sections 3, 4 and 11.
+{
+	admin off
+	servers {
+		# Every hop before the edge is private: tailscaled on Windows, WSL, the Docker bridge. For Funnel requests
+		# tailscaled replaces X-Forwarded-For with the visitor's address (Header.Set, ipn/ipnlocal/serve.go), so the
+		# rightmost untrusted value is the visitor. Tailnet devices could write it themselves; they are ours.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
+	# Caddy's error entries carry the whole request (URI and headers). Pass and deal tokens ride in paths and in
+	# Referer, so the default logger drops both, the same as the access log below.
+	log default {
+		output stdout
+		format filter {
+			request>uri delete
+			request>headers delete
+		}
+	}
+}
+
+:8080 {
+	# tailscaled adds Tailscale-Funnel-Request to every Funnel request and drops copies a client sends. Admin, demo and
+	# dashboard paths are therefore reachable only from tailnet devices (and the admin API still needs ADMIN_TOKEN).
+	# Prefix matches on purpose: /dashboard*, /api/admin*, /api/demo* (Caddy matches the decoded, cleaned path).
+	@funnel_private {
+		header Tailscale-Funnel-Request *
+		path /dashboard* /api/admin* /api/demo*
+	}
+
+	# `route` keeps this literal order. Without it Caddy sorts `respond` after the proxies and the 404 never runs.
+	route {
+		respond @funnel_private 404
+
+		# The API refuses bodies over 16 KB itself; this cap also covers the web.
+		request_body {
+			max_size 64KB
+		}
+
+		# Straight to the API, not through Next's rewrite (it cuts requests at 30 s; an Esep run can take longer).
+		reverse_proxy /api/* server:3101 {
+			# One value, the visitor. The API (TRUST_PROXY=1) keys its rate limits on the last X-Forwarded-For value.
+			header_up X-Forwarded-For {client_ip}
+			header_down X-Content-Type-Options nosniff
+		}
+
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-For {client_ip}
+			# HSTS ignores ports: on the shared ts.net name it would force the home server's other tools to HTTPS.
+			# It comes back with our own domain (docs/production.md, section 8).
+			header_down -Strict-Transport-Security
+		}
+	}
+
+	header -Server
+
+	# Access log: status, duration, client_ip. No URI, no headers (tokens are in paths and Referer).
+	log {
+		output stdout
+		format filter {
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}

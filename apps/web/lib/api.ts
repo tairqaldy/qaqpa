@@ -13,7 +13,7 @@ import type {
   QuoteDTO,
   SummaryDTO,
 } from "./dto";
-import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
+import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { USE_MOCKS } from "./config";
 type Mock = typeof import("./mock-server");
 import { getAdminToken, noteAdminRefused } from "./admin-token";
@@ -123,12 +123,18 @@ export const api = {
       : http<unknown>(`/api/demo/deals/${enc(token)}/simulate`, { method: "POST", body: JSON.stringify({ step }) }),
 
   // ---------- health (public: ok flags and network only, never balances)
-  getHealth: () => (USE_MOCKS ? fromMock((m) => m.getHealth()) : http<PublicHealthDTO>(`/api/health`)),
+  // 503 still carries the health JSON (the bot or a job is stale): read it as data, not as an error.
+  getHealth: () => (USE_MOCKS ? fromMock((m) => m.getHealth()) : fetch(`/api/health`, { cache: "no-store" }).then((r) => {
+    if (!r.ok && r.status !== 503) throw new ApiError("unavailable", `Request failed (${r.status}).`, r.status);
+    return r.json() as Promise<PublicHealthDTO>;
+  }, () => { throw new ApiError("unavailable", "Can't reach the server. Check your connection.", 0); })),
 
   // ---------- creator / operator (Bearer ADMIN_TOKEN, F-DASH-1)
   admin: {
     /** Balances and the Overpay credit (GET /api/admin/health). */
     health: () => (USE_MOCKS ? fromMock((m) => m.getAdminHealth()) : http<HealthDTO>(`/api/admin/health`, { admin: true })),
+    /** Overpay credits: balance, the allowance top-up address, AI spend against deal fees (GET /api/admin/credits). */
+    credits: () => (USE_MOCKS ? fromMock((m) => m.getAdminCredits()) : http<AdminCreditsDTO>(`/api/admin/credits`, { admin: true })),
     /**
      * Sign-in check: one admin GET (the plan list: a plain DB read, no zecd or Overpay call) with a token
      * that is not stored yet. Throws ApiError "unauthorized"

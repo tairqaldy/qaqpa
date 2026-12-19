@@ -148,8 +148,9 @@ export interface HealthDTO extends Flags {
   overpay: { ok: boolean; creditCents: number | null };
 }
 // As built: this full shape is GET /api/admin/health. The public GET /api/health returns
-// { testnet, demo, network, zecd: { ok, height, lag }, escrow: { ok } | null, overpay: { ok } };
-// lag is always null for now. Examples: docs/api-examples/health.json, admin-health.json.
+// { testnet, demo, network, zecd: { ok, height, lag }, escrow: { ok } | null, overpay: { ok },
+//   bot: { ok, lastPollSecAgo } | null, jobs: { ok, stale: string[] } | null };
+// 503 with the same body when bot.ok or jobs.ok is false (long poll or a job stale). lag is always null for now. Examples: docs/api-examples/health.json, admin-health.json.
 
 // The Esep report shape is defined in ai-and-tax.md §5 (EsepReport, validated with zod).
 ```

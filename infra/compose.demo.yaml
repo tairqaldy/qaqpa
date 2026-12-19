@@ -1,0 +1,40 @@
+# Demo override for compose.yaml: the same edge, web and server images, with in-memory wallets, bot and AI.
+# For a private test of the deploy kit (CI, a laptop, the home server on 127.0.0.1). NEVER behind Funnel or any public
+# URL: demo mode opens /api/demo/* (simulated payments) and prints a generated ADMIN_TOKEN if yours is weak. The edge still answers
+# 404 for those paths on Funnel requests, but do not rely on that.
+#
+# -p and COMPOSE_PROJECT_NAME (from the shell or the folder's .env) beat `name:`; never point them at qaqpa: `up` would
+# then replace the live containers. Even then this file never mounts or deletes the live volumes:
+#   - its own project name, qaqpa-demo (a later `name:` wins), so its containers and volumes are not qaqpa's;
+#   - the server keeps its database in its own volume, demo-data, whatever the project name (volumes !override), and
+#     the wallets never start, so `down -v` removes only demo-data;
+#   - the server reads no env file (env_file !reset) and gets empty bot, Overpay and zecd settings, so it never polls
+#     Telegram with the real token (a second poller would stop the live bot with 409) and uses in-memory wallets.
+# Only interpolation still reads .env: PORT, PUBLIC_BASE_URL, and the two RPC passwords the base file insists on
+# (placeholders are fine; the wallets do not start here). Pick a port the live copy does not use:
+#   PORT=3118 PUBLIC_BASE_URL=http://127.0.0.1:3118 docker compose -f compose.yaml -f infra/compose.demo.yaml up -d --build
+#   EXPECT=demo FUNNEL=header PLAN=demo10 infra/smoke.sh http://127.0.0.1:3118
+#   docker compose -f compose.yaml -f infra/compose.demo.yaml down -v
+name: qaqpa-demo
+
+services:
+  server:
+    env_file: !reset []
+    environment:
+      DEMO_MODE: "1"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
+      TELEGRAM_BOT_TOKEN: ""          # empty = the in-memory bot
+      OVERPAY_TOKEN: ""               # empty = the fake AI
+      ZECD_URL: ""                    # empty = in-memory wallets (MemZecd)
+      ESCROW_ZECD_URL: ""
+    depends_on: !reset []
+    networks: !override [default]
+    volumes: !override [demo-data:/data]   # never the live server-data, whatever the project name
+
+  zecd-watch:
+    profiles: [chain]                 # never started by this override
+  zecd-escrow:
+    profiles: [chain]
+
+volumes:
+  demo-data: {}

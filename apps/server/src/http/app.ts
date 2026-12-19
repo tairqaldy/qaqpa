@@ -13,6 +13,8 @@ import * as passes from "@qaqpa/core/passes";
 import * as deals from "@qaqpa/core/deals";
 import * as ledger from "@qaqpa/core/ledger";
 import * as esep from "@qaqpa/core/esep";
+import { creditsAdmin } from "@qaqpa/core/credits";
+import { dealAiCosts } from "@qaqpa/core/terms";
 import { openDemoDeal } from "../demo.ts";
 
 const fail = (code: ConstructorParameters<typeof AppError>[0], message: string) => new AppError(code, message);
@@ -94,6 +96,30 @@ export function publicHealth(h: HealthDTO): PublicHealth {
   };
 }
 
+/**
+ * The process's own loops, for GET /api/health; main.ts wires it. Times are ctx.clock seconds.
+ * bot: null without a bot token. jobs: null when the scheduler does not report its runs.
+ */
+export interface Liveness {
+  bot: { startedAt: number | null; lastPollAt: number | null; stopped: boolean } | null;
+  jobs: { startedAt: number; runs: { name: string; everySec: number; lastRunAt: number | null }[] } | null;
+}
+/** Telegram answers a long poll within 30 s, and grammY retries network errors every 3 s: 2 minutes without one is dead. */
+export const BOT_STALE_SEC = 120;
+/** A job is stale when its last run ended more than 3 periods ago, and never under 2 minutes. */
+export const jobStaleSec = (everySec: number) => Math.max(120, 3 * everySec);
+
+/** The public liveness part of /api/health: ok flags, seconds and job names, nothing else. */
+export function livenessReport(l: Liveness, now: number) {
+  const bot = l.bot && {
+    ok: !l.bot.stopped && (l.bot.startedAt === null || now - (l.bot.lastPollAt ?? l.bot.startedAt) <= BOT_STALE_SEC),
+    lastPollSecAgo: l.bot.lastPollAt === null ? null : now - l.bot.lastPollAt,
+  };
+  const stale = l.jobs ? l.jobs.runs.filter((r) => now - (r.lastRunAt ?? l.jobs!.startedAt) > jobStaleSec(r.everySec)).map((r) => r.name) : [];
+  const jobs = l.jobs && { ok: stale.length === 0, stale };
+  return { ok: (bot?.ok ?? true) && (jobs?.ok ?? true), bot, jobs };
+}
+
 function adminOk(ctx: Ctx, header: string | undefined): boolean {
   const want = ctx.cfg.ADMIN_TOKEN;
   if (!want) return false;
@@ -103,7 +129,7 @@ function adminOk(ctx: Ctx, header: string | undefined): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp(ctx: Ctx): Hono {
+export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): Hono {
   const app = new Hono();
   const now = () => ctx.clock.now();
   const passPostLimit = new Limiter(now, 10);
@@ -161,11 +187,17 @@ export function createApp(ctx: Ctx): Hono {
   // ------------------------------------------------------------ public: plans, passes, health
   // Public health: ok flags, network, zecd height and lag. Balances and the Overpay credit are in /api/admin/health.
   // Cached for 15 s, so a public GET loop cannot keep zecd and Overpay busy.
+  // With liveness wired (main.ts) it adds `bot` and `jobs`, read fresh each time, and answers 503 when either is stale:
+  // the compose healthcheck and the uptime monitor then go red. A dead zecd stays 200 with zecd.ok false.
   let healthCache: { at: number; v: Promise<PublicHealth> } | null = null;
   app.get("/api/health", async (c) => {
     const now = Date.now();
     if (!healthCache || now - healthCache.at > 15_000) healthCache = { at: now, v: ledger.health(ctx).then(publicHealth) };
-    try { return c.json(await healthCache.v); } catch (e) { healthCache = null; throw e; }
+    let h: PublicHealth;
+    try { h = await healthCache.v; } catch (e) { healthCache = null; throw e; }
+    if (!opts.liveness) return c.json(h);
+    const { ok, bot, jobs } = livenessReport(opts.liveness(), ctx.clock.now());
+    return c.json({ ...h, bot, jobs }, ok ? 200 : 503);
   });
   app.get("/api/plans", (c) => c.json(passes.listPlans(ctx)));
   app.get("/api/plans/:slug", (c) => {
@@ -248,6 +280,8 @@ export function createApp(ctx: Ctx): Hono {
 
   // ------------------------------------------------------------ admin (Bearer ADMIN_TOKEN)
   app.get("/api/admin/health", async (c) => c.json(await ledger.health(ctx)));
+  // Overpay credits: balance, the allowance top-up address, AI spend by kind against deal-fee revenue (credits.ts).
+  app.get("/api/admin/credits", async (c) => c.json(await creditsAdmin(ctx)));
   app.get("/api/admin/summary", (c) => {
     const q = parse(z.object({ month: Month }), { month: c.req.query("month") });
     return c.json(ledger.summary(ctx, q.month));
@@ -299,7 +333,8 @@ export function createApp(ctx: Ctx): Hono {
   // acceptedWithoutTelegram: the invite migration found that side accepted on the web without Telegram (db.ts).
   const adminDeals = () => {
     const flagged = new Set(dealsAcceptedWithoutTelegram(ctx.db));
-    return deals.listDealsAdmin(ctx).map((d) => ({ ...d, acceptedWithoutTelegram: flagged.has(d.id) }));
+    const ai = dealAiCosts(ctx);
+    return deals.listDealsAdmin(ctx).map((d) => ({ ...d, acceptedWithoutTelegram: flagged.has(d.id), ai: ai.get(d.id) ?? null }));
   };
   app.get("/api/admin/deals", (c) => c.json(adminDeals()));
   app.post("/api/admin/deals/:id/resolve", async (c) => {

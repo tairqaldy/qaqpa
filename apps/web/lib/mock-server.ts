@@ -5,7 +5,7 @@
 // Everything it produces is labelled simulated, like DEMO_MODE (F-DEMO-1, F-DEAL-14).
 
 import type { CreatePassResponse, DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, PublicHealthDTO, QuoteDTO, SummaryDTO } from "./dto";
-import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
+import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { zatToZec } from "./format";
 
 import passAwaiting from "@/mocks/pass-awaiting.json";
@@ -26,6 +26,7 @@ import summary from "@/mocks/summary.json";
 import ledger from "@/mocks/ledger.json";
 import health from "@/mocks/health.json";
 import adminHealth from "@/mocks/admin-health.json";
+import adminCredits from "@/mocks/admin-credits.json";
 import plans from "@/mocks/plans.json";
 import esepPayload from "@/mocks/esep-payload.json";
 import esepReport from "@/mocks/esep-report.json";
@@ -223,6 +224,8 @@ export const getHealth = (): PublicHealthDTO => clone(health as PublicHealthDTO)
 /** GET /api/admin/health: balances and the Overpay credit (docs/api-examples/admin-health.json). */
 export const getAdminHealth = (): HealthDTO => clone(adminHealth as HealthDTO);
 export const getAdminDeals = (): AdminDealRow[] => clone(adminDeals as AdminDealRow[]);
+/** GET /api/admin/credits in sample mode: the shape of docs/api-examples/overpay-credits.json, simulated, no top-up address. */
+export const getAdminCredits = (): AdminCreditsDTO => clone(adminCredits as AdminCreditsDTO);
 
 const planList: PlanDTO[] = clone(plans as PlanDTO[]);
 export const getPlans = (): PlanDTO[] => clone(planList);

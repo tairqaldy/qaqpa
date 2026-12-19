@@ -1,0 +1,22 @@
+# Build context is the repo root. BuildKit reads this file because it sits next to infra/web.Dockerfile.
+# Next reads apps/web/.env* at build time, so every .env file anywhere stays out of the context.
+.git
+.github
+.loop
+**/.secrets
+**/.env
+**/.env.*
+**/node_modules
+data
+apps/*/data
+**/*.db
+**/*.db-*
+**/.next
+**/dist
+**/tsconfig.tsbuildinfo
+coverage
+brand
+docs
+infra
+packages
+apps/server
