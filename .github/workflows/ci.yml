@@ -5,7 +5,12 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to a pull request cancels its older run; every push to main runs to the end (the submitted commit keeps its result).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # packages/core and apps/server: type check and the vitest "core" project (no network, in-memory wallets)
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -17,5 +22,31 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm typecheck:core
+      - run: pnpm test:core
+
+  # apps/web: route types + tsc, the vitest "web" project, ESLint (errors fail the job, warnings don't),
+  # and a production build on the sample data, so it needs no API.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: typecheck
+        run: pnpm typecheck:web
+      - name: test
+        run: pnpm test:web
+      - name: lint
+        run: pnpm lint:web
+      - name: build (sample data)
+        run: pnpm --filter web build
+        env:
+          NEXT_PUBLIC_USE_MOCKS: "1"
