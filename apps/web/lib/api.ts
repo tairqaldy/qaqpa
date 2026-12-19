@@ -1,13 +1,23 @@
 // The one place the web talks to the backend. Endpoints: spec/architecture.md §7.1 and deals.md §9.
 // With NEXT_PUBLIC_USE_MOCKS=1 every call is answered by lib/mock-server.ts from apps/web/mocks.
 
-import type { DealDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, SummaryDTO } from "./dto";
+import type { DealDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, QuoteDTO, SummaryDTO } from "./dto";
 import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { USE_MOCKS } from "./config";
-import * as mock from "./mock-server";
+type Mock = typeof import("./mock-server");
 import { getAdminToken } from "./admin-token";
 
 export type ApiErrorCode = "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized";
+
+export interface NewPlanInput {
+  slug: string;
+  title: string;
+  priceKzt: string; // "2000.00"
+  periodDays: number | null;
+  graceDays: number;
+  maxPeriods: number;
+  chatId?: string; // default: the server's TELEGRAM_CHANNEL_ID
+}
 
 export class ApiError extends Error {
   constructor(public code: ApiErrorCode, message: string, public status: number) {
@@ -16,12 +26,13 @@ export class ApiError extends Error {
 }
 
 const MOCK_LATENCY_MS = 200;
-async function fromMock<T>(fn: () => T): Promise<T> {
-  await new Promise((r) => setTimeout(r, MOCK_LATENCY_MS));
+/** The mock server is loaded on demand, so production bundles don't carry it or the fixtures. */
+async function fromMock<T>(fn: (mock: Mock) => T): Promise<T> {
+  const [mock] = await Promise.all([import("./mock-server"), new Promise((r) => setTimeout(r, MOCK_LATENCY_MS))]);
   try {
-    return fn();
+    return fn(mock);
   } catch (e) {
-    if (e instanceof mock.MockNotFound) throw new ApiError("not_found", "Nothing at this link.", 404);
+    if (e instanceof Error && e.name === "MockNotFound") throw new ApiError("not_found", "Nothing at this link.", 404);
     if (e instanceof Error && e.message === "conflict") throw new ApiError("conflict", "That already exists.", 409);
     throw new ApiError("unavailable", "Mock failed.", 500);
   }
@@ -59,64 +70,61 @@ const enc = encodeURIComponent;
 
 export const api = {
   // ---------- passes (public)
-  getPass: (token: string) => (USE_MOCKS ? fromMock(() => mock.getPass(token)) : http<PassDTO>(`/api/passes/${enc(token)}`)),
+  getPass: (token: string) => (USE_MOCKS ? fromMock((m) => m.getPass(token)) : http<PassDTO>(`/api/passes/${enc(token)}`)),
 
-  /**
-   * New quote. F-PASS-7 lets the subscriber pick 1, 3 or 12 periods; architecture §7.1 has no body for
-   * this route yet, so `{ periods }` is an OPEN QUESTION for Tair (raised in the PR, not a contract change).
-   */
+  /** New quote for N periods (F-PASS-7). The server returns the quote alone, not the whole pass. */
   requestQuote: (token: string, periods: number) =>
     USE_MOCKS
-      ? fromMock(() => mock.quotePass(token, periods))
-      : http<PassDTO>(`/api/passes/${enc(token)}/quote`, { method: "POST", body: JSON.stringify({ periods }) }),
+      ? fromMock((m) => m.quotePass(token, periods))
+      : http<QuoteDTO>(`/api/passes/${enc(token)}/quote`, { method: "POST", body: JSON.stringify({ periods }) }),
 
   /** DEMO_MODE only (F-DEMO-1). `fraction` < 1 is a mock-only underpayment helper. */
   simulatePayment: (token: string, fraction = 1) =>
     USE_MOCKS
-      ? fromMock(() => mock.simulatePass(token, fraction))
+      ? fromMock((m) => m.simulatePass(token, fraction))
       : http<{ txid: string }>(`/api/demo/simulate`, { method: "POST", body: JSON.stringify({ token }) }),
 
   forgetPass: (token: string) =>
     USE_MOCKS ? fromMock(() => undefined) : http<void>(`/api/passes/${enc(token)}/forget`, { method: "POST" }),
 
   // ---------- deals (public, each side has its own token)
-  getDeal: (token: string) => (USE_MOCKS ? fromMock(() => mock.getDeal(token)) : http<DealDTO>(`/api/deals/${enc(token)}`)),
+  getDeal: (token: string) => (USE_MOCKS ? fromMock((m) => m.getDeal(token)) : http<DealDTO>(`/api/deals/${enc(token)}`)),
 
   simulateDeal: (token: string, step: "payment" | "transfer") =>
     USE_MOCKS
-      ? fromMock(() => mock.simulateDeal(token, step))
+      ? fromMock((m) => m.simulateDeal(token, step))
       : http<unknown>(`/api/demo/deals/${enc(token)}/simulate`, { method: "POST", body: JSON.stringify({ step }) }),
 
   // ---------- health (public)
-  getHealth: () => (USE_MOCKS ? fromMock(mock.getHealth) : http<HealthDTO>(`/api/health`)),
+  getHealth: () => (USE_MOCKS ? fromMock((m) => m.getHealth()) : http<HealthDTO>(`/api/health`)),
 
   // ---------- creator / operator (Bearer ADMIN_TOKEN, F-DASH-1)
   admin: {
     summary: (month: string) =>
-      USE_MOCKS ? fromMock(mock.getSummary) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
-    ledger: (from?: string, to?: string) => {
-      const q = new URLSearchParams();
-      if (from) q.set("from", from);
-      if (to) q.set("to", to);
-      return USE_MOCKS ? fromMock(mock.getLedger) : http<LedgerRowDTO[]>(`/api/admin/ledger?${q}`, { admin: true });
-    },
-    plans: () => (USE_MOCKS ? fromMock(mock.getPlans) : http<PlanDTO[]>(`/api/admin/plans`, { admin: true })),
-    createPlan: (input: Omit<PlanDTO, "joinUrl">) =>
+      USE_MOCKS ? fromMock((m) => m.getSummary()) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
+    /** Both dates are required by the server (YYYY-MM-DD, inclusive). */
+    ledger: (from: string, to: string) =>
       USE_MOCKS
-        ? fromMock(() => mock.createPlan(input))
+        ? fromMock((m) => m.getLedger())
+        : http<LedgerRowDTO[]>(`/api/admin/ledger?${new URLSearchParams({ from, to })}`, { admin: true }),
+    plans: () => (USE_MOCKS ? fromMock((m) => m.getPlans()) : http<PlanDTO[]>(`/api/admin/plans`, { admin: true })),
+    /** Body as apps/server validates it: price as a tenge string, period in days or null for lifetime. */
+    createPlan: (input: NewPlanInput) =>
+      USE_MOCKS
+        ? fromMock((m) => m.createPlan(input))
         : http<PlanDTO>(`/api/admin/plans`, { method: "POST", body: JSON.stringify(input), admin: true }),
-    deals: () => (USE_MOCKS ? fromMock(mock.getAdminDeals) : http<AdminDealRow[]>(`/api/admin/deals`, { admin: true })),
+    deals: () => (USE_MOCKS ? fromMock((m) => m.getAdminDeals()) : http<AdminDealRow[]>(`/api/admin/deals`, { admin: true })),
     esepPayload: (p: { from: string; to: string; regime: string; lang: string }) =>
       USE_MOCKS
-        ? fromMock(() => mock.getEsepPayload(p))
+        ? fromMock((m) => m.getEsepPayload(p))
         : http<EsepPayload>(`/api/admin/esep/payload?${new URLSearchParams(p)}`, { admin: true }),
     esepReport: (p: { from: string; to: string; regime: string; lang: string }) =>
       USE_MOCKS
-        ? fromMock(() => mock.getEsepRun(p))
+        ? fromMock((m) => m.getEsepRun(p))
         : http<EsepRun>(`/api/admin/esep/report`, { method: "POST", body: JSON.stringify(p), admin: true }),
     /** CSV text for download (F-ESEP-5). */
     exportCsv: async (from: string, to: string) => {
-      if (USE_MOCKS) return fromMock(mock.ledgerCsv);
+      if (USE_MOCKS) return fromMock((m) => m.ledgerCsv());
       const t = getAdminToken();
       const res = await fetch(`/api/admin/export.csv?${new URLSearchParams({ from, to })}`, {
         headers: t ? { authorization: `Bearer ${t}` } : {},

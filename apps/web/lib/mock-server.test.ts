@@ -50,7 +50,7 @@ describe("fixtures (api-contract §3)", () => {
 
 describe("quotes (F-PASS-7)", () => {
   it("multiplies the per-period amount exactly and refreshes the expiry", () => {
-    const q = mock.quotePass("demo", 3).quote;
+    const q = mock.quotePass("demo", 3);
     expect(q.periods).toBe(3);
     expect(q.zat).toBe("1898298");
     expect(q.zec).toBe("0.01898298");
@@ -59,8 +59,8 @@ describe("quotes (F-PASS-7)", () => {
     expect(q.expiresAt).toBe("2026-12-19T12:00:00Z");
   });
   it("caps periods at maxPeriods and lifetime at one", () => {
-    expect(mock.quotePass("demo", 99).quote.periods).toBe(12);
-    expect(mock.quotePass("demo-lifetime", 3).quote.periods).toBe(1);
+    expect(mock.quotePass("demo", 99).periods).toBe(12);
+    expect(mock.quotePass("demo-lifetime", 3).periods).toBe(1);
   });
 });
 

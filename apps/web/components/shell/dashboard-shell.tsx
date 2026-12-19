@@ -91,8 +91,16 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const token = useSyncExternalStore(subscribeAdminToken, getAdminToken, () => null);
   const authed = USE_MOCKS || Boolean(token);
 
-  if (!hydrated) return null;
-  if (!authed) return <SignIn onDone={() => {}} />;
+  // Next's instant-navigation check needs {children} in every branch, so the page is always
+  // rendered: hidden until sign-in, and remounted (fresh load) when the token changes.
+  if (!authed) {
+    return (
+      <>
+        {hydrated && <SignIn onDone={() => {}} />}
+        <div hidden key="signed-out">{children}</div>
+      </>
+    );
+  }
 
   const footer = (
     <div className="mt-auto grid gap-3 pt-6">
@@ -139,7 +147,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </Sheet>
         </div>
 
-        <main className="mx-auto grid w-full max-w-[1200px] content-start gap-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main key={token ?? "mock"} className="mx-auto grid w-full max-w-[1200px] content-start gap-5 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
       </div>
     </div>
   );

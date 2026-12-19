@@ -38,7 +38,7 @@ export function usePoll<T>(load: () => Promise<T>, keepPolling: (data: T) => boo
 
   useEffect(() => {
     if (beat === 0) return; // first load still running
-    if (error?.code === "not_found") return;
+    if (error?.code === "not_found" || error?.code === "unauthorized") return;
     if (data !== null && !error && !keepRef.current(data)) return;
     const t = setTimeout(() => {
       if (typeof document !== "undefined" && document.hidden) setBeat((b) => b + 1);

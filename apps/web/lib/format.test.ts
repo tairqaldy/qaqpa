@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  durationLabel,
   formatCountdown,
   formatDate,
   formatDateTime,
@@ -31,21 +32,21 @@ describe("formatKzt", () => {
 });
 
 describe("formatZec", () => {
-  it("keeps every digit of the string and uses a decimal comma", () => {
-    expect(formatZec("0.00632766")).toBe("0,00632766");
-    expect(plain(formatZec("0.05", { unit: true }))).toBe("0,05 ZEC");
+  it("keeps every digit of the string and uses a decimal dot, like wallets", () => {
+    expect(formatZec("0.00632766")).toBe("0.00632766");
+    expect(plain(formatZec("0.05", { unit: true }))).toBe("0.05 ZEC");
   });
   it("trims trailing zeros but respects minDecimals", () => {
-    expect(formatZec("0.0500")).toBe("0,05");
-    expect(formatZec("1", { minDecimals: 2 })).toBe("1,00");
-    expect(formatZec("0.0495", { minDecimals: 4 })).toBe("0,0495");
+    expect(formatZec("0.0500")).toBe("0.05");
+    expect(formatZec("1", { minDecimals: 2 })).toBe("1.00");
+    expect(formatZec("0.0495", { minDecimals: 4 })).toBe("0.0495");
   });
   it("groups large integer parts", () => {
-    expect(plain(formatZec("12345.5"))).toBe("12 345,5");
+    expect(plain(formatZec("12345.5"))).toBe("12 345.5");
   });
   it("does not go through floats", () => {
-    expect(formatZec("0.30372768")).toBe("0,30372768");
-    expect(formatZec("123456789.12345678").endsWith(",12345678")).toBe(true);
+    expect(formatZec("0.30372768")).toBe("0.30372768");
+    expect(formatZec("123456789.12345678").endsWith(".12345678")).toBe(true);
   });
 });
 
@@ -95,6 +96,14 @@ describe("periods (F-PASS-7, F-PASS-9)", () => {
     expect(periodLabel(12, 30)).toBe("12 months");
     expect(periodLabel(1, null)).toBe("Forever");
     expect(periodLabel(2, 7)).toBe("14 days");
+    // the server's demo plan: 600 s periods
+    expect(periodLabel(1, 600 / 86400)).toBe("10 minutes");
+    expect(periodLabel(3, 600 / 86400)).toBe("30 minutes");
+    expect(periodLabel(1, 0.5)).toBe("12 hours");
+  });
+  it("says None for a zero grace period", () => {
+    expect(durationLabel(0)).toBe("None");
+    expect(durationLabel(120 / 86400)).toBe("2 minutes");
   });
 });
 
