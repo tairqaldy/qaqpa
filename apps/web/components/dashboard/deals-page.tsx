@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { DealStatus, HealthDTO } from "@/lib/dto";
 import type { AdminDealRow } from "@/lib/view-types";
-import { formatDateTime, formatZec } from "@/lib/format";
+import { formatDateTime, formatZec, zatToZec } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PageHead } from "@/components/shell/dashboard-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
@@ -33,6 +33,13 @@ function statusTone(s: DealStatus) {
   return "border-stroke text-ink-3";
 }
 
+// The admin list has no free-text terms (they stay in the bot chat), so rows are named by kind.
+const KIND_LABEL: Record<AdminDealRow["kind"], string> = {
+  tg_channel: "Channel sale",
+  tg_username: "Username sale",
+  service: "Service",
+};
+
 type Filter = "all" | "open" | "disputed" | "closed";
 
 export function DealsPage() {
@@ -41,7 +48,8 @@ export function DealsPage() {
   const [filter, setFilter] = useState<Filter>("all");
 
   const rows = useMemo(() => {
-    const list = [...(data?.[0] ?? [])].sort((a, b) => Number(b.disputed) - Number(a.disputed) || b.createdAt.localeCompare(a.createdAt));
+    const disputed = (d: AdminDealRow) => (d.status === "disputed" ? 1 : 0);
+    const list = [...(data?.[0] ?? [])].sort((a, b) => disputed(b) - disputed(a) || b.createdAt.localeCompare(a.createdAt));
     return list.filter((d) =>
       filter === "all" ? true : filter === "open" ? OPEN.has(d.status) : filter === "disputed" ? d.status === "disputed" : !OPEN.has(d.status),
     );
@@ -95,8 +103,11 @@ export function DealsPage() {
                 <TableRow key={d.id}>
                   <TableCell className="font-mono whitespace-nowrap">#{d.id}</TableCell>
                   <TableCell className="max-w-[280px]">
-                    <span className="block truncate">{d.what}</span>
-                    <span className="text-xs text-ink-3">{d.kind === "service" ? "Service" : d.kind === "tg_channel" ? "Channel" : "Username"} · {formatDateTime(d.createdAt)}</span>
+                    <span className="block truncate">{KIND_LABEL[d.kind]}</span>
+                    <span className="text-xs text-ink-3">
+                      Opened {formatDateTime(d.createdAt)}
+                      {d.lateZat !== "0" && <span className="text-warn"> · late payment {formatZec(zatToZec(d.lateZat))} ZEC to refund</span>}
+                    </span>
                   </TableCell>
                   <TableCell>
                     <span className={cn("inline-block rounded-full border px-2 py-0.5 font-mono text-[10.5px] tracking-[0.04em] whitespace-nowrap uppercase", statusTone(d.status))}>
@@ -105,7 +116,7 @@ export function DealsPage() {
                   </TableCell>
                   <TableCell className="text-right font-mono num">{formatZec(d.priceZec)}</TableCell>
                   <TableCell className={cn("text-right font-mono num", d.status === "released" ? "text-gold-ink" : "text-ink-2")}>{formatZec(d.feeZec)}</TableCell>
-                  <TableCell className="whitespace-nowrap text-ink-2">{formatDateTime(d.deliverBy)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-ink-2">{d.deliverBy ? formatDateTime(d.deliverBy) : "—"}</TableCell>
                 </TableRow>
               ))}
               {rows.length === 0 && (
