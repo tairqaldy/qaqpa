@@ -62,7 +62,7 @@ Two people in Telegram agree a deal: a channel with its @username, a personal us
 | F-DEAL-15 | Ledger: deal fees appear as the operator's income in Esep (₸ at the NBK rate on the release day). Sellers can export their own deal income from their deal page | P1 |
 | F-DEAL-16 | `tg_username` kind (§3) | P1 |
 | F-DEAL-17 | Disputes: "Problem" opens a dispute. Both sides write their version, and the AI writes a neutral summary from the deal timeline. The operator presses Release or Refund in the dashboard. **The AI never decides** | P1 |
-| F-DEAL-18 | Retention: forget Telegram IDs and addresses `DATA_RETENTION_DAYS` after a deal closes; keep amounts, txids and the timeline. *As built:* released and refunded deals lose both addresses once the payout is confirmed; expired and cancelled deals lose the seller's payout address but keep the buyer's refund address and the address index for a late refund | P1 |
+| F-DEAL-18 | Retention: forget Telegram IDs and addresses `DATA_RETENTION_DAYS` after a deal closes; keep amounts, txids and the timeline. *As built:* released and refunded deals lose both addresses once the payout is confirmed; expired and cancelled deals lose the seller's payout address but keep the buyer's refund address and the address index for a late refund. `RETENTION_TEXT_DAYS` (30) after the deal ends, the deposits' memos, the seller's delivery note and the dispute text are cleared; the dispute record keeps its date and which side opened it | P1 |
 | F-DEAL-19 | Non-custodial 2-of-3 FROST; Fragment usernames; seller reputation by completed deals (counts, not names) | P2 |
 
 ## 5. User stories (acceptance criteria)

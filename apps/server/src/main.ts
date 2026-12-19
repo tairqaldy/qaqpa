@@ -6,7 +6,7 @@ import { openDb, reportDealsAcceptedWithoutTelegram } from "@qaqpa/core/db";
 import { consoleLogger, systemClock, type Ctx, type ZecdClient } from "@qaqpa/core/ports";
 import { MemZecd } from "@qaqpa/core/mem-zecd";
 import { FakeTelegram } from "@qaqpa/core/fake-telegram";
-import { createZecdClient } from "@qaqpa/core/zecd";
+import { assertZecdNetworks, createZecdClient } from "@qaqpa/core/zecd";
 import { createRates } from "@qaqpa/core/rates";
 import { createOverpay, createFakeOverpay } from "@qaqpa/core/overpay";
 import { reportForeignPayouts } from "@qaqpa/core/deals";
@@ -35,6 +35,9 @@ const ctx: Ctx = {
     ? createOverpay({ baseUrl: cfg.OVERPAY_BASE_URL, token: cfg.OVERPAY_TOKEN, model: cfg.OVERPAY_MODEL, maxCentsPerCall: cfg.OVERPAY_MAX_CENTS_PER_CALL })
     : createFakeOverpay(),
 };
+
+// A zecd on the wrong network (a mainnet wallet behind NETWORK=testnet, or the reverse) must never hand out an address.
+try { await assertZecdNetworks(ctx); } catch (e) { log.error("startup refused", { error: (e as Error).message }); process.exit(1); }
 
 // A bot that cannot start or loses the poll ends the process with code 1: Docker (`restart: unless-stopped`) or
 // another supervisor starts it again. Without one (pnpm on the Mac), restart it by hand.

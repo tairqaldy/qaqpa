@@ -209,3 +209,18 @@ Fixtures to cover in `apps/web/mocks/`: every `PassStatus`, a lifetime pass, an 
 ## 4. Live updates
 
 The checkout and deal pages poll `GET` every 3 s while the status can still change (`awaiting`, `seen`, `partial`, `awaiting_payment`, `funded`, `awaiting_transfer`, `releasing`, `refunding`), and stop otherwise. No websockets for the hackathon.
+
+## 5. Esep for hire (*as built*, gap G9b)
+
+Logic in `packages/core/src/reports.ts`, pages `/esep` and `/esep/r/<token>`, bot `/esep`. Anyone uploads a list of received payments (date and ZEC amount only), pays one report (`ESEP_REPORT_PRICE_ZAT`, default 100000 zat = 0.001 TAZ on testnet) and gets an Esep draft for an accountant.
+
+| Route | Body / answer |
+| --- | --- |
+| `GET /api/esep/info` | price, `maxRows` 500, `maxDays` 31, `keepDays` 7, `unpaidHours` 2, `maxCsvChars` 15500, `maxZec` 100000 |
+| `POST /api/esep/orders` | `{ csv, regime: "self_employed" \| "simplified" \| "general", lang, from?, to? }` → `{ token, number, url }`. `csv` is `YYYY-MM-DD,amount` lines; refused per line (formula cells, bad, future or > 365-day-old dates, negative or zero amounts, > 500 rows, > 31 days). 10 per minute per IP, its own bucket. 503 `unavailable` when 1000 orders made in the last hour still wait for payment. |
+| `GET /api/esep/orders/:token` | `ReportOrderDTO` (reports.ts): status `awaiting \| seen \| partial \| paid \| running \| done \| failed \| expired`, `pay` (ZIP-321 URI, memo `Esep report N`), `payload` (exactly what the AI sees), `report`, `problem: "queued" \| "retrying" \| "failed" \| null`, `deleteAt`, `keepDays`, `unpaidHours`. Polled every 3 s while `awaiting`, `seen`, `partial`, `paid` or `running`. |
+| `POST /api/demo/esep/:token/pay` | DEMO_MODE with the in-memory wallet only: a simulated payment of what is left. |
+| `GET /api/admin/esep/reports` | Admin: order counts, revenue at report addresses (zat, USD cents) against the Overpay spend of report runs, last 20 orders. No tokens, addresses or rows. |
+| `POST /api/admin/esep/reports/:number/retry` | Admin: a `failed` order whose rows are not deleted yet runs again (409 otherwise). |
+
+Address indexes: report orders use the watch wallet at `ADDRESS_INDEX_OFFSET + 2,000,000 + n`, above the 1,000,000-wide span that passes and `db.ts nextAddressIndex` look at, so pass numbers never move; a payment there is the operator's "other income" in the ledger. Retention: the rows, the payload and the report are deleted 7 days after the report (or the failure); an unpaid order closes after 2 hours and one whose payment never confirms after 6 hours, losing its rows; the `ai_runs` row of a report run (kind `esep_report`) keeps the cost and no payload hash or output. Report runs start only while the last hour's AI spend is under half of `AI_MAX_CENTS_PER_HOUR`.

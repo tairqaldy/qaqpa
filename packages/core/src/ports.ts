@@ -22,7 +22,15 @@ export interface ZecdReceive {
   blockHeight: number | null;
   /** Block time, Unix seconds (listsinceblock `blocktime`, Bitcoin Core's field); absent when zecd leaves it out or unmined. */
   blockTime?: number | null;
+  /** Value pool of the note as zecd reports it (listsinceblock `pool`: "ironwood" for every 19 Dec testnet payment,
+   * docs/api-examples/ironwood); absent when zecd leaves it out. */
+  pool?: string | null;
 }
+
+/** getblockchaininfo in zecd (src/rpc/blockchain.rs): `blocks` is the wallet's fully scanned height, `headers` the
+ * backend's chain tip (zecd falls back to `blocks` while it knows no tip yet). Either null when zecd leaves it out.
+ * `chain`: zecd's network name ("main", "test", "regtest"), for the startup network check (G22); null or absent when unknown. */
+export interface ZecdChainInfo { scanned: number | null; tip: number | null; chain?: string | null }
 
 export interface ZecdSendOutput { address: string; zat: number; memo: string }
 
@@ -52,6 +60,14 @@ export interface ZecdClient {
   /** The address and, for a unified address, each of its receivers encoded alone: every form a sent note's address can take. */
   receiversOf(address: string): Promise<string[]>;
   spendableZat(): Promise<number>;
+  /** Scanned height and chain tip, for the scan lag in /api/health. Optional: a client without it reports no lag. */
+  chainInfo?(): Promise<ZecdChainInfo>;
+  /**
+   * Transparent inputs of a transaction (getrawtransaction verbose `vin`, coinbase entries left out): above 0 means a
+   * transparent address paid into it, so that address and the amount it moved are public. null when zecd cannot tell
+   * (unknown transaction, method missing). Optional.
+   */
+  transparentInputs?(txid: string): Promise<number | null>;
   readonly simulated: boolean;
 }
 

@@ -35,6 +35,7 @@ export const ConfigSchema = z.object({
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
   OVERPAY_MODEL: str("openai/gpt-5-mini"),
   OVERPAY_MAX_CENTS_PER_CALL: int(5),
+  ESEP_REPORT_PRICE_ZAT: int(100000), // Esep for hire (reports.ts): price of one report, 0.001 ZEC (TAZ on testnet)
   AI_MAX_CENTS_PER_HOUR: int(100), // global cap on AI spend (ai_runs.cost_cents) in any hour; deal drafts stop above it
 
   DEFAULT_LANG: z.enum(["ru", "en", "kk"]).default("ru"),
@@ -57,6 +58,8 @@ export const ConfigSchema = z.object({
   // refreshed only for funded deals, so a higher value would never be reached.
   FUND_NOTIFY_CONFS: z.coerce.number().int().min(1).max(3).default(3),
   DATA_RETENTION_DAYS: int(30),
+  RETENTION_PARTIAL_DAYS: int(30), // a partly paid pass forgets its Telegram ids this long after its last activity (retention.ts)
+  RETENTION_TEXT_DAYS: int(30),    // payment memos, delivery notes and dispute text go this long after a pass or deal closes
 
   POLL_INTERVAL_SEC: int(10),
 });

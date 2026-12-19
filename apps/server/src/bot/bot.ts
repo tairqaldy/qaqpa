@@ -4,6 +4,7 @@ import type { Ctx } from "@qaqpa/core/ports";
 import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handlePassCallback, handleText, handleWelcomeCallback } from "./handlers.ts";
 import { handleBotAdded, handleSetupCallback } from "./setup.ts";
 import { applyProfile } from "./profile.ts";
+import { handleEsepCommand } from "./report-flow.ts";
 
 export const ALLOWED_UPDATES = ["chat_join_request", "chat_member", "my_chat_member", "message", "callback_query"] as const;
 
@@ -70,6 +71,7 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
   priv.command("deals", async (c) => { const i = who(c); if (i) await handleDeals(ctx, i); });
   priv.command("cancel", async (c) => { const i = who(c); if (i) await handleCancel(ctx, i); });
   priv.command("help", async (c) => { const i = who(c); if (i) await handleHelp(ctx, i); });
+  priv.command("esep", async (c) => { const i = who(c); if (i) await handleEsepCommand(ctx, i); });
   priv.on("message:text", async (c) => {
     const i = who(c);
     if (i && !c.message.text.startsWith("/")) await handleText(ctx, { ...i, text: c.message.text });

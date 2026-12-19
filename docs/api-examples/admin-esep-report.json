@@ -106,5 +106,10 @@
   },
   "costCents": 0,
   "simulated": true,
-  "fallback": false
+  "fallback": false,
+  "attempts": 1,
+  "problem": null,
+  "repaired": [],
+  "usage": null,
+  "model": "fake-overpay"
 }

@@ -14,7 +14,9 @@
       "stale": false
     },
     "confirmations": 3,
-    "simulated": true
+    "simulated": true,
+    "pool": null,
+    "transparentFunded": null
   },
   {
     "at": "2026-12-19T10:00:12Z",
@@ -31,7 +33,9 @@
       "stale": false
     },
     "confirmations": 3,
-    "simulated": true
+    "simulated": true,
+    "pool": null,
+    "transparentFunded": null
   },
   {
     "at": "2026-12-19T10:00:30Z",
@@ -48,6 +52,8 @@
       "stale": true
     },
     "confirmations": 1,
-    "simulated": true
+    "simulated": true,
+    "pool": null,
+    "transparentFunded": null
   }
 ]

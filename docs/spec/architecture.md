@@ -348,6 +348,8 @@ ESCROW_MAX_OPEN_ZAT=300000000
 ESCROW_PAY_WINDOW_SEC=3600
 ESCROW_ACCEPT_WINDOW_SEC=172800     # demo: 120
 DATA_RETENTION_DAYS=30
+RETENTION_PARTIAL_DAYS=30           # partly paid passes forget Telegram ids after this much quiet
+RETENTION_TEXT_DAYS=30              # memos, delivery notes, dispute text: this long after a pass or deal closes
 ```
 
 `.env` is git-ignored. Real keys, the UFVK, the bot token and the Overpay key live only in `.env` on the machine that runs the stack. The escrow wallet's seed is not in `.env` at all: it lives in the `zecd-escrow` volume and on Tair's offline note.

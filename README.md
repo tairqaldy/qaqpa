@@ -51,7 +51,7 @@ Details and the reasoning: [docs/zcash.md](docs/zcash.md).
 | Party | Sees | Does not see |
 | --- | --- | --- |
 | Anyone on the chain | A shielded transaction and its fee; for a payment from a transparent address, also that address and the amount | Receiver and memo; sender and amount too, when paid from a shielded balance |
-| The creator's Qaqpa server | Pass number, amount, time; the subscriber's Telegram ID from the join request until the pass expires (a never-paid pass: until 30 days after its last activity; a partially paid pass: until it is paid in full and then expires, or the operator clears it by hand; no job clears it) | The payer's wallet, address or other transactions |
+| The creator's Qaqpa server | Pass number, amount, time; the subscriber's Telegram ID from the join request until the pass expires (a never-paid or partly paid pass: until 30 days after its last activity; a partly paid pass keeps its credit, reachable only through its pass link; a new join request after that starts a new pass at full price); in its database, payment memos, delivery notes and dispute text until 30 days after the pass or deal closes, while amounts, dates and txids stay for the books (zecd's wallet on the same server keeps every memo) | The payer's wallet, address or other transactions |
 | Telegram | Channel membership and the bot's messages: exact ZEC and tenge amounts, the pass or deal address, when a payment was seen, deal prices and payout txids, and any address a user types into the chat | Which wallet sent a payment |
 | The AI model (through Overpay) | Payment rows and totals for the month; the text a user types to describe a deal | Addresses, transaction ids, Telegram ids, memos |
 

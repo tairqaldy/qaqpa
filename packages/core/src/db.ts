@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { migrateReports } from "./reports.ts";
 
 export type Db = DatabaseSync;
 type Param = null | number | bigint | string;
@@ -30,13 +31,20 @@ function migrate(db: Db): void {
   }
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS deals_invite_code ON deals(invite_code)");
   const receiptCols = all<{ name: string }>(db, "PRAGMA table_info(receipts)").map((c) => c.name);
-  if (!receiptCols.includes("historical")) {
-    // 1 = paid before this database existed, found by its first full-history poll (receipts.ts); never income here.
-    try { db.exec("ALTER TABLE receipts ADD COLUMN historical INTEGER NOT NULL DEFAULT 0"); } catch (e) {
-      if (!/duplicate column/i.test(String((e as Error).message))) throw e;
+  const addReceiptColumn = (name: string, ddl: string) => {
+    if (receiptCols.includes(name)) return;
+    try { db.exec(`ALTER TABLE receipts ADD COLUMN ${name} ${ddl}`); } catch (e) {
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e; // another process added it first
     }
-  }
+  };
+  // 1 = paid before this database existed, found by its first full-history poll (receipts.ts); never income here.
+  addReceiptColumn("historical", "INTEGER NOT NULL DEFAULT 0");
+  // The note's value pool as zecd lists it; rows from before the column get it from receipts.ts backfillPools.
+  addReceiptColumn("pool", "TEXT");
+  // Transparent inputs of the paying transaction (receipts.ts checkTransparentInputs); NULL = not checked yet.
+  addReceiptColumn("transparent_in", "INTEGER");
   migrateDealInvites(db);
+  migrateReports(db);
   installTag(db);
   recordCreatedAt(db);
 }

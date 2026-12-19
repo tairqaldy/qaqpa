@@ -13,6 +13,8 @@ import * as passes from "@qaqpa/core/passes";
 import * as deals from "@qaqpa/core/deals";
 import * as ledger from "@qaqpa/core/ledger";
 import * as esep from "@qaqpa/core/esep";
+import { reconcile } from "@qaqpa/core/reconcile";
+import * as reports from "@qaqpa/core/reports";
 import { creditsAdmin } from "@qaqpa/core/credits";
 import { dealAiCosts } from "@qaqpa/core/terms";
 import { openDemoDeal } from "../demo.ts";
@@ -27,7 +29,7 @@ const EsepIn = Range.extend({ regime: z.enum(["self_employed", "simplified", "ge
 const Periods = z.number().int().min(1).max(120);
 const ZecAmount = z.string().regex(/^\d{1,8}(\.\d{1,8})?$/, "Use ZEC like 0.05");
 
-/** Largest request body the API reads; every real body is well under 2 KB. */
+/** Largest request body the API reads: an Esep upload (reports.ts REPORT_MAX_CSV_CHARS) fits; every other body is under 2 KB. */
 export const MAX_BODY_BYTES = 16 * 1024;
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
@@ -133,6 +135,7 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
   const app = new Hono();
   const now = () => ctx.clock.now();
   const passPostLimit = new Limiter(now, 10);
+  const esepPostLimit = new Limiter(now, 10);
   const postLimit = new Limiter(now, 30);
   const authFailLimit = new Limiter(now, 30);
 
@@ -143,12 +146,13 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
 
   const ipOf = (c: Context) => clientIp(c, ctx.cfg.TRUST_PROXY);
 
-  // Rate limits: POST /api/passes 10/min, every other POST 30/min (demo routes included), per client IP.
+  // Rate limits: POST /api/passes 10/min, POST /api/esep/orders 10/min (its own bucket), every other POST 30/min (demo
+  // routes included), per client IP.
   app.use("/api/*", async (c, next) => {
     if (c.req.method === "POST") {
       const ip = ipOf(c);
-      const isPass = c.req.path === "/api/passes";
-      const ok = isPass ? passPostLimit.hit(ip) : postLimit.hit(ip);
+      const limit = c.req.path === "/api/passes" ? passPostLimit : c.req.path === "/api/esep/orders" ? esepPostLimit : postLimit;
+      const ok = limit.hit(ip);
       if (!ok) return c.json(err("rate_limited", "Too many requests, try again in a minute"), 429);
     }
     await next();
@@ -262,7 +266,26 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     return c.json(await freshDeal(t));
   });
 
+  // ------------------------------------------------------------ public: Esep for hire (reports.ts)
+  app.get("/api/esep/info", (c) => c.json(reports.reportInfo(ctx)));
+  app.post("/api/esep/orders", async (c) => {
+    const b = parse(z.object({
+      csv: z.string().min(1).max(reports.REPORT_MAX_CSV_CHARS),
+      regime: z.enum(["self_employed", "simplified", "general"]),
+      lang: z.enum(["ru", "en", "kk"]),
+      from: Date10.optional(),
+      to: Date10.optional(),
+    }), await body(c));
+    return c.json(await reports.createReportOrder(ctx, b));
+  });
+  app.get("/api/esep/orders/:token", (c) => {
+    const dto = reports.getReportOrderDTO(ctx, c.req.param("token"));
+    if (!dto) throw fail("not_found", "Report not found");
+    return c.json(dto);
+  });
+
   // ------------------------------------------------------------ demo (DEMO_MODE only)
+  app.post("/api/demo/esep/:token/pay", (c) => c.json(reports.simulateReportPayment(ctx, c.req.param("token"))));
   app.post("/api/demo/simulate", async (c) => {
     const b = parse(z.object({ token: z.string().min(1).max(128), zec: ZecAmount.optional() }), await body(c));
     return c.json(passes.simulatePassPayment(ctx, b.token, b.zec));
@@ -280,6 +303,13 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
 
   // ------------------------------------------------------------ admin (Bearer ADMIN_TOKEN)
   app.get("/api/admin/health", async (c) => c.json(await ledger.health(ctx)));
+  // Esep for hire: report revenue against Overpay spend; a failed report runs again (reports.ts).
+  app.get("/api/admin/esep/reports", (c) => c.json(reports.reportsAdmin(ctx)));
+  app.post("/api/admin/esep/reports/:number/retry", (c) => {
+    const n = Number(c.req.param("number"));
+    if (!Number.isSafeInteger(n) || n < 1) throw fail("invalid", "number: invalid report number");
+    return c.json(reports.retryReportOrder(ctx, n));
+  });
   // Overpay credits: balance, the allowance top-up address, AI spend by kind against deal-fee revenue (credits.ts).
   app.get("/api/admin/credits", async (c) => c.json(await creditsAdmin(ctx)));
   app.get("/api/admin/summary", (c) => {
@@ -290,6 +320,11 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
   app.get("/api/admin/ledger", (c) => {
     const r = rangeQ(c);
     return c.json(ledger.ledgerRows(ctx, r.from, r.to));
+  });
+  // The month's (or a range's) received outputs in the watch-only wallet against the ledger, output by output (reconcile.ts).
+  app.get("/api/admin/reconcile", async (c) => {
+    const month = c.req.query("month");
+    return c.json(await reconcile(ctx, month !== undefined ? { month } : { from: c.req.query("from") ?? "", to: c.req.query("to") ?? "" }));
   });
   app.get("/api/admin/plans", (c) => c.json(passes.listPlans(ctx)));
   app.post("/api/admin/plans", async (c) => {
@@ -322,12 +357,15 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     const b = parse(EsepIn, await body(c));
     return c.json(await esep.runEsepReport(ctx, b));
   });
+  // ?format=auditor: date, txid, block height, pool and ZEC for an accountant with the viewing key (ledger.ts auditorCsv).
   app.get("/api/admin/export.csv", (c) => {
     const r = rangeQ(c);
-    const csv = ledger.ledgerCsv(ctx, r.from, r.to);
+    const auditor = c.req.query("format") === "auditor";
+    const csv = auditor ? ledger.auditorCsv(ctx, r.from, r.to) : ledger.ledgerCsv(ctx, r.from, r.to);
     return c.body(csv, 200, {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="qaqpa-ledger-${r.from}_${r.to}.csv"`,
+      "Content-Disposition": `attachment; filename="qaqpa-${auditor ? "auditor" : "ledger"}-${r.from}_${r.to}.csv"`,
+      "Cache-Control": "no-store",
     });
   });
   // acceptedWithoutTelegram: the invite migration found that side accepted on the web without Telegram (db.ts).

@@ -50,8 +50,8 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
   let historical = 0;
   tx(ctx.db, () => {
     for (const r of receipts) {
-      const existing = one<{ confirmations: number; applied: number; pass_id: number | null; deal_id: number | null }>(ctx.db,
-        "SELECT confirmations, applied, pass_id, deal_id FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
+      const existing = one<{ confirmations: number; applied: number; pass_id: number | null; deal_id: number | null; pool: string | null }>(ctx.db,
+        "SELECT confirmations, applied, pass_id, deal_id, pool FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
       if (r.confirmations < 0) {
         if (existing && !existing.applied) {
           run(ctx.db, "DELETE FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
@@ -67,7 +67,9 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
         continue;
       }
       const blockTime = validBlockTime(r.blockTime);
+      const pool = validPool(r.pool);
       if (existing) {
+        if (existing.pool === null && pool !== null) run(ctx.db, "UPDATE receipts SET pool = ? WHERE wallet = ? AND txid = ? AND vout = ?", pool, wallet, r.txid, r.vout);
         if (existing.confirmations !== r.confirmations) {
           run(ctx.db,
             "UPDATE receipts SET confirmations = ?, block_height = COALESCE(?, block_height), mined_at = CASE WHEN ? >= 1 THEN COALESCE(?, mined_at, ?) ELSE mined_at END WHERE wallet = ? AND txid = ? AND vout = ?",
@@ -83,8 +85,8 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
       const minedAt = blockTime ?? now - (r.confirmations - 1) * BLOCK_SPACING_SEC;
       const old = full && o.passId === null && o.dealId === null && r.confirmations >= 1 && minedAt < createdAt ? 1 : 0;
       run(ctx.db,
-        "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, block_height, seen_at, mined_at, memo, applied, historical) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        wallet, r.txid, r.vout, r.addrIndex, o.passId, o.dealId, r.zat, r.confirmations, r.blockHeight, now, r.confirmations >= 1 ? blockTime ?? now : null, old ? null : r.memo, old, old);
+        "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, block_height, seen_at, mined_at, memo, applied, historical, pool) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        wallet, r.txid, r.vout, r.addrIndex, o.passId, o.dealId, r.zat, r.confirmations, r.blockHeight, now, r.confirmations >= 1 ? blockTime ?? now : null, old ? null : r.memo, old, old, pool);
       historical += old;
       upserted++;
     }
@@ -93,10 +95,100 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
       if (floor !== null) ctx.log.info("wallet has history from another database: new address indexes start above the floor", { wallet, floor });
     }
     kvSet(ctx.db, key, lastblock);
+    if (full) kvSet(ctx.db, poolBackfillKey(wallet), "done"); // the whole history was just listed, with its pools
   });
   if (historical > 0) ctx.log.info("first full-history poll: payments from before this database kept as historical, not income", { wallet, count: historical });
   upserted += await refreshDeepConfirmations(ctx, wallet, z, receipts);
+  await backfillPools(ctx, wallet, z);
+  await checkTransparentInputs(ctx, wallet, z);
   return { upserted };
+}
+
+/** A pool name as zecd writes it ("ironwood", "orchard", "sapling", "transparent"), or null. */
+function validPool(p: string | null | undefined): string | null {
+  return typeof p === "string" && /^[a-z0-9_-]{1,24}$/.test(p) ? p : null;
+}
+
+const poolBackfillKey = (wallet: Wallet) => `pool_backfill:${wallet}`;
+
+/**
+ * Once per wallet: rows stored before the `pool` column, or past the cursor before zecd listed a pool, get it from one
+ * full-history listing. Skipped when there is nothing to fill. A failed listing is tried again at the next poll.
+ */
+async function backfillPools(ctx: Ctx, wallet: Wallet, z: ZecdClient): Promise<void> {
+  if (kvGet(ctx.db, poolBackfillKey(wallet)) !== null) return;
+  const todo = one<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM receipts WHERE wallet = ? AND pool IS NULL AND simulated = 0", wallet)?.n ?? 0;
+  if (todo > 0) {
+    let listed: Awaited<ReturnType<ZecdClient["listSinceBlock"]>>;
+    try {
+      listed = await z.listSinceBlock(null, 1);
+    } catch (e) {
+      ctx.log.warn("pool backfill: could not list the wallet; trying again at the next poll", { wallet, error: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+    tx(ctx.db, () => {
+      for (const r of listed.receipts) {
+        const pool = validPool(r.pool);
+        if (pool) run(ctx.db, "UPDATE receipts SET pool = ? WHERE wallet = ? AND txid = ? AND vout = ? AND pool IS NULL", pool, wallet, r.txid, r.vout);
+      }
+    });
+  }
+  kvSet(ctx.db, poolBackfillKey(wallet), "done");
+}
+
+/** At most this many getrawtransaction calls per poll; the newest unchecked receipts first. */
+const TRANSPARENT_CHECK_LIMIT = 10;
+/** Only a receipt first seen this recently raises the payer's warning event; older ones (rows stored before the
+ * check existed) get their mark in the ledger without a message months later. */
+const TRANSPARENT_WARN_SEC = 7 * 86400;
+
+/**
+ * G24: whether a receipt was paid from a transparent address. A transaction with transparent inputs shows the
+ * paying address and the amount it moved to anyone reading the chain, even though our side is shielded. Asks zecd's
+ * getrawtransaction for each mined receipt (mempool ones wait until mined; simulated and historical ones are skipped)
+ * and stores the count in `transparent_in` (-1 when zecd says it cannot tell: unknown transaction, method missing).
+ * A receipt with inputs, first seen within TRANSPARENT_WARN_SEC, gets a `receipt.transparent` event (pass or deal id
+ * only), so the bot and the pass page can warn the payer. zecd answers from its stored copy of the transaction, else
+ * asks its chain backend for that txid, as it already does to read the memo. A zecd that does not answer, or a passing
+ * upstream failure, leaves the rows unchecked for the next poll.
+ */
+async function checkTransparentInputs(ctx: Ctx, wallet: Wallet, z: ZecdClient): Promise<void> {
+  if (!z.transparentInputs) return;
+  const rows = all<{ txid: string; vout: number; pass_id: number | null; deal_id: number | null; seen_at: number }>(ctx.db,
+    `SELECT txid, vout, pass_id, deal_id, seen_at FROM receipts
+      WHERE wallet = ? AND transparent_in IS NULL AND simulated = 0 AND historical = 0 AND confirmations >= 1
+      ORDER BY seen_at DESC, txid, vout LIMIT ?`, wallet, TRANSPARENT_CHECK_LIMIT);
+  const warnSince = ctx.clock.now() - TRANSPARENT_WARN_SEC;
+  const known = new Map<string, number>(); // one call per transaction, whatever its number of outputs to us
+  for (const r of rows) {
+    let n = known.get(r.txid);
+    if (n === undefined) {
+      try {
+        const got = await z.transparentInputs(r.txid);
+        n = got === null || !Number.isInteger(got) || got < 0 ? -1 : got;
+      } catch (e) {
+        ctx.log.warn("transparent-input check skipped; trying again at the next poll", { wallet, error: e instanceof Error ? e.message : String(e) });
+        return;
+      }
+      known.set(r.txid, n);
+    }
+    const changed = run(ctx.db, "UPDATE receipts SET transparent_in = ? WHERE wallet = ? AND txid = ? AND vout = ? AND transparent_in IS NULL",
+      n, wallet, r.txid, r.vout).changes;
+    if (changed && n > 0 && r.seen_at >= warnSince) {
+      run(ctx.db, "INSERT INTO events(ts, type, pass_id, deal_id, data) VALUES (?, 'receipt.transparent', ?, ?, ?)",
+        ctx.clock.now(), r.pass_id, r.deal_id, JSON.stringify({ wallet, inputs: n }));
+      ctx.log.warn("a payment came from a transparent address: its sender and amount are public on the chain", { wallet, passId: r.pass_id, dealId: r.deal_id });
+    }
+  }
+}
+
+/**
+ * How many of a pass's (watch) or deal's (escrow) receipts were paid from a transparent address. For the payer's
+ * warning in the bot and on the pass and deal pages.
+ */
+export function transparentFundedCount(ctx: Ctx, owner: { passId: number } | { dealId: number }): number {
+  const [col, wallet, id] = "passId" in owner ? ["pass_id", "watch", owner.passId] : ["deal_id", "escrow", owner.dealId];
+  return one<{ n: number }>(ctx.db, `SELECT COUNT(*) AS n FROM receipts WHERE wallet = ? AND ${col} = ? AND transparent_in > 0`, wallet, id)?.n ?? 0;
 }
 
 /** Zcash's target block spacing since Blossom, mainnet and testnet: 75 seconds. */

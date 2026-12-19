@@ -21,12 +21,29 @@ export interface IncomeItem {
   stale: boolean;
   confirmations: number;
   simulated: boolean;
+  /** The receipt behind a pass or other-income item; null for a deal fee (no transaction of its own). Never sent to the AI. */
+  txid: string | null;
+  vout: number | null;
+  blockHeight: number | null;
+  /** Value pool zecd reported ("ironwood"); null when unknown or a deal fee. */
+  pool: string | null;
+  /** receipts.transparent_in: null not checked, -1 unknown, 0 none, n > 0 paid from a transparent address. */
+  transparentIn: number | null;
 }
+
+/** A ledger row as GET /api/admin/ledger returns it: LedgerRowDTO plus the note's pool and the transparent-funding flag. */
+export type LedgerRow = LedgerRowDTO & {
+  /** Value pool zecd reported for the payment ("ironwood"); null for a deal fee or when zecd gave none. */
+  pool: string | null;
+  /** true: paid from a transparent address (its sender and amount are public); false: shielded only; null: not known. */
+  transparentFunded: boolean | null;
+};
 
 interface ReceiptRow {
   seen_at: number; mined_at: number | null; zat: number; confirmations: number; simulated: number;
   value_tiyn: number; zec_usd_micros: number | null; usd_kzt_micros: number | null; rate_date: string | null; rate_stale: number | null;
   addr_index: number | null; pass_id: number | null; plan_title: string | null; plan_price: number | null;
+  txid: string; vout: number; block_height: number | null; pool: string | null; transparent_in: number | null;
 }
 
 /**
@@ -37,7 +54,8 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
   const out: IncomeItem[] = [];
   const rows = all<ReceiptRow>(ctx.db,
     `SELECT r.seen_at, r.mined_at, r.zat, r.confirmations, r.simulated, r.value_tiyn, r.zec_usd_micros, r.usd_kzt_micros, r.rate_date, r.rate_stale,
-            p.addr_index AS addr_index, r.pass_id, pl.title AS plan_title, pl.price_tiyn AS plan_price
+            p.addr_index AS addr_index, r.pass_id, pl.title AS plan_title, pl.price_tiyn AS plan_price,
+            r.txid, r.vout, r.block_height, r.pool, r.transparent_in
        FROM receipts r
        LEFT JOIN passes p ON p.id = r.pass_id
        LEFT JOIN plans pl ON pl.id = p.plan_id
@@ -52,6 +70,7 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
       zat: r.zat, tiyn: r.value_tiyn,
       zecUsdMicros: r.zec_usd_micros ?? 0, usdKztMicros: r.usd_kzt_micros ?? 0, rateDate: r.rate_date ?? date, stale: !!r.rate_stale,
       confirmations: r.confirmations, simulated: !!r.simulated,
+      txid: r.txid, vout: r.vout, blockHeight: r.block_height, pool: r.pool, transparentIn: r.transparent_in,
     });
   }
 
@@ -83,13 +102,14 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
       at, date, source: "deal_fee", plan: null, planPriceTiyn: null, passNumber: null, dealId: d.id,
       zat: d.fee_zat, tiyn: z && u ? zatToTiyn(d.fee_zat, z, u) : 0,
       zecUsdMicros: z, usdKztMicros: u, rateDate, stale, confirmations: 1, simulated: !!d.simulated,
+      txid: null, vout: null, blockHeight: null, pool: null, transparentIn: null,
     });
   }
   return out.sort((a, b) => a.at - b.at);
 }
 
 /** Income rows in [from, to] (YYYY-MM-DD, Almaty dates): pass receipts ≥ 1 conf, released deal fees, other income. */
-export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRowDTO[] {
+export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRow[] {
   return incomeItems(ctx, from, to).map((i) => ({
     at: iso(i.at),
     source: i.source,
@@ -101,6 +121,8 @@ export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRowDTO[] {
     rate: { zecUsd: microsToDecimal(i.zecUsdMicros), usdKzt: microsToDecimal(i.usdKztMicros), date: i.rateDate, stale: i.stale },
     confirmations: i.confirmations,
     simulated: i.simulated,
+    pool: i.pool,
+    transparentFunded: i.transparentIn === null || i.transparentIn < 0 ? null : i.transparentIn > 0,
   }));
 }
 
@@ -152,15 +174,32 @@ function csvCell(v: string | number | boolean | null): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-/** Header row plus one row per income item. Almaty dates, no personal data (no addresses, txids, Telegram ids). */
+/** Header row plus one row per income item. Almaty dates, no personal data (no addresses, txids, Telegram ids). `pool`: the note's value pool, empty for a deal fee. */
 export function ledgerCsv(ctx: Ctx, from: string, to: string): string {
-  const head = ["date", "source", "plan", "pass_number", "deal_id", "zec", "zec_usd", "usd_kzt", "rate_date", "rate_stale", "kzt", "confirmations", "simulated"];
+  const head = ["date", "source", "plan", "pass_number", "deal_id", "zec", "zec_usd", "usd_kzt", "rate_date", "rate_stale", "kzt", "confirmations", "simulated", "pool"];
   const lines = [head.join(",")];
   for (const i of incomeItems(ctx, from, to)) {
     lines.push([
       i.date, i.source, i.plan, i.passNumber, i.dealId, zatToZec(i.zat), microsToDecimal(i.zecUsdMicros), microsToDecimal(i.usdKztMicros),
-      i.rateDate, i.stale ? 1 : 0, tiynToKzt(i.tiyn), i.confirmations, i.simulated ? 1 : 0,
+      i.rateDate, i.stale ? 1 : 0, tiynToKzt(i.tiyn), i.confirmations, i.simulated ? 1 : 0, i.pool,
     ].map(csvCell).join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+/**
+ * G11d, opt-in: the auditor's CSV, for matching the ledger against the creator's wallet with the viewing key
+ * (docs/verify.md §6). One row per payment the watch-only wallet received (passes and other income, the rows of the
+ * ledger and Esep): Almaty date, txid, block height, pool and ZEC. Nothing else: no Telegram ids, memos, pass
+ * numbers, plans or addresses. Kepil fees are left out (no transaction of their own; they stay in the escrow wallet),
+ * and so are simulated demo payments (no wallet holds them). The txids link each row to the chain, so the dashboard
+ * asks before it downloads this.
+ */
+export function auditorCsv(ctx: Ctx, from: string, to: string): string {
+  const lines = [["date", "txid", "block_height", "pool", "zec"].join(",")];
+  for (const i of incomeItems(ctx, from, to)) {
+    if (i.source === "deal_fee" || i.simulated || i.txid === null) continue;
+    lines.push([i.date, i.txid, i.blockHeight, i.pool, zatToZec(i.zat)].map(csvCell).join(","));
   }
   return lines.join("\r\n") + "\r\n";
 }
@@ -170,6 +209,16 @@ const OPEN_DEAL_STATUSES = ["funded", "awaiting_transfer", "in_progress", "deliv
 export async function health(ctx: Ctx): Promise<HealthDTO> {
   let height: number | null = null;
   try { height = await ctx.watch.blockCount(); } catch { height = null; }
+  // Scan lag in blocks: the chain tip zecd's backend reports minus the height the watch-only wallet has scanned to
+  // (getblockchaininfo headers − blocks; getblockcount, the height above, is the scanned height too). null when zecd
+  // is down or leaves a field out. Payments newer than the scanned height are not seen yet.
+  let lag: number | null = null;
+  if (height !== null && ctx.watch.chainInfo) {
+    try {
+      const c = await ctx.watch.chainInfo();
+      if (c.scanned !== null && c.tip !== null) lag = Math.max(0, c.tip - c.scanned);
+    } catch { lag = null; }
+  }
 
   let escrow: HealthDTO["escrow"] = null;
   if (ctx.escrow) {
@@ -201,7 +250,7 @@ export async function health(ctx: Ctx): Promise<HealthDTO> {
   return {
     testnet: ctx.cfg.NETWORK === "testnet", demo: ctx.cfg.DEMO_MODE,
     network: ctx.cfg.NETWORK,
-    zecd: { ok: height !== null, height, lag: null },
+    zecd: { ok: height !== null, height, lag },
     escrow,
     overpay: { ok: overpayOk, creditCents: credit },
   };

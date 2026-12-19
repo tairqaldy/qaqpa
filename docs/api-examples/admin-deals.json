@@ -8,6 +8,19 @@
     "deliverBy": "2026-12-19T16:00:12Z",
     "createdAt": "2026-12-19T10:00:12Z",
     "lateZat": "0",
-    "acceptedWithoutTelegram": false
+    "acceptedWithoutTelegram": false,
+    "ai": {
+      "dealId": 1,
+      "linked": "none",
+      "runs": 0,
+      "costCents": 0,
+      "promptTokens": null,
+      "completionTokens": null,
+      "reasoningTokens": null,
+      "simulated": false,
+      "feeZat": 50000,
+      "feeUsdCents": null,
+      "aiShareOfFeePct": null
+    }
   }
 ]

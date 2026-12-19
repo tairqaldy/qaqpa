@@ -211,6 +211,12 @@ const T = {
     en: (k: string, n: number, a: number, r: number) => `You received ${k} KZT over the period (${n} payments: ${a} new, ${r} renewals).`,
     kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} ₸ алынды (${n} төлем: ${a} жаңа, ${r} жаңарту).`,
   },
+  // An uploaded list (reports.ts) has no pass data: no new members or renewals to count.
+  summaryList: {
+    ru: (k: string, n: number) => `За период получено ${k} ₸. Платежей: ${n}.`,
+    en: (k: string, n: number) => `You received ${k} KZT over the period (${n} payments).`,
+    kk: (k: string, n: number) => `Кезеңде ${k} ₸ алынды (${n} төлем).`,
+  },
   taxExp: {
     ru: (t: string, l: string) => `Налог по режиму «${l}»: ${t} ₸. Это черновик для бухгалтера.`,
     en: (t: string, l: string) => `Tax under "${l}": ${t} KZT. This is a draft for your accountant.`,
@@ -237,7 +243,9 @@ function fakeEsepAnswer(user: string): string {
   for (const f of (c.flags ?? []) as string[]) flags.push({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" : "warn", text: f === "testnet_valuation" ? T.testnet[lang] : `${f}: ${T.flag[lang]}` });
   return JSON.stringify({
     headline: T.headline[lang](fmtNum(income)),
-    summary: T.summary[lang](fmtNum(income), Number(c.payments ?? 0), Number(c.new_passes ?? 0), Number(c.renewals ?? 0)),
+    summary: c.new_passes === undefined
+      ? T.summaryList[lang](fmtNum(income), Number(c.payments ?? 0))
+      : T.summary[lang](fmtNum(income), Number(c.payments ?? 0), Number(c.new_passes ?? 0), Number(c.renewals ?? 0)),
     highlights: ((pl.by_plan ?? []) as any[]).slice(0, 5).map((r) => `${r.plan}: ${fmtNum(Number(r.income_kzt))} ${lang === "en" ? "KZT" : "₸"}`),
     tax: { base_kzt: income, tax_kzt: tax, regime_label: label, explanation: T.taxExp[lang](fmtNum(tax), label) },
     flags: flags.slice(0, 6),

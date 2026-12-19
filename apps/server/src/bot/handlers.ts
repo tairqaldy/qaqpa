@@ -82,7 +82,8 @@ export async function handleJoinRequest(ctx: Ctx, i: { chatId: string; userId: s
   if (existing) {
     token = existing.token;
     passId = existing.id;
-    run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1 WHERE id = ?", dm, existing.id);
+    // updated_at: a join request is activity, so retention keeps the Telegram ids (runRetention, RETENTION_PARTIAL_DAYS).
+    run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1, updated_at = ? WHERE id = ?", dm, ctx.clock.now(), existing.id);
     if (existing.status === "active" || existing.status === "grace") {
       if (await ctx.tg.approveJoinRequest(plan.chat_id, i.userId)) {
         run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", existing.id);

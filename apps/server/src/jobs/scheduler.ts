@@ -5,6 +5,7 @@ import { settlePasses, runPassLifecycle } from "@qaqpa/core/passes";
 import { settleDeals, verifyDeals, dealDeadlines, runPayouts } from "@qaqpa/core/deals";
 import { MemZecd } from "@qaqpa/core/mem-zecd";
 import { runRetention } from "@qaqpa/core/retention";
+import { runPaidReports, syncReportOrders } from "@qaqpa/core/reports";
 import { deliverOutbox } from "../bot/notifier.ts";
 
 type Job = { name: string; everySec: number; run: () => Promise<void> | void };
@@ -21,12 +22,16 @@ export function jobList(ctx: Ctx): Job[] {
       },
     },
     { name: "lifecycle", everySec: demo ? 5 : 30, run: () => runPassLifecycle(ctx) },
+    // Esep for hire (reports.ts): payments, expiry and the 7-day deletion (quick, no network); the paid reports, which
+    // call CoinGecko, the NBK and Overpay, in their own job so a slow run never makes the quick one look stale.
+    { name: "reports", everySec: demo ? 3 : 10, run: () => { syncReportOrders(ctx); } },
+    { name: "report-runs", everySec: demo ? 5 : 60, run: async () => { await runPaidReports(ctx); } },
     { name: "notifier", everySec: 2, run: async () => { await deliverOutbox(ctx); } },
     {
-      // Forgets Telegram ids and addresses DATA_RETENTION_DAYS after a pass or deal ends (privacy.md).
+      // Forgets Telegram ids, addresses and free text after a pass or deal ends (privacy.md, core retention.ts).
       name: "retention", everySec: 3600, run: () => {
         const r = runRetention(ctx);
-        if (r.passes + r.deals + r.addresses + r.payouts + r.outbox > 0) ctx.log.info("retention", { ...r });
+        if (Object.values(r).some((n) => n > 0)) ctx.log.info("retention", { ...r });
       },
     },
   ];

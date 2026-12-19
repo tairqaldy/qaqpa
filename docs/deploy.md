@@ -92,7 +92,7 @@ qdc run --rm zecd-escrow --datadir /data --testnet --server zecrocks init
 
 ## 5. Backups
 
-- **SQLite** holds passes, deals, the ledger and events, including Telegram ids and payout addresses until `DATA_RETENTION_DAYS` clears them. Retention does not reach copies, so encrypt backups and delete old ones. An online copy, safe while the server runs (checked on a scratch database with Node 22.23):
+- **SQLite** holds passes, deals, the ledger and events, including Telegram ids, payout addresses, payment memos, delivery notes and dispute text until retention clears them (`DATA_RETENTION_DAYS`, `RETENTION_PARTIAL_DAYS`, `RETENTION_TEXT_DAYS`, 30 days each by default). Retention does not reach copies or the zecd wallets, which keep every memo, so encrypt backups and delete old ones. An online copy, safe while the server runs (checked on a scratch database with Node 22.23):
 
   ```bash
   node -e "new (require('node:sqlite').DatabaseSync)(process.argv[1]).exec(\"VACUUM INTO '\" + process.argv[2] + \"'\")" \

@@ -422,11 +422,11 @@ const L = {
 };
 
 function fallbackReport(payload: Record<string, unknown>, lang: Lang): EsepReportT {
-  const c = payload.computed as { income_kzt: number; tax_kzt: number; payments: number; new_passes: number; renewals: number; flags: string[] };
+  const c = payload.computed as { income_kzt: number; tax_kzt: number; payments: number; new_passes?: number; renewals?: number; flags: string[] };
   const regime = payload.regime as { label: string };
   return {
     headline: L.headline[lang](c.income_kzt),
-    summary: `${L.label[lang]}. ${c.payments} / ${c.new_passes} / ${c.renewals}`,
+    summary: `${L.label[lang]}. ${[c.payments, c.new_passes, c.renewals].filter((x) => x !== undefined).join(" / ")}`,
     highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${r.plan}: ${r.income_kzt}`),
     tax: { base_kzt: c.income_kzt, tax_kzt: c.tax_kzt, regime_label: regime.label, explanation: L.taxExp[lang](c.tax_kzt) },
     flags: c.flags.slice(0, 6).map((f) => ({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" as const : "warn" as const, text: f === "testnet_valuation" ? L.testnet[lang] : f })),
@@ -467,7 +467,11 @@ function retryPrompt(body: string, problem: string, cutOff: boolean): string {
  * list items go, else only if no clean answer comes. Falls back to a labelled deterministic report.
  */
 export async function runEsepReport(ctx: Ctx, p: Params): Promise<EsepRunResult> {
-  const payload = buildEsepPayload(ctx, p);
+  return runEsepPayload(ctx, buildEsepPayload(ctx, p), p);
+}
+
+/** runEsepReport on a payload built elsewhere (reports.ts: an uploaded list of payments). `kind` names the ai_runs row. */
+export async function runEsepPayload(ctx: Ctx, payload: Record<string, unknown>, p: Params, kind = "esep"): Promise<EsepRunResult> {
   const body = JSON.stringify(payload);
   let cost = 0, simulated = ctx.ai.simulated, model: string | null = null;
   let report: EsepReportT | null = null, cuts: string[] = [];
@@ -511,9 +515,12 @@ export async function runEsepReport(ctx: Ctx, p: Params): Promise<EsepRunResult>
   if (fallback) ctx.log.warn("esep.fallback", { problem: lastProblem, attempts, simulated });
   else if (cuts.length) ctx.log.info("esep.repaired", { problem: lastProblem, cuts, attempts });
   const final = report ?? fallbackReport(payload, p.lang);
+  // An uploaded list (reports.ts, kind "esep_report") is someone else's income, deleted 7 days after the report: its
+  // ai_runs row keeps the cost and no payload hash or output, so nothing of it outlives the order's own data.
+  const own = kind === "esep";
   run(ctx.db,
-    "INSERT INTO ai_runs(kind, period_from, period_to, lang, regime, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('esep',?,?,?,?,?,?,?,?,?,?,?)",
-    p.from, p.to, p.lang, p.regime, model, sha256(body), JSON.stringify(final), cost, simulated ? 1 : 0, fallback ? 0 : 1, ctx.clock.now());
+    "INSERT INTO ai_runs(kind, period_from, period_to, lang, regime, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+    kind, p.from, p.to, p.lang, p.regime, model, own ? sha256(body) : null, own ? JSON.stringify(final) : null, cost, simulated ? 1 : 0, fallback ? 0 : 1, ctx.clock.now());
   return {
     report: final, payload, costCents: cost, simulated, fallback, attempts,
     problem: fallback || cuts.length || attempts > 1 ? lastProblem || null : null, repaired: cuts, usage, model,

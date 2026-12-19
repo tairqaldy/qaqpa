@@ -60,7 +60,7 @@ const RU = {
   "setup.expired": "Настройка устарела. Начните заново: /start",
   "setup.add_prompt": "Ещё один тариф для «{title}». Сколько стоит месяц?",
   // generic
-  "start.help": "Qaqpa: платный доступ в закрытые каналы и сделки через Kepil. Сейчас testnet: тестовые монеты без реальной стоимости.\n\n/deal: новая сделка Kepil\n/deals: мои сделки",
+  "start.help": "Qaqpa: платный доступ в закрытые каналы и сделки через Kepil. Сейчас testnet: тестовые монеты без реальной стоимости.\n\n/deal: новая сделка Kepil\n/deals: мои сделки\n/esep: налоговый черновик по списку платежей",
   "errors.generic": "Что-то пошло не так. Попробуйте ещё раз через минуту.",
   "errors.app": "{message}",
   "errors.not_found": "Ссылка не найдена или устарела.",
@@ -146,6 +146,7 @@ const RU = {
   "cmd.start": "Начать",
   "cmd.deal": "Новая сделка Kepil",
   "cmd.deals": "Мои сделки",
+  "cmd.esep": "Налоговый черновик по списку платежей (Esep)",
   "cmd.help": "Как это работает",
   "cmd.cancel": "Отменить текущий шаг",
 } as const;
@@ -198,7 +199,7 @@ const EN: Record<TextKey, string> = {
   "setup.already": "Channel \"{title}\" is already connected. Add another plan?",
   "setup.expired": "This setup timed out. Start again: /start",
   "setup.add_prompt": "Another plan for \"{title}\". What should a month cost?",
-  "start.help": "Qaqpa: paid access to private channels and Kepil deals. Testnet for now: test coins with no real value.\n\n/deal: start a Kepil deal\n/deals: your deals",
+  "start.help": "Qaqpa: paid access to private channels and Kepil deals. Testnet for now: test coins with no real value.\n\n/deal: start a Kepil deal\n/deals: your deals\n/esep: a tax draft from a list of payments",
   "errors.generic": "Something went wrong. Please try again in a minute.",
   "errors.app": "{message}",
   "errors.not_found": "This link was not found or has expired.",
@@ -279,6 +280,7 @@ const EN: Record<TextKey, string> = {
   "cmd.start": "Start",
   "cmd.deal": "New Kepil deal",
   "cmd.deals": "My deals",
+  "cmd.esep": "Tax draft from a list of payments (Esep)",
   "cmd.help": "How it works",
   "cmd.cancel": "Cancel the current step",
 };
@@ -330,7 +332,7 @@ const KK: Record<TextKey, string> = {
   "setup.expired": "Баптау уақыты өтіп кетті. Қайта бастаңыз: /start",
   "setup.add_prompt": "«{title}» үшін тағы бір тариф. Бір ай қанша тұрады?",
   // generic
-  "start.help": "Qaqpa: жабық арналарға ақылы кіру және Kepil арқылы мәмілелер. Қазір testnet: нақты құны жоқ тестілік монеталар.\n\n/deal: жаңа Kepil мәмілесі\n/deals: менің мәмілелерім",
+  "start.help": "Qaqpa: жабық арналарға ақылы кіру және Kepil арқылы мәмілелер. Қазір testnet: нақты құны жоқ тестілік монеталар.\n\n/deal: жаңа Kepil мәмілесі\n/deals: менің мәмілелерім\n/esep: төлемдер тізімі бойынша салық жобасы",
   "errors.generic": "Бірдеңе дұрыс болмады. Бір минуттан кейін қайталап көріңіз.",
   "errors.app": "{message}",
   "errors.not_found": "Сілтеме табылмады немесе ескірген.",
@@ -415,6 +417,7 @@ const KK: Record<TextKey, string> = {
   "cmd.start": "Бастау",
   "cmd.deal": "Жаңа Kepil мәмілесі",
   "cmd.deals": "Менің мәмілелерім",
+  "cmd.esep": "Төлемдер тізімі бойынша салық жобасы (Esep)",
   "cmd.help": "Бұл қалай жұмыс істейді",
   "cmd.cancel": "Қазіргі қадамды тоқтату",
 };

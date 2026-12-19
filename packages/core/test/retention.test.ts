@@ -1,4 +1,5 @@
 // Retention (privacy.md): Telegram ids and addresses are forgotten DATA_RETENTION_DAYS after a pass or deal ends.
+// Partly paid passes and free text (G20): retention.partial.test.ts, retention.text.test.ts.
 import { describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "../src/testing.ts";
 import { createPlan, createPass, passById, settlePasses, bindTelegram, runPassLifecycle } from "../src/passes.ts";
@@ -10,7 +11,7 @@ import { runRetention } from "../src/retention.ts";
 import type { DealTerms } from "../src/deals.ts";
 
 const DAY = 86400, H = 3600, PRICE = 5_000_000, SELLER = "1001", BUYER = "2002", SUB = "555666777";
-const NOTHING = { passes: 0, deals: 0, addresses: 0, payouts: 0, outbox: 0 };
+const NOTHING = { passes: 0, partial: 0, deals: 0, addresses: 0, payouts: 0, outbox: 0, memos: 0, notes: 0, disputes: 0 };
 
 // ---------------------------------------------------------------- passes
 async function plan(k: TestKit, periodSec: number | null = 30 * DAY) {
@@ -59,7 +60,7 @@ describe("passes", () => {
     expect(ids(k, passId)).toEqual([null, null, 0]);
   });
 
-  it("active, lifetime and partial passes are never touched", async () => {
+  it("active and lifetime passes are never touched; a partial pass waits for RETENTION_PARTIAL_DAYS", async () => {
     const k = makeTestKit();
     await plan(k, null); // lifetime: active forever
     const lifetime = await joinRequest(k);
@@ -68,10 +69,14 @@ describe("passes", () => {
     await pay(k, partial.passId, 1000);
     expect(passById(k.ctx, lifetime.passId)!.status).toBe("active");
     expect(passById(k.ctx, partial.passId)!.status).toBe("partial");
-    k.clock.advance(400 * DAY);
+    k.clock.advance(29 * DAY);
     expect(runRetention(k.ctx)).toEqual(NOTHING);
+    k.clock.advance(400 * DAY);
+    expect(runRetention(k.ctx)).toEqual({ ...NOTHING, partial: 1 }); // the partial pass's ids (G20); its credit stays
     expect(passById(k.ctx, lifetime.passId)!.tg_user_id).toBe(SUB);
-    expect(passById(k.ctx, partial.passId)!.tg_user_id).toBe("777888999");
+    expect(passById(k.ctx, partial.passId)!.tg_user_id).toBeNull();
+    expect(passById(k.ctx, partial.passId)!.credit_tiyn).toBeGreaterThan(0);
+    expect(runRetention(k.ctx)).toEqual(NOTHING);
   });
 
   it("a paid pass that expired and was linked again forgets the ids a window after the link", async () => {

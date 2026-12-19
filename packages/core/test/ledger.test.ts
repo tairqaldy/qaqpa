@@ -67,7 +67,7 @@ describe("ledger", () => {
     seedReceipt(k.ctx, { passId: null, zat: 10_000, memo: "secret memo", txid: "deadbeef-txid" });
     const csv = ledgerCsv(k.ctx, "2026-12-01", "2026-12-31");
     const lines = csv.trim().split("\r\n");
-    expect(lines[0]).toBe("date,source,plan,pass_number,deal_id,zec,zec_usd,usd_kzt,rate_date,rate_stale,kzt,confirmations,simulated");
+    expect(lines[0]).toBe("date,source,plan,pass_number,deal_id,zec,zec_usd,usd_kzt,rate_date,rate_stale,kzt,confirmations,simulated,pool");
     expect(lines.length).toBe(4);
     expect(lines[1]).toMatch(/^2026-12-19,/);
     expect(csv).not.toMatch(/deadbeef|secret|utest1|tok1001/);

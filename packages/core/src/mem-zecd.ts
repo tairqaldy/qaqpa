@@ -1,6 +1,6 @@
 // In-memory zecd for DEMO_MODE (no ZECD_URL) and tests. Simulated: every txid starts with "sim-".
 import { createHash, randomBytes } from "node:crypto";
-import type { ZecdClient, ZecdReceive, ZecdSendOutput, ZecdSentNote } from "./ports.ts";
+import type { ZecdChainInfo, ZecdClient, ZecdReceive, ZecdSendOutput, ZecdSentNote } from "./ports.ts";
 
 const BECH = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
@@ -24,6 +24,11 @@ export class MemZecd implements ZecdClient {
    * (what zecd does when notes are not yet spendable: "Insufficient funds: 0 zatoshis spendable…"). */
   failNextOperation: string | null = null;
   private failedOps = new Map<string, string>();
+  /** Blocks the chain tip is ahead of the scanned height (tests of the scan lag); null: no tip known, so no lag (the default:
+   * the in-memory chain has no backend to lag behind, and /api/health keeps `lag: null` in demo mode). */
+  lagBlocks: number | null = null;
+  /** Transparent inputs per txid, for transparentInputs (tests); a receipt not listed here has none. */
+  transparentIn = new Map<string, number>();
 
   constructor(private seed: string, private network: "testnet" | "mainnet" = "testnet") {}
 
@@ -84,10 +89,20 @@ export class MemZecd implements ZecdClient {
 
   async spendableZat() { return this.balanceZat; }
 
+  async chainInfo(): Promise<ZecdChainInfo> {
+    return { scanned: this.height, tip: this.lagBlocks === null ? null : this.height + this.lagBlocks, chain: this.network === "testnet" ? "test" : "main" };
+  }
+
+  async transparentInputs(txid: string) {
+    if (this.transparentIn.has(txid)) return this.transparentIn.get(txid)!;
+    return this.receipts.some((r) => r.txid === txid) || this.sent.some((s) => s.txid === txid) ? 0 : null;
+  }
+
   // ---- test and demo helpers
-  /** A payment arrives in the mempool (confirmations 0). */
-  receive(addrIndex: number, zat: number, memo: string | null = null): ZecdReceive {
-    const r: ZecdReceive = { txid: `sim-${randomBytes(16).toString("hex")}`, vout: 0, zat, confirmations: 0, addrIndex, memo, blockHeight: null };
+  /** A payment arrives in the mempool (confirmations 0). `opts.pool` as zecd would list it; `opts.transparentInputs` > 0 for a payment from a t-address. */
+  receive(addrIndex: number, zat: number, memo: string | null = null, opts: { pool?: string; transparentInputs?: number } = {}): ZecdReceive {
+    const r: ZecdReceive = { txid: `sim-${randomBytes(16).toString("hex")}`, vout: 0, zat, confirmations: 0, addrIndex, memo, blockHeight: null, ...(opts.pool ? { pool: opts.pool } : {}) };
+    if (opts.transparentInputs !== undefined) this.transparentIn.set(r.txid, opts.transparentInputs);
     this.receipts.push(r);
     this.balanceZat += zat;
     return r;
