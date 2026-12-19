@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@overpay/sdk";
-import { createOverpay, createFakeOverpay, AI_INFERENCE_LISTING, type OverpayClientLike } from "../src/overpay.ts";
+import { createOverpay, createFakeOverpay, AI_INFERENCE_LISTING, MAX_TOKENS, looksCutOff, parseUsage, readPayment, usageOf, type AiRequest, type OverpayClientLike } from "../src/overpay.ts";
 import { AppError } from "../src/common.ts";
 
 function stubClient(over: Partial<OverpayClientLike> = {}) {
@@ -70,6 +70,62 @@ describe("createOverpay", () => {
     expect(await mk(stubClient().client).creditCents()).toBe(250);
     const bad = mk(stubClient({ wallet() { throw new Error("x"); } }).client);
     expect(await bad.creditCents()).toBeNull();
+  });
+});
+
+describe("createOverpay: tokens and caps", () => {
+  // The delivered_content of a live Esep call on 2026-12-19, usage shaped as Overpay forwards it (OpenAI style).
+  const delivered = (usage: unknown, description = "{\"ok\":true}") => ({
+    async stream() { return { order: { fulfillment_status: "delivered", delivered_content: JSON.stringify({ description, model: "openai/gpt-5-mini", charged_cents: 0.6396, usage }) } }; },
+  });
+
+  it("returns the tokens from the usage report, reasoning included", async () => {
+    const { client } = stubClient(delivered({ prompt_tokens: 2210, completion_tokens: 2390, total_tokens: 4600, completion_tokens_details: { reasoning_tokens: 1408 } }));
+    const r = await ask(mk(client));
+    expect(r.chargedCents).toBe(0.6396);
+    expect(usageOf(r)).toEqual({ promptTokens: 2210, completionTokens: 2390, reasoningTokens: 1408, totalTokens: 4600, maxTokens: MAX_TOKENS.esep });
+    expect(looksCutOff(r)).toBe(false);
+  });
+
+  it("asks for the per-kind cap, or the caller's maxTokens within a ceiling", async () => {
+    const { client, calls } = stubClient();
+    const o = mk(client);
+    await o.complete({ system: "", user: "", maxCents: 5, kind: "esep" });
+    await o.complete({ system: "", user: "", maxCents: 5, kind: "deal_terms" });
+    await o.complete({ system: "", user: "", maxCents: 5, kind: "esep", maxTokens: 16000 } as AiRequest);
+    await o.complete({ system: "", user: "", maxCents: 5, kind: "esep", maxTokens: 999_999 } as AiRequest);
+    expect(calls.map((c) => c.buyerNote.max_tokens)).toEqual([8000, 4000, 16000, 16000]);
+  });
+
+  it("run 1 (2026-12-19 12:27 UTC): an answer that used every token is seen as cut off", async () => {
+    const { client } = stubClient(delivered({ prompt_tokens: 2100, completion_tokens: 8000, completion_tokens_details: { reasoning_tokens: 8000 } }, ""));
+    const r = await ask(mk(client));
+    expect(r.text).toBe("");
+    expect(looksCutOff(r)).toBe(true);
+  });
+
+  it("keeps extra buyer_note fields for experiments but never lets them replace model, messages or max_tokens", async () => {
+    const { client, calls } = stubClient();
+    const o = createOverpay({ baseUrl: "u", token: "t", model: "openai/gpt-5-mini", maxCentsPerCall: 5, client,
+      noteExtra: { reasoning_effort: "low", model: "~anthropic/claude-opus-latest", max_tokens: 1, messages: [] } });
+    await o.complete({ system: "S", user: "U", maxCents: 5, kind: "esep" });
+    expect(calls[0].buyerNote).toEqual({ reasoning_effort: "low", model: "openai/gpt-5-mini", max_tokens: 8000,
+      messages: [{ role: "system", content: "S" }, { role: "user", content: "U" }] });
+  });
+
+  it("parses Anthropic-style usage and ignores junk", () => {
+    expect(parseUsage({ input_tokens: 10, output_tokens: 5 }, 100)).toEqual({ promptTokens: 10, completionTokens: 5, reasoningTokens: null, totalTokens: 15, maxTokens: 100 });
+    expect(parseUsage("x", 100)).toBeUndefined();
+    expect(parseUsage({ prompt_tokens: -1, completion_tokens: "9" }, null)).toEqual({ promptTokens: null, completionTokens: null, reasoningTokens: null, totalTokens: null, maxTokens: null });
+  });
+
+  it("reads the balance and allowance of a paid order or a 402, wherever they sit", () => {
+    expect(readPayment({ data: { id: "o" }, payment: { status: "fully_paid", balance_cents: 412.5, allowance_left_cents: 90, resets_at: "2026-12-20T00:00:00Z" } }, 1_000_000))
+      .toEqual({ balanceCents: 412.5, allowanceLeftCents: 90, resetsAt: "2026-12-20T00:00:00Z", at: 1000 });
+    expect(readPayment({ error: "spend limit", code: "spend_limit_reached", remaining_cents: 0, resets_at: "2026-12-20T00:00:00Z" }, 0))
+      .toMatchObject({ allowanceLeftCents: 0, balanceCents: null });
+    expect(readPayment({ data: { id: "o" }, payment: { status: "fully_paid" } })).toBeNull();
+    expect(readPayment("nope")).toBeNull();
   });
 });
 

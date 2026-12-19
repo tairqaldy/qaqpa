@@ -3,9 +3,10 @@ import { z } from "zod";
 import type { Ctx } from "./ports.ts";
 import type { DealKind, DealRole } from "./dto.ts";
 import { AppError, sha256 } from "./common.ts";
-import { one, run } from "./db.ts";
-import { zecToZat } from "./money.ts";
+import { all, kvGet, kvSet, one, run } from "./db.ts";
+import { almatyDate, zecToZat } from "./money.ts";
 import { t } from "./texts.ts";
+import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
 
 export interface TermsDraft {
   kind: DealKind | null;
@@ -17,6 +18,10 @@ export interface TermsDraft {
   missing: string[];             // questions to ask; empty = ready to confirm
   costCents: number;
   simulated: boolean;
+  /** Tokens over this draft's AI calls (Overpay's usage report); null for FakeOverpay. */
+  usage: AiUsage | null;
+  /** The ai_runs row of this draft; recordDealAiRuns links it to the deal it led to. */
+  aiRunId: number;
 }
 
 /** Kinds the card accepts now; tg_username arrives with P1. */
@@ -84,19 +89,36 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
   if (aiCentsLastHour(ctx, now) >= ctx.cfg.AI_MAX_CENTS_PER_HOUR) throw new AppError("rate_limited", t(p.lang, "deal.ai_cap_hour"));
   const user = JSON.stringify({ text, role: p.role, today: almatyIso(now), network: ctx.cfg.NETWORK, kinds: KINDS, lang: p.lang });
 
-  let cost = 0, simulated = ctx.ai.simulated, model: string | null = null;
+  let cost = 0, simulated = ctx.ai.simulated, model: string | null = null, usage: AiUsage | null = null, cutOff = false;
   let raw: z.infer<typeof Raw> | null = null;
+  const record = (stored: unknown, ok: boolean): number => run(ctx.db,
+    "INSERT INTO ai_runs(kind, lang, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('deal_terms',?,?,?,?,?,?,?,?)",
+    p.lang, model, sha256(user), JSON.stringify(stored), cost, simulated ? 1 : 0, ok ? 1 : 0, now).lastId;
   for (let attempt = 0; attempt < 2 && !raw; attempt++) {
-    const out = await ctx.ai.complete({ kind: "deal_terms", system: SYSTEM, user: attempt === 0 ? user : `${user}\n\nReply with JSON only.`, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL })
-      .catch((e: unknown) => { throw e instanceof AppError ? e : new AppError("unavailable", "AI is unavailable"); });
+    // A cut-off answer (hidden reasoning used every token) is asked again with twice the room, not the same cap.
+    const req: AiRequest = {
+      kind: "deal_terms", system: SYSTEM, user: attempt === 0 ? user : `${user}\n\nReply with JSON only.`, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL,
+      ...(cutOff ? { maxTokens: 2 * (MAX_TOKENS.deal_terms ?? 4000) } : {}),
+    };
+    let out: Awaited<ReturnType<typeof ctx.ai.complete>>;
+    try {
+      out = await ctx.ai.complete(req);
+    } catch (e) {
+      const err = e instanceof AppError ? e : new AppError("unavailable", "AI is unavailable");
+      // The first draft was paid for: record its cost and tokens (the hourly cap and the credits tile count it), then fail.
+      if (attempt > 0) record({ error: err.code, usage }, false);
+      throw err;
+    }
     cost += out.chargedCents; simulated = out.simulated; model = out.model;
+    usage = addUsage(usage, usageOf(out));
+    cutOff = looksCutOff(out);
     const parsed = Raw.safeParse(extractJson(out.text));
     if (parsed.success) raw = parsed.data;
   }
 
   let draft: TermsDraft;
   if (!raw) {
-    draft = { kind: null, assetRef: null, what: null, priceZat: null, deliverBy: null, acceptance: null, missing: Object.values(Q).map((q) => q[p.lang]), costCents: cost, simulated };
+    draft = { kind: null, assetRef: null, what: null, priceZat: null, deliverBy: null, acceptance: null, missing: Object.values(Q).map((q) => q[p.lang]), costCents: cost, simulated, usage, aiRunId: 0 };
   } else {
     const kind = KINDS.find((k) => k === raw!.kind) ?? null;
 
@@ -134,11 +156,108 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
     // Fields are fine but the model still has questions: keep them, so Accept stays hidden.
     if (missing.length === 0) for (const q of raw.missing ?? []) { const t = q.trim().slice(0, 160); if (t) missing.push(t); }
 
-    draft = { kind, assetRef, what, priceZat, deliverBy, acceptance, missing: missing.slice(0, 5), costCents: cost, simulated };
+    draft = { kind, assetRef, what, priceZat, deliverBy, acceptance, missing: missing.slice(0, 5), costCents: cost, simulated, usage, aiRunId: 0 };
   }
 
-  run(ctx.db,
-    "INSERT INTO ai_runs(kind, lang, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('deal_terms',?,?,?,?,?,?,?,?)",
-    p.lang, model, sha256(user), JSON.stringify(draft), cost, simulated ? 1 : 0, raw ? 1 : 0, now);
+  const { aiRunId: _id, ...stored } = draft;
+  draft.aiRunId = record(stored, !!raw);
   return draft;
+}
+
+// ---------------------------------------------------------------- AI cost per deal (G9a)
+// A terms card takes one or more drafts (each an ai_runs row) before the deal exists. The bot keeps each draft's
+// aiRunId in its conversation state (memory only, nothing about the user is stored) and calls recordDealAiRuns right
+// after createDeal. A deal with no link falls back to the confirmed draft whose terms equal the deal's.
+
+const DEAL = "terms_runs:deal:";
+const MATCH_WINDOW_SEC = 2 * 3600;
+
+/** Links ai_runs rows (deal_terms) to a deal; adds to any already linked. Only ids, no personal data. */
+export function recordDealAiRuns(ctx: Ctx, dealId: number, runIds: number[]): void {
+  const ids = runIds.filter((x) => Number.isSafeInteger(x) && x > 0);
+  if (!ids.length || !Number.isSafeInteger(dealId) || dealId <= 0) return;
+  const had = (kvGet(ctx.db, DEAL + dealId) ?? "").split(",").filter(Boolean).map(Number);
+  kvSet(ctx.db, DEAL + dealId, [...new Set([...had, ...ids])].slice(-20).join(","));
+}
+
+export interface DealAiCost {
+  dealId: number;
+  /** recorded: linked by the bot; matched: no link, so the confirmed draft whose output equals the deal's terms; none. */
+  linked: "recorded" | "matched" | "none";
+  runs: number;
+  costCents: number;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningTokens: number | null;
+  simulated: boolean;
+  feeZat: number;
+  /** The fee at the stored ZEC/USD rate of the deal's day (rates table); null when no rate is stored. */
+  feeUsdCents: number | null;
+  /** AI cost as a share of the fee, %; null without a fee in USD. */
+  aiShareOfFeePct: number | null;
+}
+
+interface RunRow { id: number; cost_cents: number; simulated: number; output_json: string | null; created_at: number }
+
+/** AI cost of every deal's terms card, by deal id. Few rows: fine for the admin list. */
+export function dealAiCosts(ctx: Ctx): Map<number, DealAiCost> {
+  const deals = all<{ id: number; fee_zat: number; created_at: number; terms_json: string }>(ctx.db, "SELECT id, fee_zat, created_at, terms_json FROM deals");
+  const runs = all<RunRow>(ctx.db, "SELECT id, cost_cents, simulated, output_json, created_at FROM ai_runs WHERE kind = 'deal_terms'");
+  const byId = new Map(runs.map((r) => [r.id, r]));
+  const out = new Map<number, DealAiCost>();
+  for (const d of deals) {
+    const ids = (kvGet(ctx.db, DEAL + d.id) ?? "").split(",").filter(Boolean).map(Number);
+    let picked = ids.map((i) => byId.get(i)).filter((r): r is RunRow => !!r);
+    let linked: DealAiCost["linked"] = picked.length ? "recorded" : "none";
+    if (!picked.length) {
+      const m = matchConfirmedDraft(d, runs);
+      if (m) { picked = [m]; linked = "matched"; }
+    }
+    let usage: AiUsage | null = null;
+    for (const r of picked) usage = addUsage(usage, storedUsage(r.output_json));
+    const costCents = Math.round(picked.reduce((a, r) => a + Number(r.cost_cents || 0), 0) * 10000) / 10000;
+    const feeUsdCents = usdCentsOn(ctx, d.fee_zat, almatyDate(d.created_at));
+    out.set(d.id, {
+      dealId: d.id, linked, runs: picked.length, costCents,
+      promptTokens: usage?.promptTokens ?? null, completionTokens: usage?.completionTokens ?? null, reasoningTokens: usage?.reasoningTokens ?? null,
+      simulated: picked.length > 0 && picked.every((r) => r.simulated === 1),
+      feeZat: d.fee_zat, feeUsdCents,
+      aiShareOfFeePct: feeUsdCents ? Math.round((costCents / feeUsdCents) * 1000) / 10 : null,
+    });
+  }
+  return out;
+}
+
+export function dealAiCost(ctx: Ctx, dealId: number): DealAiCost | null {
+  return dealAiCosts(ctx).get(dealId) ?? null;
+}
+
+function storedUsage(json: string | null): AiUsage | null {
+  try {
+    const u = (JSON.parse(json ?? "{}") as { usage?: AiUsage | null }).usage;
+    return u && typeof u === "object" ? u : null;
+  } catch { return null; }
+}
+
+/** The newest successful draft made before the deal whose kind, price, deadline and text equal the deal's terms. */
+function matchConfirmedDraft(d: { created_at: number; terms_json: string }, runs: RunRow[]): RunRow | null {
+  let terms: { kind?: unknown; priceZat?: unknown; deliverBy?: unknown; what?: unknown };
+  try { terms = JSON.parse(d.terms_json); } catch { return null; }
+  let best: RunRow | null = null;
+  for (const r of runs) {
+    if (r.created_at > d.created_at || r.created_at < d.created_at - MATCH_WINDOW_SEC) continue;
+    let o: Record<string, unknown>;
+    try { o = JSON.parse(r.output_json ?? "{}"); } catch { continue; }
+    if (o.kind === terms.kind && o.priceZat === terms.priceZat && o.deliverBy === terms.deliverBy && o.what === terms.what && (!best || r.created_at >= best.created_at)) best = r;
+  }
+  return best;
+}
+
+/** zat × ZEC/USD (micros) of the newest stored rate on or before `date`, in cents, half up; null without a rate. */
+function usdCentsOn(ctx: Ctx, zat: number, date: string): number | null {
+  const r = one<{ v: number }>(ctx.db, "SELECT value_micros AS v FROM rates WHERE pair = 'ZECUSD' AND date <= ? ORDER BY date DESC LIMIT 1", date)
+    ?? one<{ v: number }>(ctx.db, "SELECT value_micros AS v FROM rates WHERE pair = 'ZECUSD' ORDER BY date DESC LIMIT 1");
+  if (!r?.v) return null;
+  const num = BigInt(zat) * BigInt(r.v), den = 10n ** 12n;
+  return Number((num * 10000n + den / 2n) / den) / 10000;
 }

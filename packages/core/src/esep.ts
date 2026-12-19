@@ -6,6 +6,7 @@ import { all, one, run } from "./db.ts";
 import { almatyDate, tiynToKzt, zatToZec } from "./money.ts";
 import { computeTax, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
 import { incomeItems } from "./ledger.ts";
+import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
 
 export type Regime = RegimeId;
 export type Lang = "ru" | "en" | "kk";
@@ -115,24 +116,37 @@ Rules:
 4. Explain every flag in "computed.flags". You may add observations about the rows (for example one payment far above the plan price, or renewals falling week to week), phrased as questions for the creator, not conclusions.
 5. Do not give legal certainty. Do not tell the user to hide income. If "network" is "testnet", say the tenge values are illustrative.
 6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.
-7. Limits: headline ≤ 120 characters; summary ≤ 800; at most 5 highlights and 4 next_steps, each ≤ 180; tax.explanation ≤ 500; at most 6 flags, level "info" or "warn", text ≤ 280; disclaimer ≤ 280. tax.base_kzt and tax.tax_kzt are numbers, not strings.`;
+7. Limits: headline ≤ 120 characters; summary ≤ 800; at most 5 highlights and 4 next_steps, each ≤ 180; tax.explanation ≤ 500; at most 6 flags, level "info" or "warn", text ≤ 280; disclaimer ≤ 280. tax.base_kzt and tax.tax_kzt are numbers, not strings.
+8. Code checks every tenge amount (a number next to ₸, KZT, тг, тенге, теңге, tenge) in every text field against the input and rejects the report if one is not there. So write only tenge amounts that appear in the input. No averages, totals of your own, differences, income after tax, exchange rates or limits that are not in the input: say those in words. ZEC amounts, counts, dates and percentages are fine.
+9. Think briefly; the JSON is what matters.`;
 
 /** Trims over-long strings and arrays and maps unknown flag levels to "warn", so a report that is right but
- * wordy is kept. Numbers are never touched: checkEsepNumbers still compares them with the payload. */
-function normalizeEsep(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object") return raw;
+ * wordy is kept. Also: a flag given as a plain string becomes an "info" flag; missing highlights, flags or next_steps
+ * become empty lists; a missing disclaimer becomes the code's own; tax.base_kzt or tax.tax_kzt written as a plain
+ * numeric string ("2000", "80.5") becomes that number. Numbers are never changed: checkEsepNumbers still compares
+ * them with the payload. */
+function normalizeEsep(raw: unknown, lang: Lang = "en"): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const r = raw as Record<string, unknown>;
   const cut = (v: unknown, n: number) => (typeof v === "string" && v.length > n ? v.slice(0, n - 1) + "…" : v);
-  const list = (v: unknown, k: number, n: number) => (Array.isArray(v) ? v.slice(0, k).map((x) => cut(x, n)) : v);
+  const list = (v: unknown, k: number, n: number) => (Array.isArray(v) ? v.slice(0, k).map((x) => cut(x, n)) : v === undefined || v === null ? [] : v);
+  const num = (v: unknown) => (typeof v === "string" && /^\d{1,15}(?:\.\d{1,2})?$/.test(v.trim()) ? Number(v.trim()) : v);
   const tax = r.tax && typeof r.tax === "object" ? { ...(r.tax as Record<string, unknown>) } : r.tax;
-  if (tax && typeof tax === "object") (tax as Record<string, unknown>).explanation = cut((tax as Record<string, unknown>).explanation, 600);
+  if (tax && typeof tax === "object") {
+    const t = tax as Record<string, unknown>;
+    t.explanation = cut(t.explanation, 600);
+    t.base_kzt = num(t.base_kzt);
+    t.tax_kzt = num(t.tax_kzt);
+  }
   const flags = Array.isArray(r.flags)
-    ? r.flags.slice(0, 6).map((f) => (f && typeof f === "object"
-      ? { level: (f as { level?: unknown }).level === "info" ? "info" : "warn", text: cut((f as { text?: unknown }).text, 300) }
-      : f))
-    : r.flags;
+    ? r.flags.slice(0, 6).map((f) => (typeof f === "string" ? { level: "info", text: cut(f, 300) }
+      : f && typeof f === "object"
+        ? { level: (f as { level?: unknown }).level === "info" ? "info" : "warn", text: cut((f as { text?: unknown }).text, 300) }
+        : f))
+    : r.flags === undefined || r.flags === null ? [] : r.flags;
+  const disclaimer = r.disclaimer === undefined || r.disclaimer === null || r.disclaimer === "" ? L.disclaimer[lang] : cut(r.disclaimer, 300);
   return { ...r, headline: cut(r.headline, 140), summary: cut(r.summary, 900), highlights: list(r.highlights, 5, 200),
-    next_steps: list(r.next_steps, 4, 200), disclaimer: cut(r.disclaimer, 300), tax, flags };
+    next_steps: list(r.next_steps, 4, 200), disclaimer, tax, flags };
 }
 
 function extractJson(text: string): unknown {
@@ -298,30 +312,105 @@ function parseAmount(s: string, scale = 1): number {
   return (k * scale) / 10 ** d;
 }
 
-/** Null when the report's numbers match the payload; else a reason. */
+/** Every text of a report the reader sees, with where it is: headline, summary, tax.explanation, tax.regime_label,
+ * highlights[i], flags[i], next_steps[i], disclaimer. All of them are checked, not only the prose. */
+function reportTexts(r: EsepReportT): { at: string; text: string }[] {
+  return [
+    { at: "headline", text: r.headline }, { at: "summary", text: r.summary },
+    { at: "tax.explanation", text: r.tax.explanation }, { at: "tax.regime_label", text: r.tax.regime_label },
+    ...r.highlights.map((text, i) => ({ at: `highlights[${i}]`, text })),
+    ...r.flags.map((f, i) => ({ at: `flags[${i}]`, text: f.text })),
+    ...r.next_steps.map((text, i) => ({ at: `next_steps[${i}]`, text })),
+    { at: "disclaimer", text: r.disclaimer },
+  ];
+}
+
+type Known = ReturnType<typeof knownNumbers>;
+
+function payloadNumbers(payload: Record<string, unknown>): Known {
+  const values: number[] = [];
+  collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, values);
+  return knownNumbers(values);
+}
+
+/** Null when every tenge amount in `raw` is a payload number; else a reason. */
+function checkText(raw: string, known: Known): string | null {
+  const t = raw.replace(/\p{Cf}/gu, "");   // zero-width and other format characters: "999\u200b500 ₸" is 999 500
+  const odd = /(?![0-9])\p{Nd}/u.exec(t);   // fullwidth or other-script digits ("９９９ ₸") are never read, so fail
+  if (odd) return `unparseable digit "${odd[0]}"`;
+  for (const { num, scale, neg } of tengeAmounts(t)) {
+    if (!AMOUNT_RE.test(num)) return `unparseable amount "${num}"`;
+    const n = (neg ? -1 : 1) * parseAmount(num, scale);
+    if (known.exact.has(n)) continue;
+    // "1,3 млн ₸" for 1 297 500: a rounded figure at the scale written, with at least two significant digits.
+    const { k, d } = amountDigits(num);
+    if (!neg && scale > 1 && k >= 10 && known.scaled.has(`${scale}:${d}:${k}`)) continue;
+    return `number ${n} not in payload`;
+  }
+  return null;
+}
+
+/** Null when the report's numbers match the payload; else a reason. Every text field is checked (reportTexts). */
 export function checkEsepNumbers(report: EsepReportT, payload: Record<string, unknown>): string | null {
   const c = payload.computed as { income_kzt: number; tax_kzt: number };
   if (report.tax.base_kzt !== c.income_kzt) return "base_kzt differs";
   if (report.tax.tax_kzt !== c.tax_kzt) return "tax_kzt differs";
-  const values: number[] = [];
-  collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, values);
-  const known = knownNumbers(values);
-  const texts = [report.summary, report.headline, report.tax.explanation, ...report.highlights];
-  for (const raw of texts) {
-    const t = raw.replace(/\p{Cf}/gu, "");   // zero-width and other format characters: "999\u200b500 ₸" is 999 500
-    const odd = /(?![0-9])\p{Nd}/u.exec(t);   // fullwidth or other-script digits ("９９９ ₸") are never read, so fail
-    if (odd) return `unparseable digit "${odd[0]}"`;
-    for (const { num, scale, neg } of tengeAmounts(t)) {
-      if (!AMOUNT_RE.test(num)) return `unparseable amount "${num}"`;
-      const n = (neg ? -1 : 1) * parseAmount(num, scale);
-      if (known.exact.has(n)) continue;
-      // "1,3 млн ₸" for 1 297 500: a rounded figure at the scale written, with at least two significant digits.
-      const { k, d } = amountDigits(num);
-      if (!neg && scale > 1 && k >= 10 && known.scaled.has(`${scale}:${d}:${k}`)) continue;
-      return `number ${n} not in payload`;
-    }
+  const known = payloadNumbers(payload);
+  for (const { text } of reportTexts(report)) {
+    const bad = checkText(text, known);
+    if (bad) return bad;
   }
   return null;
+}
+
+/** Sentences, split after . ! ? … when the next one starts with a capital letter, a digit or an opening quote or
+ * bracket, so "7 тыс. ₸" and "т.е." stay whole. Used only to decide what to drop; the result is checked again whole. */
+function sentences(text: string): string[] {
+  return text.split(/(?<=[.!?…])\s+(?=[\p{Lu}\p{N}«"“(])/u).filter((x) => x.trim() !== "");
+}
+
+/** Cuts of a repair that drop list items only (the prose is the model's, untouched). */
+const LIST_CUT = /^(?:highlights|flags|next_steps)\[\d+\]$/;
+
+/**
+ * Repair by removal, never by rewriting a number: drops the highlights, flags and next_steps that carry a tenge
+ * amount not in the payload, drops such sentences from the summary and the tax explanation, and puts the code's own
+ * text in place of a bad headline, regime label, disclaimer or an explanation with no sentence left. tax.base_kzt and
+ * tax.tax_kzt are never repaired: a wrong one means the model did not copy the numbers, so the report is refused.
+ * Returns null when nothing usable is left; else the report, which passes checkEsepNumbers whole, and what was cut.
+ */
+export function repairEsep(report: EsepReportT, payload: Record<string, unknown>, lang: Lang): { report: EsepReportT; cuts: string[] } | null {
+  const c = payload.computed as { income_kzt: number; tax_kzt: number };
+  if (report.tax.base_kzt !== c.income_kzt || report.tax.tax_kzt !== c.tax_kzt) return null;
+  const known = payloadNumbers(payload);
+  const cuts: string[] = [];
+  const ok = (t: string) => checkText(t, known) === null;
+  const prose = (at: string, text: string): string => {
+    if (ok(text)) return text;
+    const parts = sentences(text);
+    const kept = parts.filter(ok);
+    cuts.push(`${at}: ${parts.length - kept.length} of ${parts.length} sentences`);
+    return kept.join(" ");
+  };
+  const keep = <T>(at: string, xs: T[], text: (x: T) => string): T[] => xs.filter((x, i) => (ok(text(x)) ? true : (cuts.push(`${at}[${i}]`), false)));
+
+  const summary = prose("summary", report.summary);
+  if (!summary.trim()) return null;
+  let explanation = prose("tax.explanation", report.tax.explanation);
+  if (!explanation.trim()) explanation = L.taxExp[lang](c.tax_kzt);
+  const headline = ok(report.headline) ? report.headline : (cuts.push("headline"), L.headline[lang](c.income_kzt));
+  const regimeLabel = ok(report.tax.regime_label) ? report.tax.regime_label
+    : (cuts.push("tax.regime_label"), String((payload.regime as { label?: unknown }).label ?? ""));
+  const disclaimer = ok(report.disclaimer) ? report.disclaimer : (cuts.push("disclaimer"), L.disclaimer[lang]);
+  const out: EsepReportT = {
+    headline, summary,
+    highlights: keep("highlights", report.highlights, (x) => x),
+    tax: { ...report.tax, regime_label: regimeLabel, explanation },
+    flags: keep("flags", report.flags, (f) => f.text),
+    next_steps: keep("next_steps", report.next_steps, (x) => x),
+    disclaimer,
+  };
+  return checkEsepNumbers(out, payload) === null ? { report: out, cuts } : null;
 }
 
 const L = {
@@ -346,35 +435,87 @@ function fallbackReport(payload: Record<string, unknown>, lang: Lang): EsepRepor
   };
 }
 
-/** Runs the report through ctx.ai, validates it (numbers must match the payload), records ai_runs. Falls back to a labelled deterministic report. */
-export async function runEsepReport(ctx: Ctx, p: Params): Promise<{ report: unknown; payload: Record<string, unknown>; costCents: number; simulated: boolean; fallback: boolean }> {
+export interface EsepRunResult {
+  report: unknown;
+  payload: Record<string, unknown>;
+  costCents: number;
+  simulated: boolean;
+  fallback: boolean;
+  /** AI calls made (1 or 2). */
+  attempts: number;
+  /** Why the last attempt was refused (fallback), or why a repair was needed; null when the first answer was clean. */
+  problem: string | null;
+  /** What repairEsep cut from an otherwise valid answer; empty when nothing was cut. */
+  repaired: string[];
+  /** Tokens over all attempts, from Overpay's usage report; null for FakeOverpay. */
+  usage: AiUsage | null;
+  /** The model that answered last; null when no call returned. */
+  model: string | null;
+}
+
+/** The second request: the payload again plus what was wrong, in words the model can act on. */
+function retryPrompt(body: string, problem: string, cutOff: boolean): string {
+  if (cutOff) return `${body}\n\nYour previous reply was cut off before the JSON was complete. Think briefly and reply with the JSON object only.`;
+  if (problem.startsWith("invalid JSON shape")) return `${body}\n\nYour previous reply did not match the schema (${problem}). Reply with the JSON object only, every field present.`;
+  return `${body}\n\nYour numbers did not match "computed" (${problem}). Copy them exactly. Never write a tenge amount that is not in the input: remove it or say it in words.`;
+}
+
+/**
+ * Runs the report through ctx.ai, validates it (numbers must match the payload), records ai_runs. Two AI calls at
+ * most: a cut-off answer is retried with twice the token room, a wrong one with the reason. An answer whose only
+ * fault is a stray amount in some sentences or list items is kept with those removed (repairEsep): at once when only
+ * list items go, else only if no clean answer comes. Falls back to a labelled deterministic report.
+ */
+export async function runEsepReport(ctx: Ctx, p: Params): Promise<EsepRunResult> {
   const payload = buildEsepPayload(ctx, p);
   const body = JSON.stringify(payload);
   let cost = 0, simulated = ctx.ai.simulated, model: string | null = null;
-  let report: EsepReportT | null = null;
-  let lastProblem = "";
+  let report: EsepReportT | null = null, cuts: string[] = [];
+  let candidate: { report: EsepReportT; cuts: string[]; problem: string } | null = null;
+  let lastProblem = "", cutOff = false, attempts = 0, returned = 0, usage: AiUsage | null = null;
 
   for (let attempt = 0; attempt < 2 && !report; attempt++) {
-    const user = attempt === 0 ? body : `${body}\n\nYour numbers did not match "computed" (${lastProblem}). Copy them exactly.`;
+    const req: AiRequest = {
+      kind: "esep", system: SYSTEM, user: attempt === 0 ? body : retryPrompt(body, lastProblem, cutOff), maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL,
+      ...(cutOff ? { maxTokens: 2 * (MAX_TOKENS.esep ?? 8000) } : {}),
+    };
     try {
-      const out = await ctx.ai.complete({ kind: "esep", system: SYSTEM, user, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL });
+      const out = await ctx.ai.complete(req);
+      attempts++; returned++;
       cost += out.chargedCents; simulated = out.simulated; model = out.model;
-      const parsed = EsepReport.safeParse(normalizeEsep(extractJson(out.text)));
-      if (!parsed.success) { lastProblem = "invalid JSON shape: " + parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".") || "root"} ${i.message}`).join("; "); continue; }
+      usage = addUsage(usage, usageOf(out));
+      cutOff = looksCutOff(out);
+      const parsed = EsepReport.safeParse(normalizeEsep(extractJson(out.text), p.lang));
+      if (!parsed.success) {
+        lastProblem = (cutOff ? "cut off; " : "") + "invalid JSON shape: " + parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".") || "root"} ${i.message}`).join("; ");
+        continue;
+      }
+      cutOff = false;
       const bad = checkEsepNumbers(parsed.data, payload);
-      if (bad) { lastProblem = bad; continue; }
-      report = parsed.data;
+      if (!bad) { report = parsed.data; break; }
+      lastProblem = bad;
+      const fixed = repairEsep(parsed.data, payload, p.lang);
+      if (fixed && fixed.cuts.every((x) => LIST_CUT.test(x))) { report = fixed.report; cuts = fixed.cuts; break; }
+      if (fixed && (!candidate || fixed.cuts.length < candidate.cuts.length)) candidate = { ...fixed, problem: bad };
     } catch (e) {
-      if (e instanceof AppError) throw e;   // e.g. "AI credits are empty": the dashboard shows "top up AI"
-      lastProblem = "request failed";
+      // Nothing paid yet: pass it on (e.g. "AI credits are empty": the dashboard shows "top up AI"). After a paid
+      // answer, keep going: its repaired candidate or the fallback is shown and its cost recorded in ai_runs below.
+      if (e instanceof AppError && returned === 0) throw e;
+      attempts++;
+      lastProblem = e instanceof AppError ? `request failed: ${e.message}` : "request failed";
     }
   }
+  if (!report && candidate) { report = candidate.report; cuts = candidate.cuts; lastProblem = candidate.problem; }
 
   const fallback = report === null;
-  if (fallback) ctx.log.warn("esep.fallback", { problem: lastProblem, simulated });
+  if (fallback) ctx.log.warn("esep.fallback", { problem: lastProblem, attempts, simulated });
+  else if (cuts.length) ctx.log.info("esep.repaired", { problem: lastProblem, cuts, attempts });
   const final = report ?? fallbackReport(payload, p.lang);
   run(ctx.db,
     "INSERT INTO ai_runs(kind, period_from, period_to, lang, regime, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('esep',?,?,?,?,?,?,?,?,?,?,?)",
     p.from, p.to, p.lang, p.regime, model, sha256(body), JSON.stringify(final), cost, simulated ? 1 : 0, fallback ? 0 : 1, ctx.clock.now());
-  return { report: final, payload, costCents: cost, simulated, fallback };
+  return {
+    report: final, payload, costCents: cost, simulated, fallback, attempts,
+    problem: fallback || cuts.length || attempts > 1 ? lastProblem || null : null, repaired: cuts, usage, model,
+  };
 }

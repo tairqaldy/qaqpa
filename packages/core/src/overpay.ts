@@ -13,22 +13,128 @@ export interface OverpayClientLike {
   wallet(): { coreBalanceCents(): Promise<number> };
 }
 
+/** Tokens of one call, from the delivered `usage` (the listing calls it "your receipt"). Null where Overpay gave nothing. */
+export interface AiUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;   // includes hidden reasoning tokens
+  reasoningTokens: number | null;
+  totalTokens: number | null;
+  maxTokens: number | null;          // the max_tokens we asked for, to spot a cut-off answer
+}
+
+/** What createOverpay returns: AiCompletion plus the tokens. ports.ts keeps AiCompletion small; read it with usageOf(). */
+export type AiCompletionWithUsage = AiCompletion & { usage?: AiUsage };
+
+/** One AI request; `maxTokens` overrides the per-kind cap (esep.ts asks for more after a cut-off answer). */
+export type AiRequest = Parameters<OverpayPort["complete"]>[0] & { maxTokens?: number };
+
+export function usageOf(out: AiCompletion): AiUsage | null {
+  return (out as AiCompletionWithUsage).usage ?? null;
+}
+
+/** True when the answer is empty or used every token it was allowed: hidden reasoning ate the budget. */
+export function looksCutOff(out: AiCompletion): boolean {
+  if (!out.text.trim()) return true;
+  const u = usageOf(out);
+  return !!(u && u.completionTokens !== null && u.maxTokens !== null && u.completionTokens >= u.maxTokens);
+}
+
+/** Sums usage over several calls (retries), null fields stay null only when every call had null. */
+export function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
+  if (!a) return b;
+  if (!b) return a;
+  const add = (x: number | null, y: number | null) => (x === null && y === null ? null : (x ?? 0) + (y ?? 0));
+  return { promptTokens: add(a.promptTokens, b.promptTokens), completionTokens: add(a.completionTokens, b.completionTokens),
+    reasoningTokens: add(a.reasoningTokens, b.reasoningTokens), totalTokens: add(a.totalTokens, b.totalTokens), maxTokens: b.maxTokens };
+}
+
+const tok = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+
+/** Reads OpenAI-style (prompt_tokens …) or Anthropic-style (input_tokens …) usage; anything else gives nulls. */
+export function parseUsage(raw: unknown, maxTokens: number | null): AiUsage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  const det = (k: string) => (u[k] && typeof u[k] === "object" ? (u[k] as Record<string, unknown>) : {});
+  const promptTokens = tok(u.prompt_tokens) ?? tok(u.input_tokens);
+  const completionTokens = tok(u.completion_tokens) ?? tok(u.output_tokens);
+  const reasoningTokens = tok(det("completion_tokens_details").reasoning_tokens) ?? tok(det("output_tokens_details").reasoning_tokens) ?? tok(u.reasoning_tokens);
+  const totalTokens = tok(u.total_tokens) ?? (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
+  return { promptTokens, completionTokens, reasoningTokens, totalTokens, maxTokens };
+}
+
 // gpt-5-mini spends part of max_tokens on hidden reasoning (128 of 186 tokens for a one-word reply on
-// 2026-12-19), so the caps leave room for it; at ~0.05 ¢ per short call this stays far under the per-call cap.
-// deal_terms was 1500: on the live testnet a plain English deal text used it all on reasoning twice
-// and returned no JSON (0.45 ¢ for nothing), so it now has the same room as the dispute summary.
-const MAX_TOKENS: Record<string, number> = { esep: 4000, deal_terms: 3000, dispute_summary: 2500 };
+// 2026-12-19), and the inference listing's buyer_note_schema has no reasoning-effort or response-format field
+// (checked against the public listing JSON 2026-12-19), so the only lever is room. At gpt-5-mini's rate card
+// (output 200 ¢/Mtok + 20%) 8000 tokens cost at most 1.92 ¢, under the 5 ¢ per-call authorization. UNVERIFIED how
+// Overpay treats a max_tokens the authorization would not cover: research/overpay.md §5 says a too-low
+// authorization is refused with authorization_too_low, so keep MAX_TOKENS × rate under OVERPAY_MAX_CENTS_PER_CALL.
+// Live runs used ~2,400 (Esep) and ~1,400 (terms card); the first terms card was cut off at 1500, and the first
+// Esep run probably at 900 (its answer was not logged).
+export const MAX_TOKENS: Record<string, number> = { esep: 8000, deal_terms: 4000, dispute_summary: 2500 };
+const MAX_TOKENS_CEILING = 16_000;
 
-export function createOverpay(opts: { baseUrl: string; token: string; model: string; maxCentsPerCall: number; client?: OverpayClientLike }): OverpayPort {
-  const client: OverpayClientLike = opts.client ?? (new Client({ baseUrl: opts.baseUrl, token: opts.token }) as unknown as OverpayClientLike);
+/** What a paid order said about the key: Core balance and the developer key's spend allowance. UNVERIFIED field names
+ * (overpay.md §4: "every order paid from credits carries balance_cents, allowance_left_cents and resets_at"). */
+export interface PaymentReading { balanceCents: number | null; allowanceLeftCents: number | null; resetsAt: string | null; at: number }
 
-  async function once(p: { system: string; user: string; kind: string }, cents: number): Promise<{ result: Record<string, unknown> | null; hold: number | null }> {
+let lastReading: PaymentReading | null = null;
+/** The newest PaymentReading this process saw (credits.ts shows it). */
+export function lastPaymentReading(): PaymentReading | null { return lastReading; }
+/** Tests only. */
+export function resetPaymentReading(): void { lastReading = null; }
+
+const cents = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null);
+
+/** Picks the balance fields out of an orders response or a 402 body, wherever they sit; null when there are none. */
+export function readPayment(body: unknown, now = Date.now()): PaymentReading | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  const spots = [b.payment, b, b.data, (b.data as Record<string, unknown> | undefined)?.payment, b.error && typeof b.error === "object" ? b.error : null]
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+  let balanceCents: number | null = null, allowanceLeftCents: number | null = null, resetsAt: string | null = null;
+  for (const s of spots) {
+    balanceCents ??= cents(s.balance_cents) ?? cents(s.credit_balance_cents);
+    allowanceLeftCents ??= cents(s.allowance_left_cents) ?? cents(s.remaining_cents);
+    resetsAt ??= typeof s.resets_at === "string" ? s.resets_at.slice(0, 40) : null;
+  }
+  if (balanceCents === null && allowanceLeftCents === null) return null;
+  return { balanceCents, allowanceLeftCents, resetsAt, at: Math.floor(now / 1000) };
+}
+
+/** fetch that also reads the balance fields of every order this client places. Never changes the response. */
+function meteredFetch(base: typeof fetch, onPayment: (r: PaymentReading) => void): typeof fetch {
+  return async (input, init) => {
+    const res = await base(input, init);
+    try {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
+      if (method === "POST" && /\/api\/v1\/orders(?:\?|$)/.test(url)) {
+        void res.clone().json().then((j) => { const r = readPayment(j); if (r) onPayment(r); }, () => {});
+      }
+    } catch { /* metering is best effort */ }
+    return res;
+  };
+}
+
+export function createOverpay(opts: {
+  baseUrl: string; token: string; model: string; maxCentsPerCall: number; client?: OverpayClientLike;
+  /** Extra buyer_note fields for experiments (scripts/esep-live-runs.ts). Never overrides model, messages or max_tokens. */
+  noteExtra?: Record<string, unknown>;
+  /** Called with the balance fields of each paid order; default: kept for lastPaymentReading(). */
+  onPayment?: (r: PaymentReading) => void;
+}): OverpayPort {
+  const onPayment = opts.onPayment ?? ((r: PaymentReading) => { lastReading = r; });
+  const client: OverpayClientLike = opts.client
+    ?? (new Client({ baseUrl: opts.baseUrl, token: opts.token, fetch: meteredFetch(globalThis.fetch.bind(globalThis), onPayment) }) as unknown as OverpayClientLike);
+
+  async function once(p: AiRequest, cents: number, maxTokens: number): Promise<{ result: Record<string, unknown> | null; hold: number | null }> {
     const paid = await client.placeAndPay({
       listingId: AI_INFERENCE_LISTING,
       buyerNote: {
+        ...(opts.noteExtra ?? {}),
         model: opts.model,
         messages: [{ role: "system", content: p.system }, { role: "user", content: p.user }],
-        max_tokens: MAX_TOKENS[p.kind] ?? 600,
+        max_tokens: maxTokens,
       },
       authorizationCents: cents,
     });
@@ -43,26 +149,31 @@ export function createOverpay(opts: { baseUrl: string; token: string; model: str
 
   return {
     simulated: false,
-    async complete(p): Promise<AiCompletion> {
+    async complete(p: AiRequest): Promise<AiCompletion> {
       const cap = Math.max(1, Math.min(p.maxCents, opts.maxCentsPerCall));
+      const asked = Number.isInteger(p.maxTokens) && p.maxTokens! > 0 ? Math.min(p.maxTokens!, MAX_TOKENS_CEILING) : null;
+      const maxTokens = asked ?? MAX_TOKENS[p.kind] ?? 600;
       try {
-        let { result, hold } = await once(p, cap);
+        let { result, hold } = await once(p, cap, maxTokens);
         if (result && result.error) {
           // UNVERIFIED: "authorization_too_low" with required_authorization_cents; one retry, never above our own cap.
           const need = Number(result.required_authorization_cents);
           if (result.reason_code === "authorization_too_low" && Number.isFinite(need) && need > cap && need <= opts.maxCentsPerCall) {
-            ({ result, hold } = await once(p, Math.ceil(need)));
+            ({ result, hold } = await once(p, Math.ceil(need), maxTokens));
           }
         }
         if (!result || result.error || typeof result.description !== "string") throw new AppError("unavailable", "AI request was refused");
         // charged_cents is fractional; keep 4 decimals so tiny calls don't round to 0.
         const charged = Number(result.charged_cents ?? hold ?? cap);
-        return {
+        const out: AiCompletionWithUsage = {
           text: result.description,
           chargedCents: Number.isFinite(charged) ? Math.max(0, Math.round(charged * 10000) / 10000) : cap,
           model: typeof result.model === "string" ? result.model : opts.model,
           simulated: false,
         };
+        const usage = parseUsage(result.usage, maxTokens);
+        if (usage) out.usage = usage;
+        return out;
       } catch (e) {
         if (e instanceof AppError) throw e;
         if (e instanceof InsufficientCredits) throw new AppError("unavailable", "AI credits are empty");

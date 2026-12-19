@@ -1,0 +1,13 @@
+{
+  "dealId": 1,
+  "linked": "recorded",
+  "runs": 2,
+  "costCents": 0.7832,
+  "promptTokens": null,
+  "completionTokens": null,
+  "reasoningTokens": null,
+  "simulated": false,
+  "feeZat": 20000,
+  "feeUsdCents": 13.5774,
+  "aiShareOfFeePct": 5.8
+}

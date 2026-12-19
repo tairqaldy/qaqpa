@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { makeTestKit } from "../src/testing.ts";
-import { draftDealTerms } from "../src/terms.ts";
-import { createFakeOverpay } from "../src/overpay.ts";
-import { all } from "../src/db.ts";
+import { dealAiCost, dealAiCosts, draftDealTerms, recordDealAiRuns } from "../src/terms.ts";
+import { createFakeOverpay, MAX_TOKENS, type AiCompletionWithUsage, type AiRequest } from "../src/overpay.ts";
+import type { AiCompletion } from "../src/ports.ts";
+import { all, run } from "../src/db.ts";
+import { AppError } from "../src/common.ts";
 
 const good = (over: Record<string, unknown> = {}) => JSON.stringify({
   kind: "tg_channel", asset_ref: "@demo_channel", what: "Channel @demo_channel transferred to the buyer", price_zec: "0.05",
@@ -92,3 +94,109 @@ describe("deal terms", () => {
     expect(f.missing.length).toBe(2);
   });
 });
+
+// ------------------------------------------------------------------ AI cost per deal (G9a)
+
+/** Answers like createOverpay: charged cents (run 6 of the live log: 0.335 ¢) and a usage report. */
+function paidAi(answers: { text: string; completion?: number }[]) {
+  const reqs: AiRequest[] = [];
+  return {
+    reqs,
+    port: {
+      simulated: false,
+      async complete(p: AiRequest): Promise<AiCompletion> {
+        reqs.push(p);
+        const a = answers.shift() ?? { text: "{}" };
+        const max = p.maxTokens ?? 4000;
+        const out: AiCompletionWithUsage = { text: a.text, chargedCents: 0.335, model: "openai/gpt-5-mini", simulated: false,
+          usage: { promptTokens: 600, completionTokens: a.completion ?? 1300, reasoningTokens: 900, totalTokens: 600 + (a.completion ?? 1300), maxTokens: max } };
+        return out;
+      },
+      async creditCents() { return 400; },
+    },
+  };
+}
+
+function insertDeal(k: ReturnType<typeof makeTestKit>, terms: Record<string, unknown>, feeZat = 50_000): number {
+  const now = k.ctx.clock.now();
+  return run(k.ctx.db,
+    `INSERT INTO deals(seller_token, buyer_token, kind, terms_json, price_zat, fee_zat, created_by, addr_index, address, status, funded_zat, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `st${Math.random()}`, `bt${Math.random()}`, String(terms.kind), JSON.stringify(terms), Number(terms.priceZat), feeZat, "seller",
+    5000 + Math.floor(Math.random() * 1e6), "utest1escrowaddr", "offered", 0, now, now).lastId;
+}
+
+describe("deal terms: tokens and AI cost per deal", () => {
+  it("records the tokens of each draft and returns its ai_runs id", async () => {
+    const k = makeTestKit();
+    const ai = paidAi([{ text: good() }]);
+    k.ctx.ai = ai.port;
+    const d = await ask(k);
+    expect(d.usage).toEqual({ promptTokens: 600, completionTokens: 1300, reasoningTokens: 900, totalTokens: 1900, maxTokens: 4000 });
+    const row = all<{ id: number; output_json: string; cost_cents: number }>(k.ctx.db, "SELECT id, output_json, cost_cents FROM ai_runs")[0]!;
+    expect(d.aiRunId).toBe(row.id);
+    expect(JSON.parse(row.output_json).usage.completionTokens).toBe(1300);
+    expect(JSON.parse(row.output_json).aiRunId).toBeUndefined();
+    expect(row.cost_cents).toBe(0.335);
+  });
+
+  it("run 5's failure: a cut-off terms answer is asked again with twice the room", async () => {
+    const k = makeTestKit();
+    const ai = paidAi([{ text: "", completion: 4000 }, { text: good() }]);
+    k.ctx.ai = ai.port;
+    const d = await ask(k);
+    expect(d.priceZat).toBe(5_000_000);
+    expect(ai.reqs.map((r) => r.maxTokens)).toEqual([undefined, 2 * MAX_TOKENS.deal_terms!]);
+    expect(d.costCents).toBeCloseTo(0.67, 4);
+  });
+
+  it("links every draft of a conversation (failed ones too) to the deal it led to, and sums cost and tokens", async () => {
+    const k = makeTestKit();
+    k.ctx.ai = paidAi([{ text: good({ price_zec: null }) }, { text: good() }]).port;
+    const first = await draftDealTerms(k.ctx, { text: "I sell @demo_channel", role: "seller", lang: "en" });
+    const d = await draftDealTerms(k.ctx, { text: TEXT, role: "seller", lang: "en" });
+    const terms = { kind: d.kind, assetRef: d.assetRef, what: d.what, priceZat: d.priceZat, deliverBy: d.deliverBy, acceptance: d.acceptance, lang: "en" };
+    const dealId = insertDeal(k, terms);
+    run(k.ctx.db, "INSERT INTO rates(date, pair, value_micros, source, fetched_at) VALUES ('2026-12-01', 'ZECUSD', 500000000, 'test', 0)");
+    recordDealAiRuns(k.ctx, dealId, [first.aiRunId, d.aiRunId]);              // what the bot does after createDeal
+    recordDealAiRuns(k.ctx, dealId, [d.aiRunId]);                             // twice changes nothing
+    expect(all<{ key: string; value: string }>(k.ctx.db, "SELECT key, value FROM kv WHERE key LIKE 'terms_runs:%'"))
+      .toEqual([{ key: `terms_runs:deal:${dealId}`, value: `${first.aiRunId},${d.aiRunId}` }]);   // ids only, nothing about the user
+    expect(dealAiCost(k.ctx, dealId)).toEqual({
+      dealId, linked: "recorded", runs: 2, costCents: 0.67, promptTokens: 1200, completionTokens: 2600, reasoningTokens: 1800,
+      simulated: false, feeZat: 50_000, feeUsdCents: 25, aiShareOfFeePct: 2.7,
+    });
+  });
+
+  it("a failure on the second call still records the first call's cost, then passes the error on", async () => {
+    const k = makeTestKit();
+    let n = 0;
+    const paid = paidAi([{ text: "", completion: 4000 }]).port;
+    k.ctx.ai = { ...paid, async complete(r: AiRequest) { if (++n === 2) throw new AppError("unavailable", "AI is unavailable"); return paid.complete(r); } };
+    await expect(ask(k)).rejects.toThrow("AI is unavailable");
+    const rows = all<{ cost_cents: number; ok: number; output_json: string }>(k.ctx.db, "SELECT cost_cents, ok, output_json FROM ai_runs");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ cost_cents: 0.335, ok: 0 });
+    expect(JSON.parse(rows[0]!.output_json)).toMatchObject({ error: "unavailable", usage: { completionTokens: 4000 } });
+
+    // A failure on the first call costs nothing and records nothing.
+    const k2 = makeTestKit();
+    k2.ctx.ai = { ...paid, async complete() { throw new Error("socket hang up"); } };
+    await expect(ask(k2)).rejects.toThrow("AI is unavailable");
+    expect(all(k2.ctx.db, "SELECT id FROM ai_runs")).toHaveLength(0);
+  });
+
+  it("without a link, matches the confirmed draft by its terms; with none, reports zero", async () => {
+    const k = makeTestKit();
+    k.ctx.ai = paidAi([{ text: good() }]).port;
+    const d = await ask(k);
+    const matched = insertDeal(k, { kind: d.kind, assetRef: d.assetRef, what: d.what, priceZat: d.priceZat, deliverBy: d.deliverBy, acceptance: d.acceptance, lang: "en" });
+    const other = insertDeal(k, { kind: "service", assetRef: null, what: "Logo", priceZat: 2_000_000, deliverBy: d.deliverBy, acceptance: "buyer_confirms", lang: "en" });
+    const all3 = dealAiCosts(k.ctx);
+    expect(all3.get(matched)).toMatchObject({ linked: "matched", runs: 1, costCents: 0.335, feeUsdCents: null, aiShareOfFeePct: null });
+    expect(all3.get(other)).toMatchObject({ linked: "none", runs: 0, costCents: 0, completionTokens: null });
+    recordDealAiRuns(k.ctx, other, [d.aiRunId, -1]);
+    expect(dealAiCost(k.ctx, other)).toMatchObject({ linked: "recorded", runs: 1 });
+  });
+});
+
