@@ -1,0 +1,88 @@
+/* Qaqpa coin loader: the B-10 coin gate as a payment status. No WebGL.
+   36 Blender frames of half a turn, 5 degrees apart (B-10 is mirror-symmetric,
+   so half a turn is a whole loop), played with steps(). Frame 0 is face-on.
+   data-state="waiting | seen | confirmed"; size .qcoin--24 / --48 / --96 or --coin-size.
+   .qcoin--96 and .qcoin--hd load the @2x strips. Change state with setCoinState()
+   (README): it turns the coin on to face-on before the gate opens and slows the
+   turn while the payment is seen. Without it, "confirmed" cuts to face-on.
+   Reads tokens.css when it is loaded; every token has a fallback. */
+
+.qcoin {
+  --coin-size: 48px;
+  --coin-turn: 6s;                    /* one revolution: the strip loops every half */
+  --k: 36; --n: 1; --settle: 0ms;     /* set by setCoinState: frame now, frames left, time to face-on */
+  --q-ease: var(--ease-out, cubic-bezier(.2, .8, .2, 1));
+  --q-gate: var(--dur-gate, 640ms);
+  display: inline-flex; flex-direction: column; align-items: center; gap: 12px;
+  color: var(--text-2, #a8a29e);
+  font: 400 14px/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.qcoin--24 { --coin-size: 24px; }
+.qcoin--48 { --coin-size: 48px; }
+.qcoin--96 { --coin-size: 96px; }
+
+/* The coin fills 142 of each frame's 192 px: grow the window so the coin is --coin-size. */
+.qcoin__art {
+  position: relative; flex: none; overflow: hidden; margin: calc(var(--coin-size) * -.176);
+  width: calc(var(--coin-size) * 1.352); height: calc(var(--coin-size) * 1.352);
+}
+.qcoin__art > * { position: absolute; inset: 0; }
+
+/* Label: one polite live region with one fixed height in every state, so
+   nothing below moves; only the span for the current state shows, so a
+   screen reader hears each new state once. */
+.qcoin__label { margin: 0; height: 32px; display: grid; place-items: center; text-align: center; }
+.qcoin__label > span { display: none; }
+.qcoin[data-state="waiting"] [data-for="waiting"],
+.qcoin[data-state="seen"] [data-for="seen"],
+.qcoin[data-state="confirmed"] [data-for="confirmed"] {
+  display: inline-block; animation: qcoin-in var(--dur-base, 180ms) var(--q-ease) both;
+}
+.qcoin[data-state="confirmed"] .qcoin__label { color: var(--text-1, #f5f5f4); font: 400 22px/1.1 var(--font-display, Georgia, serif); }
+.qcoin[data-state="confirmed"] [data-for="confirmed"] { animation-delay: calc(var(--settle) + 400ms); }
+.qcoin--quiet .qcoin__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Strips */
+.qcoin__strip {
+  position: absolute; inset: 0 auto 0 0; width: 3600%;
+  background: 0 0 / 100% 100% no-repeat;
+  animation: qcoin-frames calc(var(--coin-turn) / 2) steps(36) infinite;
+  transition: opacity 160ms var(--q-ease);
+}
+.qcoin__strip--turn { background-image: url(coin-turn.webp); }
+.qcoin__strip--light { background-image: url(coin-light.webp); }   /* white, alpha = light */
+.qcoin__strip--open { width: 1600%; opacity: 0; animation: none; }
+:is(.qcoin--96, .qcoin--hd) .qcoin__strip--turn { background-image: url(coin-turn@2x.webp); }
+/* The opening loads only once the payment is seen (or confirmed). */
+.qcoin:is([data-state="seen"], [data-state="confirmed"]) .qcoin__strip--open { background-image: url(coin-open.webp); }
+.qcoin:is(.qcoin--96, .qcoin--hd):is([data-state="seen"], [data-state="confirmed"]) .qcoin__strip--open { background-image: url(coin-open@2x.webp); }
+.qcoin__glow { opacity: 0; transition: opacity 160ms var(--q-ease); }
+
+/* Seen: the doorway light breathes; setCoinState slows the turn to 0.6. */
+.qcoin[data-state="seen"] .qcoin__glow { animation: qcoin-pulse 2.4s ease-in-out infinite; }
+
+/* Confirmed: the coin keeps turning frame by frame to the next face-on frame,
+   the turn strip steps off its end (blank) as the opening's frame 0 (the same
+   face-on coin) appears, and the gate opens on the spring baked into the frames. */
+.qcoin[data-state="confirmed"] .qcoin__glow { opacity: .7; }
+.qcoin[data-state="confirmed"] :is(.qcoin__strip--turn, .qcoin__strip--light) {
+  animation: qcoin-settle var(--settle) steps(var(--n)) both;
+}
+.qcoin[data-state="confirmed"] .qcoin__strip--open {
+  animation: qcoin-show 0s var(--settle) both, qcoin-open var(--q-gate) steps(16, jump-none) var(--settle) both;
+}
+
+@keyframes qcoin-frames { to { transform: translateX(-100%); } }
+@keyframes qcoin-settle { from { transform: translateX(calc(var(--k) * -100% / 36)); } to { transform: translateX(-100%); } }
+@keyframes qcoin-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes qcoin-open { to { transform: translateX(-93.75%); } }   /* frame 15 of 16 */
+@keyframes qcoin-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes qcoin-in { from { opacity: 0; transform: translateY(calc(4px * var(--motion-distance, 1))); } }
+
+/* Reduced motion: a still, face-on coin; states change by crossfade only. */
+@media (prefers-reduced-motion: reduce) {
+  .qcoin * { animation: none !important; transition-delay: 0s !important; }
+  .qcoin[data-state="seen"] .qcoin__glow { opacity: .8; }
+  .qcoin[data-state="confirmed"] :is(.qcoin__strip--turn, .qcoin__glow) { opacity: 0; }
+  .qcoin[data-state="confirmed"] .qcoin__strip--open { opacity: 1; transform: translateX(-93.75%); }
+}
