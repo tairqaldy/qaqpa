@@ -8,8 +8,15 @@
     "dev": "pnpm --filter @qaqpa/server dev",
     "start": "pnpm --filter @qaqpa/server start",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/core && tsc -p apps/server",
-    "demo": "DEMO_MODE=1 pnpm --filter @qaqpa/server dev"
+    "test:core": "vitest run --project core",
+    "test:web": "vitest run --project web",
+    "typecheck": "pnpm typecheck:core && pnpm typecheck:web",
+    "typecheck:core": "tsc -p packages/core && tsc -p apps/server",
+    "typecheck:web": "pnpm --filter web exec next typegen && tsc -p apps/web",
+    "lint:web": "pnpm --filter web lint",
+    "demo": "DEMO_MODE=1 pnpm --filter @qaqpa/server dev",
+    "demo:all": "bash scripts/demo-all.sh",
+    "demo:deal": "bash scripts/demo-deal.sh"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
