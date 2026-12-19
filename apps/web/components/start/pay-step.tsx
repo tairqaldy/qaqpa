@@ -1,0 +1,252 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowRight, Loader2, Smartphone, Ticket } from "lucide-react";
+import { BOT_HANDLE, BOT_URL } from "@/components/content/links";
+import { StatusChip } from "@/components/primitives/status-chip";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api, ApiError } from "@/lib/api";
+import type { PassStatus, PlanDTO } from "@/lib/dto";
+import { formatKzt } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { common } from "@/lib/i18n/common";
+import { start } from "@/lib/i18n/start";
+import { Note } from "./step";
+import type { StartProgress } from "./progress";
+
+const PLAN = "practice";
+const BOT = BOT_HANDLE.replace(/^@/, "");
+export const PAID: PassStatus[] = ["active", "grace", "expired"];
+/** While a practice pass is unpaid, look again this often (only when the tab is visible). */
+const POLL_MS = 15_000;
+
+type PlanState = { kind: "loading" } | { kind: "ready"; plan: PlanDTO } | { kind: "missing" };
+type PassState =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "status"; status: PassStatus; number: number }
+  | { kind: "gone" }
+  | { kind: "offline" };
+
+/**
+ * Step 3: a real payment. POST /api/passes for the "practice" plan (1 day, priced at 100 ₸ in TAZ) and
+ * open the real pass page with ?from=start. When a practice pass from this browser exists, show its live
+ * status instead of making another one: on arrival, when the tab comes back, and every 15 s while unpaid.
+ */
+export function PayStep({
+  progress,
+  update,
+}: {
+  progress: StartProgress;
+  update: (patch: Partial<StartProgress>) => void;
+}) {
+  const t = useT(start);
+  const router = useRouter();
+  const [plan, setPlan] = useState<PlanState>({ kind: "loading" });
+  const [pass, setPass] = useState<PassState>({ kind: "idle" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const token = progress.pass?.token ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .plans()
+      .then((plans) => {
+        if (!alive) return;
+        const p = plans.find((x) => x.slug === PLAN);
+        setPlan(p ? { kind: "ready", plan: p } : { kind: "missing" });
+      })
+      .catch(() => alive && setPlan({ kind: "missing" }));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // The practice pass's status: once on arrival and whenever the tab comes back (after paying in a wallet).
+  const check = useCallback(async () => {
+    if (!token) return;
+    setPass((s) => (s.kind === "status" ? s : { kind: "checking" }));
+    try {
+      const p = await api.getPass(token);
+      setPass({ kind: "status", status: p.status, number: p.number });
+      if (PAID.includes(p.status) && !progress.paid) update({ paid: true, pass: { token, number: p.number } });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "not_found") {
+        setPass({ kind: "gone" });
+        update({ pass: null });
+      } else setPass({ kind: "offline" });
+    }
+  }, [token, progress.paid, update]);
+
+  const paidNow = pass.kind === "status" && PAID.includes(pass.status);
+  useEffect(() => {
+    if (!token || paidNow) return;
+    const id = setInterval(() => document.visibilityState === "visible" && void check(), POLL_MS);
+    return () => clearInterval(id);
+  }, [token, paidNow, check]);
+
+  useEffect(() => {
+    if (!token) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the saved pass's status once on arrival
+    void check();
+    const onVisible = () => document.visibilityState === "visible" && void check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [token, check]);
+
+  async function begin() {
+    setBusy(true);
+    setError(false);
+    try {
+      const res = await api.createPass(PLAN);
+      update({ pass: { token: res.token } });
+      router.push(`/p/${encodeURIComponent(res.token)}?from=start`);
+    } catch {
+      setError(true);
+      setBusy(false);
+    }
+  }
+
+  const price = plan.kind === "ready" ? formatKzt(plan.plan.price.kzt) : null;
+  const statusLine =
+    pass.kind === "status"
+      ? PAID.includes(pass.status)
+        ? t("pay.paid")
+        : pass.status === "seen"
+          ? t("pay.seen")
+          : pass.status === "partial"
+            ? t("pay.partial")
+            : t("pay.notPaid")
+      : null;
+
+  return (
+    <>
+      <p className="text-body text-ink-2">{price ? t("pay.lead", { price }) : t("pay.leadNoPrice")}</p>
+
+      {plan.kind === "missing" ? (
+        <Note icon={<AlertCircle />}>
+          <p>{t("pay.unavailable")}</p>
+          <Button asChild variant="secondary" size="sm" className="mt-3">
+            <a href={BOT_URL} target="_blank" rel="noopener noreferrer">
+              {t("pay.bot", { bot: BOT })}
+              <ArrowRight aria-hidden />
+            </a>
+          </Button>
+        </Note>
+      ) : token && pass.kind !== "gone" ? (
+        <div className="grid gap-4 rounded-control border border-stroke-strong bg-glass p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-0.5">
+              <p className="text-label">{t("pay.yours")}</p>
+              <p className="text-h3">
+                {pass.kind === "status" ? t("pay.number", { n: pass.number }) : t("pay.plan")}
+              </p>
+            </div>
+            {pass.kind === "status" && (
+              <StatusChip kind="pass" status={PAID.includes(pass.status) && pass.status !== "expired" ? "youreIn" : pass.status} />
+            )}
+            {pass.kind === "checking" && <Loader2 className="size-4 animate-spin text-ink-3 motion-reduce:animate-none" aria-label={t("pay.checking")} />}
+          </div>
+          <p className="text-small" aria-live="polite">
+            {statusLine ?? (pass.kind === "offline" ? t("pay.offline") : t("pay.checking"))}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="lg" className="w-full sm:w-auto">
+              <Link href={`/p/${encodeURIComponent(token)}?from=start`}>
+                {t("pay.open")}
+                <ArrowRight aria-hidden />
+              </Link>
+            </Button>
+            {plan.kind === "ready" && (
+              <Button variant="ghost" size="sm" onClick={begin} disabled={busy}>
+                {busy ? t("pay.creating") : t("pay.again")}
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          <div className="surface flex items-center gap-3.5 rounded-control p-4">
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-control bg-glass-strong text-ink-2">
+              <Ticket className="size-5" />
+            </span>
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              <p className="text-body font-medium text-ink">{t("pay.plan")}</p>
+              <p className="text-small">{t("pay.day")}</p>
+            </div>
+            <div className="grid justify-items-end gap-0.5 text-right">
+              {price ? <p className="text-amount text-ink">≈ {price}</p> : <Skeleton className="h-5 w-14" />}
+              <p className="text-small">{t("pay.inTaz")}</p>
+            </div>
+          </div>
+          {pass.kind === "gone" && <p className="text-small">{t("pay.gone")}</p>}
+          <Button
+            size="xl"
+            className="h-auto min-h-12 w-full py-3 text-balance whitespace-normal"
+            onClick={begin}
+            disabled={busy || plan.kind !== "ready"}
+            aria-busy={busy}
+          >
+            {busy ? (
+              <>
+                <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                {t("pay.creating")}
+              </>
+            ) : (
+              <>
+                {t("pay.cta")}
+                <ArrowRight aria-hidden />
+              </>
+            )}
+          </Button>
+          {error && (
+            <p role="alert" className="flex items-start gap-2 rounded-control border border-danger/60 px-3 py-2.5 text-body text-danger">
+              <AlertCircle className="mt-[3px] size-4 shrink-0" aria-hidden />
+              {t("pay.error")}
+            </p>
+          )}
+          <p className="text-small">{t("pay.exact")}</p>
+        </div>
+      )}
+
+      <div className="grid gap-3">
+        <p className="text-label">{t("pay.see")}</p>
+        <ol className="grid gap-3">
+          {(
+            [
+              ["status.pass.awaiting", "pay.seeWaiting"],
+              ["status.pass.seen", "pay.seeSeen"],
+              ["status.pass.youreIn", "pay.seeIn"],
+            ] as const
+          ).map(([status, body], i) => (
+            <li key={status} className="grid grid-cols-[24px_1fr] gap-3">
+              <span aria-hidden className="mt-0.5 grid size-6 place-items-center rounded-full border border-stroke-strong text-label font-semibold text-ink-2 tabular-nums">
+                {i + 1}
+              </span>
+              <div className="grid gap-0.5">
+                <StatusWord status={status} />
+                <p className="text-small">{t(body)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <Note icon={<Smartphone />}>{t("pay.phone")}</Note>
+    </>
+  );
+}
+
+/** The status word in the shared vocabulary (common.ts), as plain text: a preview, not a live chip. */
+function StatusWord({ status }: { status: "status.pass.awaiting" | "status.pass.seen" | "status.pass.youreIn" }) {
+  const tc = useT(common);
+  return <p className="text-body font-medium text-ink">{tc(status)}</p>;
+}
