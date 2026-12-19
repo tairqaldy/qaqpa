@@ -1,0 +1,112 @@
+// The seams between the money logic and the outside world. Core code talks only to these
+// interfaces; real implementations and in-memory fakes both implement them.
+import type { Config } from "./config.ts";
+import type { Db } from "./db.ts";
+
+export interface Clock { now(): number } // Unix seconds
+
+export interface Logger {
+  info(msg: string, data?: Record<string, unknown>): void;
+  warn(msg: string, data?: Record<string, unknown>): void;
+  error(msg: string, data?: Record<string, unknown>): void;
+}
+
+// ---------------------------------------------------------------- zecd (watch-only and escrow wallets)
+export interface ZecdReceive {
+  txid: string;
+  vout: number;
+  zat: number;
+  confirmations: number;      // -1 expired from mempool, 0 mempool, n >= 1 mined
+  addrIndex: number | null;   // diversifier_index of the receiving address
+  memo: string | null;        // memoStr (ZIP-302 text) if any
+  blockHeight: number | null;
+}
+
+export interface ZecdSendOutput { address: string; zat: number; memo: string }
+
+export interface ZecdClient {
+  /** z_getaddressforaccount [account, ["orchard"], index]. Deterministic per index. */
+  addressAt(index: number): Promise<string>;
+  /** listsinceblock(cursor, targetConfirmations): receive entries only. */
+  listSinceBlock(cursor: string | null, targetConfirmations: number): Promise<{ receipts: ZecdReceive[]; lastblock: string }>;
+  blockCount(): Promise<number>;
+  /** True when zecd accepts the address for this network. */
+  validateAddress(address: string): Promise<boolean>;
+  // Spending (escrow wallet only):
+  sendMany(outputs: ZecdSendOutput[]): Promise<{ opid: string }>;
+  operationResult(opid: string): Promise<{ status: "queued" | "executing" | "success" | "failed"; txid: string | null; error: string | null }>;
+  /** Confirmations of one of our own transactions; null if zecd doesn't know it. */
+  txConfirmations(txid: string): Promise<number | null>;
+  /** txid of an outgoing transaction that carries exactly this memo, or null (restart safety). */
+  sentTxWithMemo(memo: string): Promise<string | null>;
+  spendableZat(): Promise<number>;
+  readonly simulated: boolean;
+}
+
+// ---------------------------------------------------------------- Telegram
+export interface TgButton { text: string; url?: string; data?: string }
+
+export interface TelegramPort {
+  readonly simulated: boolean;
+  botUsername(): string;
+  /** DM or chat message. Returns false if Telegram refused (user never started the bot, blocked it, …). */
+  sendMessage(chatId: string, text: string, opts?: { buttons?: TgButton[][]; html?: boolean }): Promise<boolean>;
+  approveJoinRequest(chatId: string, userId: string): Promise<boolean>;
+  declineJoinRequest(chatId: string, userId: string): Promise<boolean>;
+  /** createChatInviteLink with creates_join_request: true. */
+  createJoinRequestLink(chatId: string, name: string): Promise<string>;
+  /** createChatInviteLink with member_limit 1 and an expiry. */
+  createSingleUseInvite(chatId: string, expireAt: number): Promise<string>;
+  /** banChatMember(until now+60) then unbanChatMember(only_if_banned). */
+  removeMember(chatId: string, userId: string): Promise<boolean>;
+  /** getChat + getChatMemberCount for "@name" or a chat id; null if unknown or not visible to the bot. */
+  getChatInfo(ref: string): Promise<{ id: string; title: string; username: string | null; members: number | null } | null>;
+  /** From getChatAdministrators: the ChatMemberOwner's user id, and whether the bot itself is an admin. */
+  getChatOwner(chatId: string): Promise<{ ownerId: string | null; botIsAdmin: boolean }>;
+}
+
+// ---------------------------------------------------------------- rates
+export interface RateValue { micros: number; source: string; date: string; stale: boolean }
+
+export interface RatesPort {
+  /** Live ZEC/USD for quotes (CoinGecko simple/price), cached ≤ 60 s. */
+  liveZecUsd(): Promise<RateValue>;
+  /** Today's (or the latest) NBK USD/KZT for quotes. */
+  liveUsdKzt(): Promise<RateValue>;
+  /** ZEC/USD for a date YYYY-MM-DD (CoinGecko history). */
+  zecUsdOn(date: string): Promise<RateValue>;
+  /** NBK USD/KZT for a date; falls back up to 7 days to the latest published rate. */
+  usdKztOn(date: string): Promise<RateValue>;
+}
+
+// ---------------------------------------------------------------- AI through Overpay
+export interface AiCompletion { text: string; chargedCents: number; model: string; simulated: boolean }
+
+export interface OverpayPort {
+  readonly simulated: boolean;
+  /** One inference call. `system` + `user` messages; returns the raw text (JSON when asked). */
+  complete(p: { system: string; user: string; maxCents: number; kind: "esep" | "deal_terms" | "dispute_summary" }): Promise<AiCompletion>;
+  /** Remaining Overpay credit in cents, or null if unknown. */
+  creditCents(): Promise<number | null>;
+}
+
+// ---------------------------------------------------------------- the context every core function takes
+export interface Ctx {
+  cfg: Config;
+  db: Db;
+  clock: Clock;
+  log: Logger;
+  watch: ZecdClient;          // passes
+  escrow: ZecdClient | null;  // deals; null when ESCROW_ENABLED=0
+  tg: TelegramPort;
+  rates: RatesPort;
+  ai: OverpayPort;
+}
+
+export const systemClock: Clock = { now: () => Math.floor(Date.now() / 1000) };
+
+export const consoleLogger: Logger = {
+  info: (m, d) => console.log(JSON.stringify({ level: "info", msg: m, ...d })),
+  warn: (m, d) => console.warn(JSON.stringify({ level: "warn", msg: m, ...d })),
+  error: (m, d) => console.error(JSON.stringify({ level: "error", msg: m, ...d })),
+};

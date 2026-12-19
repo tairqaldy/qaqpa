@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+minimumReleaseAgeExclude:
+  - "@overpay/sdk@0.0.2"
+allowBuilds:
+  esbuild: true

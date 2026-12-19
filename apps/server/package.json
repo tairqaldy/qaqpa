@@ -1,0 +1,16 @@
+{
+  "name": "@qaqpa/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --no-warnings=ExperimentalWarning --import tsx src/main.ts",
+    "start": "node --env-file-if-exists=../../.env --no-warnings=ExperimentalWarning --import tsx src/main.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "1.19.20",
+    "@qaqpa/core": "workspace:*",
+    "grammy": "1.48.0",
+    "hono": "4.13.27",
+    "zod": "4.6.7"
+  }
+}

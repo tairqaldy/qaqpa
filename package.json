@@ -1,0 +1,20 @@
+{
+  "name": "qaqpa",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "dev": "pnpm --filter @qaqpa/server dev",
+    "start": "pnpm --filter @qaqpa/server start",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server",
+    "demo": "DEMO_MODE=1 pnpm --filter @qaqpa/server dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}

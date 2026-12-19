@@ -1,0 +1,262 @@
+# Kepil: safe private deals in Telegram (escrow)
+
+Version 1, Sat 19 Dec 2026, 16:10. Added after the team chat at 15:40–15:59 ([research/team-chat-notes.md](../research/team-chat-notes.md)). **Kepil** (кепіл, "guarantee, pledge") is a working name.
+
+**What the team asked for:**
+- Amina: "Покупатель переводит ZEC в сделку, продавец передаёт товар или услугу, а после подтверждения получения деньги разблокируются продавцу" (the buyer sends ZEC into the deal, the seller hands over the goods or service, and after receipt is confirmed the money is released to the seller). She added: "но тоже приватно будет" (and it stays private too).
+- Tair: "и туда же запихнуть куплю продажу telegram usernames… и сервисов" (and put buying and selling Telegram usernames… and services in there too). He also wants "web3 end to end product" with real transactions in the demo.
+
+This file is the whole spec for deals: requirements, flows, data, money rules, security, law and tests. Where it changes other files, they link here.
+
+## 1. The product in one paragraph
+
+Two people in Telegram agree a deal: a channel with its @username, a personal username or a piece of work. One of them writes the deal in plain words to the bot, and the AI turns it into a terms card that both accept. The buyer pays shielded ZEC to the deal's own address, and Kepil holds it. When the bot sees the channel's ownership move to the buyer, or the buyer confirms the work, Kepil sends the money to the seller. If the seller misses the deadline, the money goes back to the buyer. Neither side learns the other's wallet, and the chain shows nothing. Kepil keeps a 1% fee, which pays for the AI many times over.
+
+**Why this is worth adding:**
+- **The pain is real.** Tair and Amina both get scam offers about usernames ("скок раз вам скаммеры писали насчет юзернэйм", "раз 5": how many times have scammers written to you about usernames? About five). Channels and usernames sell for thousands of dollars.
+- **The usual fix is weak.** Today's safety net is a human "гарант" (a guarantor in a Telegram chat), or a custodial bot paid in USDT or TON.
+- **Telegram assets can be checked by a bot.** For a channel sale the bot can *see* that delivery happened. Most escrows have to trust someone's word.
+
+## 2. What exists (stress test, Dec 19)
+
+| Who | What it does | What it lacks for us |
+| --- | --- | --- |
+| Crypto Bot P2P | Escrow inside the bot: the seller's USDT is frozen, the seller confirms receipt, and disputes go to Crypto Bot's arbitration ([guide](https://dev.to/ton-adoption/crypto-bot-2026-a-guide-to-telegram-payments-3he5)) | Custodial and public-chain; the bot knows both accounts and balances; no ZEC; no automatic check that a Telegram asset changed hands |
+| Generic escrow bots and human "гаранты" | Hold USDT or TON until both sides agree ([Habr: a multisig escrow on TRON](https://habr.com/ru/articles/1001526/)) | Trust in a person or a public multisig; scams are common; nothing private |
+| Fragment | Telegram's official marketplace for **collectible** usernames, as NFTs on TON ([kod.ru, Jul 2026](https://kod.ru/buying-telegram-username-fragment)) | Out of scope for us: those trades settle on TON |
+| Zcash attempts | ZSecretEscrow (repo gone), ZBounty (escrow mocked), CrowdStore (forum) ([prior-art report §4.3](../research/prior-art-and-competitors.md)) | None shipped a working shielded escrow |
+| FROST 2-of-3 | Non-custodial multisig for shielded funds | No production shielded 2-of-3 escrow found. Asigna's shielded multisig is "coming soon" ([Asigna docs](https://asigna.gitbook.io/asigna/zcash-multisig)). The event's technical guide calls FROST experimental, unaudited and testnet-only ([guide](https://buildz.cash/guides/TECHNICAL-GUIDE.md)) |
+| This hackathon | At 16:00 the Submit topic held four projects (Xiphos, Zeno, ZecGuard, Zcash Trust) and an organizer post; none is about Telegram, deals or escrow | Checked by reading the topic; General and Builders were not searched after the kickoff |
+
+**Honest limits:**
+- **Kepil is custodial by design.** Escrow means someone holds the money, and Zcash can't lock funds under conditions ([Applied Zcash](https://appliedzcash.com/basics/smart-contracts/)). The pass part of Qaqpa stays non-custodial.
+- **Holding other people's crypto for a fee is a licensed activity** (custody) in most places, including Kazakhstan, and the AIFC bans regulated activity with privacy tokens ([kazakhstan-context.md §1.3](../research/kazakhstan-context.md)). So deals run on **testnet** for the hackathon, and the README says plainly that a real service needs a licence or a non-custodial design.
+- **Telegram's rules on selling usernames:** a search of the Terms of Service found no rule either way (**UNVERIFIED**). Channel ownership transfer is a built-in Telegram feature. We support channels first, and personal usernames as P1.
+- **Future work:** 2-of-3 FROST (buyer, seller, arbiter), so that no single party can move the money.
+
+## 3. Deal kinds
+
+| Kind | Example | How delivery is checked | Priority |
+| --- | --- | --- | --- |
+| `tg_channel` | Sale of a channel or group, including its @username | **The bot checks.** Before payment, the seller adds the bot as an admin of the channel, and the bot confirms that the seller is the owner. After payment, the seller transfers ownership to the buyer in Telegram, and the bot sees the owner change to the buyer's ID (`getChatAdministrators` → `ChatMemberOwner`) | **P0** |
+| `service` | Design, a post, code, a consultation | **The buyer confirms.** The seller presses "Delivered"; the buyer presses "Received, all good". If the buyer stays silent for the acceptance window, the deal releases automatically | **P0** |
+| `tg_username` | A personal @username | **The bot checks.** The seller proves they hold the name by messaging the bot (`from.username`). After payment the seller frees the name, the buyer sets it and messages the bot, and the bot checks `from.id` and `from.username`. Risk: someone else can grab the name in the gap. We warn about it and suggest moving the name through a channel instead | P1 |
+| Fragment collectible usernames | NFTs on TON | Not ours | Out of scope |
+
+## 4. Requirements
+
+| ID | Requirement | Priority |
+| --- | --- | --- |
+| F-DEAL-1 | `/deal` in a private chat with the bot starts a deal. The initiator says whether they are the buyer or the seller, then describes it in free text. The AI (Overpay) returns a **terms card**: kind, asset (`@username` for channels), what is delivered, price, deadline and how acceptance works. The initiator edits or confirms it | P0 |
+| F-DEAL-2 | The bot gives a deep link `t.me/<bot>?start=d_<token>` for the other side. They see the same card and accept or decline. Price and deadline are frozen once both accept | P0 |
+| F-DEAL-3 | Addresses: the seller gives a **payout** address and the buyer gives a **refund** address, both shielded unified addresses on the current network. They are validated with `z_validateaddress` and must contain an Orchard receiver. The bot explains why the refund address is needed: shielded senders are invisible, so there is nowhere else to refund to | P0 |
+| F-DEAL-4 | Price is in **ZEC**, fixed at acceptance; ₸ is shown for information at the National Bank rate. The fee (`ESCROW_FEE_BPS`, default 100 = 1%) is shown before acceptance | P0 |
+| F-DEAL-5 | Deal page `/d/[token]`, one per side: terms, the ZIP-321 QR with memo `Kepil #<id>`, copy buttons, the live status timeline and the txids of the payout. The buyer's and the seller's tokens differ, and each sees only their own addresses | P0 |
+| F-DEAL-6 | Funding: watch the escrow wallet. At ≥ 1 confirmation and `funded_zat ≥ price_zat`, the deal is **funded**; a partial payment shows the remainder. The pay window (`ESCROW_PAY_WINDOW_SEC`, default 1 h) lapses only if nothing has arrived | P0 |
+| F-DEAL-7 | `tg_channel` check before payment: the bot is an admin of the channel; `getChat` matches the @username; the owner's ID equals the seller's; the member count is saved in the terms snapshot. If any check fails, the deal can't be funded | P0 |
+| F-DEAL-8 | `tg_channel` check after payment: every 30 s the bot reads the owner, and the deal is **verified** when the owner is the buyer and the @username is unchanged. The bot sends the seller the steps for Telegram's "Transfer ownership" (make the buyer an admin first) | P0 |
+| F-DEAL-9 | `service`: the seller sends `/delivered` with a note or link. The buyer gets "Received, all good" and "Problem" buttons. Silence for `ESCROW_ACCEPT_WINDOW_SEC` (default 48 h; demo 2 min) counts as accepted | P0 |
+| F-DEAL-10 | **Release:** once verified or accepted *and* the funds are spendable, send `price − fee` to the payout address with `z_sendmany` (memo `Kepil #<id> released`), and any surplus to the refund address. Track the operation to a txid, and DM both sides | P0 |
+| F-DEAL-11 | **Refund:** if `deliver_by` passes before verification or delivery, send everything received, minus the network fee, to the refund address. DM both sides | P0 |
+| F-DEAL-12 | Exactly one payout per deal, ever: a unique row in `deal_payouts` is written **before** the send, and a restart resumes from it (§7) | P0 |
+| F-DEAL-13 | Limits: `ESCROW_MAX_DEAL_ZAT` per deal and `ESCROW_MAX_OPEN_ZAT` across open deals; new deals are refused above them | P0 |
+| F-DEAL-14 | DEMO_MODE: "Simulate payment", "Simulate ownership transfer" and a simulated payout. Every simulated item is labelled | P0 |
+| F-DEAL-15 | Ledger: deal fees appear as the operator's income in Esep (₸ at the NBK rate on the release day). Sellers can export their own deal income from their deal page | P1 |
+| F-DEAL-16 | `tg_username` kind (§3) | P1 |
+| F-DEAL-17 | Disputes: "Problem" opens a dispute. Both sides write their version, and the AI writes a neutral summary from the deal timeline. The operator presses Release or Refund in the dashboard. **The AI never decides** | P1 |
+| F-DEAL-18 | Retention: forget Telegram IDs and addresses `DATA_RETENTION_DAYS` after a deal closes; keep amounts, txids and the timeline | P1 |
+| F-DEAL-19 | Non-custodial 2-of-3 FROST; Fragment usernames; seller reputation by completed deals (counts, not names) | P2 |
+
+## 5. User stories (acceptance criteria)
+
+**S6. A channel is sold, and the bot checks the transfer (P0, the hero of the video).**
+- *Given* the seller owns a public test channel `@<demo>` with the bot as an admin, and both sides have Zingo testnet wallets.
+- *When:*
+  1. The seller sends `/deal` and writes "продаю канал @<demo> за 0.05 TAZ, передам сегодня до 20:00" (selling the channel @<demo> for 0.05 TAZ, handover today by 20:00).
+  2. The AI shows a terms card in under 20 s, and the seller confirms it and adds a payout address.
+  3. The buyer opens the link, accepts, adds a refund address and pays the QR.
+- *Then:*
+  - the deal page shows "payment seen" within 10 s of broadcast and "money held by Kepil" at 1 confirmation;
+  - after the seller transfers ownership, the bot posts "new owner confirmed" within 60 s;
+  - the release transaction reaches the seller's wallet as `price − 1%`, and both get a DM with the txid;
+  - a block explorer shows only a shielded transaction.
+
+**S7. A service deal, accepted by silence, and a refund on timeout (P0).**
+- Deal A: the seller presses Delivered, and the buyer does nothing for the 2-minute demo window. *Then* it auto-releases.
+- Deal B: the seller never delivers before `deliver_by` (demo: 5 min). *Then* the buyer's refund address receives the amount minus the network fee, and both get a DM.
+
+**S8. A dispute (P1).** The buyer presses Problem, and both sides write a sentence. *Then* the dashboard shows the AI summary with the timeline, and the operator's Refund sends the money back.
+
+## 6. Flows
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as Seller (Telegram)
+  participant B as Buyer (Telegram + Zingo)
+  participant Bot as Bot (worker)
+  participant AI as Overpay AI
+  participant K as Kepil (web + DB)
+  participant E as zecd escrow wallet
+  S->>Bot: /deal "продаю канал @demo за 0.05 TAZ"
+  Bot->>AI: free text → terms JSON
+  AI-->>Bot: terms card
+  Bot->>Bot: pre-check: bot is admin, owner == seller
+  Bot-->>S: card + link for the buyer
+  B->>Bot: /start d_TOKEN → accept, refund address
+  K->>E: z_getaddressforaccount [0,["orchard"],idx]
+  K-->>B: deal page: QR (ZIP-321, memo "Kepil N")
+  B->>E: shielded payment
+  E-->>K: listsinceblock: receipt at idx (1 conf) → funded
+  Bot-->>S: "money is held, transfer ownership now"
+  S->>S: Telegram: make buyer admin → Transfer ownership
+  Bot->>Bot: every 30 s getChatAdministrators → owner == buyer → verified
+  K->>E: z_sendmany(price − fee → seller payout, memo)
+  E-->>K: opid → txid
+  Bot-->>S: released, txid
+  Bot-->>B: done, you own @demo
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> offered: /deal + AI terms
+  offered --> cancelled: declined or pre-check failed
+  offered --> awaiting_payment: both accepted, addresses valid
+  awaiting_payment --> expired: pay window passed, nothing received
+  awaiting_payment --> funded: ≥ price at ≥ 1 conf
+  funded --> awaiting_transfer: kind = tg_channel / tg_username
+  funded --> in_progress: kind = service
+  awaiting_transfer --> verified: bot sees buyer as owner
+  in_progress --> delivered: seller /delivered
+  delivered --> verified: buyer OK or acceptance window passed
+  awaiting_transfer --> refunding: deliver_by passed
+  in_progress --> refunding: deliver_by passed
+  delivered --> disputed: buyer "Problem" (P1)
+  disputed --> releasing: operator Release
+  disputed --> refunding: operator Refund
+  verified --> releasing: funds spendable
+  releasing --> released: payout tx ≥ 1 conf
+  refunding --> refunded: refund tx ≥ 1 conf
+```
+
+## 7. Money rules (escrow)
+
+1. **ZEC-denominated.** `price_zat` is fixed at acceptance. ₸ is shown for information only, so rate moves never change what is owed.
+2. **Fee:** `fee_zat = max(ceil(price_zat × ESCROW_FEE_BPS / 10 000), ESCROW_MIN_FEE_ZAT)`. Network fees (ZIP-317, set by zecd and not client-settable) are paid out of the fee on release, and out of the refund on refund.
+3. **Funded:** the sum of receipts at the deal's index with ≥ 1 confirmation is at least `price_zat`. A surplus goes back to the refund address together with the release.
+4. **Spendable:** zecd follows ZIP-315 (by default 10 confirmations before third-party receipts can be spent; configurable in zecd's `[spend]` section). The UI says "held, can be paid out in ~N blocks". For the demo we lower the setting on testnet; the exact key name is **UNVERIFIED** until the smoke test.
+5. **One payout per deal.** In one DB transaction: check the status, insert `deal_payouts(deal_id, kind, to_ua, zat, status='pending')`, and set the deal to `releasing` or `refunding`. Then call `z_sendmany`, store the `opid`, and poll `z_getoperationstatus`/`z_getoperationresult` for the txid. On restart, a `pending` row with an `opid` is polled; one without an `opid` is sent again only if the wallet shows no transaction with that deal's memo.
+6. **Solvency check** before every payout: the wallet's spendable balance must be at least the payout. If it isn't, the payout waits and the dashboard shows an alert. Funds are pooled in one wallet; per-deal accounting lives in the DB.
+7. **The fee stays in the escrow wallet** as operator income. The operator sweeps it manually. On mainnet (P1), part of it can top up Overpay credits automatically ([tz.md F-DASH-6](tz.md)).
+
+## 8. Data (adds to [architecture.md §4](architecture.md))
+
+```sql
+CREATE TABLE deals (
+  id INTEGER PRIMARY KEY,
+  seller_token_hash TEXT UNIQUE NOT NULL, buyer_token_hash TEXT UNIQUE NOT NULL,
+  kind TEXT NOT NULL,                          -- tg_channel | service | tg_username
+  terms_json TEXT NOT NULL,                    -- AI-structured, then confirmed by both
+  asset_ref TEXT, asset_snapshot TEXT,         -- @username / chat id; pre-check result (title, members, owner ok)
+  price_zat INTEGER NOT NULL, fee_zat INTEGER NOT NULL, price_tiyn_info INTEGER,
+  seller_tg_id TEXT, buyer_tg_id TEXT,         -- forgotten after retention (F-DEAL-18)
+  seller_payout_ua TEXT, buyer_refund_ua TEXT, -- forgotten after retention
+  addr_index INTEGER UNIQUE NOT NULL, address TEXT NOT NULL,   -- in the escrow wallet
+  status TEXT NOT NULL, funded_zat INTEGER NOT NULL DEFAULT 0,
+  pay_by INTEGER, deliver_by INTEGER, accept_window_sec INTEGER, delivered_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE deal_payouts (
+  deal_id INTEGER PRIMARY KEY REFERENCES deals(id),   -- one payout per deal, enforced by the key
+  kind TEXT NOT NULL,                                 -- release | refund
+  to_ua TEXT NOT NULL, zat INTEGER NOT NULL, surplus_zat INTEGER NOT NULL DEFAULT 0,
+  opid TEXT, txid TEXT, status TEXT NOT NULL,         -- pending | sent | confirmed | failed
+  created_at INTEGER NOT NULL, confirmed_at INTEGER
+);
+-- receipts gains: wallet TEXT NOT NULL DEFAULT 'watch'  ('watch' | 'escrow'), deal_id INTEGER REFERENCES deals(id)
+-- events gains:   deal_id INTEGER
+```
+
+## 9. Interfaces
+
+**Bot** (Dameli): `/deal`; `/start d_<token>`; inline buttons Accept, Decline, Delivered, "Received, all good", Problem; `/deals` lists your open deals. The bot needs `my_chat_member` updates, so it notices being made an admin of a channel for sale.
+
+**HTTP** (Tair):
+
+| Method and path | Who | Purpose |
+| --- | --- | --- |
+| `GET /api/deals/:token` | either side | terms, role, status, timeline, QR (buyer only), payout txid |
+| `POST /api/deals/:token/accept` | either side | accept terms; body has the payout or refund address |
+| `POST /api/deals/:token/delivered` · `/confirm` · `/dispute` | seller · buyer · buyer | service flow |
+| `GET /api/admin/deals` · `POST /api/admin/deals/:id/resolve` | operator | list; Release or Refund a dispute (P1) |
+| `POST /api/demo/deals/:token/simulate` | DEMO_MODE | `{ step: "payment" \| "transfer" }` |
+
+**Pages** (Amina): `/d/[token]`: one page, two roles. `/dashboard/deals`: the operator's list, fees and disputes.
+
+**Worker jobs:**
+
+| Job | Every | Does |
+| --- | --- | --- |
+| `deal_poll` | 10 s | `listsinceblock` on the escrow wallet; receipts with `wallet='escrow'` |
+| `deal_settle` | after each poll | funded, partial, surplus |
+| `deal_verify` | 30 s | owner checks for `awaiting_transfer` deals |
+| `deal_deadlines` | 30 s | expiry, auto-accept, refunds |
+| `deal_payout` | 10 s | sends, opid → txid, confirmations, DMs |
+| `retention` | daily | F-DEAL-18 |
+
+## 10. Wallet setup
+
+Two zecd containers keep the hot key away from the watcher:
+
+- `zecd-watch`: the watch-only wallet from the creator's UFVK, for passes. It is unchanged ([architecture.md §8.1](architecture.md)).
+- `zecd-escrow`: a **spending** wallet created by zecd itself (`zecd --datadir /data --testnet --server zecrocks init`). Its seed is written down offline by Tair and never stored in the repo, `.env` or chat. It has RPC on the compose network only, and a separate `ESCROW_ZECD_*` env.
+
+zecd supports one spending wallet next to watch-only wallets in a single daemon, so one container would also work. We use two because the separation is easier to explain to judges.
+
+**Smoke test, added to the first hour:**
+1. Fund the escrow wallet's index 1001 from the faucet.
+2. Wait until it is spendable.
+3. `z_sendmany` 0.01 TAZ to the second Zingo wallet with a memo.
+4. Get a txid from `z_getoperationresult`.
+5. Check that Zingo shows the memo.
+
+If this doesn't work by **Sat 20:00**, deals switch to DEMO_MODE payouts, clearly labelled. Funding stays real.
+
+## 11. Security and privacy
+
+| Party | Sees | Never sees |
+| --- | --- | --- |
+| The chain | a shielded transaction and its fee | who, how much, memo |
+| Kepil server (the escrow operator) | terms, amounts, both Telegram IDs while the deal is open plus the retention period, the payout and refund addresses, the txids | either side's balance, other transactions or wallet history |
+| The buyer | the seller's Telegram account (they negotiate there) and the deal address | the seller's payout address |
+| The seller | the buyer's Telegram account | the buyer's wallet and refund address |
+| Telegram | the chat with the bot, which includes the terms (bot chats are not end-to-end encrypted) | payments |
+| The AI (Overpay) | the free-text description and the terms; for disputes (P1), the two versions and the timeline | Telegram IDs, addresses, txids |
+
+**Rules:**
+- The escrow seed exists only in zecd's volume and on Tair's offline note.
+- Payouts happen only through §7 rule 5, never from an HTTP handler.
+- The payout address can't change after acceptance.
+- Per-deal and total caps apply.
+- Every state change goes to `events`.
+- The operator's dispute buttons need `ADMIN_TOKEN`.
+- Rate-limit `/deal` to 5 per user per hour.
+
+## 12. AI in deals (Overpay; details in [ai-and-tax.md §9](ai-and-tax.md))
+
+- **Terms card (P0).** Free text becomes `{kind, asset_ref, what, price_zec, deliver_by, acceptance, missing[]}`. The price must equal a number the user typed. If one is missing, the AI asks instead of guessing. Cost is about $0.002 a deal.
+- **Dispute summary (P1).** A neutral summary of both versions against the timeline, with no verdict.
+- **Economics for the Overpay judges.** A 100 000 ₸ channel is about 0.32 ZEC at 316 073 ₸/ZEC (CoinGecko, 15:03 Dec 19). Its 1% fee is about 1 000 ₸ (≈ $2.15). The AI costs about $0.004 a deal, under 0.2% of the fee.
+
+## 13. Tests
+
+- **Unit:**
+  - fee and rounding;
+  - the state machine, every transition in §6;
+  - payout idempotency, including a crash between the insert and the send;
+  - the solvency check;
+  - owner-check logic against recorded `getChatAdministrators` JSON;
+  - the AI terms validator (the price must appear in the input).
+- **Integration:** fake zecd with `z_sendmany`, `z_getoperationstatus` and `z_getoperationresult`. Fund, then verify, then release; and fund, then deadline, then refund.
+- **Manual on testnet:** S6 and S7 with two Telegram accounts and two Zingo wallets.
+  - Check today which account can use Telegram's "Transfer ownership". Telegram asks for two-step verification and may impose a waiting period (**UNVERIFIED**). The demo seller should be an account that has had 2FA on for a long time.

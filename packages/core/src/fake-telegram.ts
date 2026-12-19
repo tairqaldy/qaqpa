@@ -1,0 +1,47 @@
+// Telegram stand-in for DEMO_MODE without a bot token, and for tests. Records every call.
+import type { TelegramPort, TgButton } from "./ports.ts";
+
+export type TgCall =
+  | { op: "send"; chatId: string; text: string; buttons?: TgButton[][] }
+  | { op: "approve" | "decline" | "remove"; chatId: string; userId: string }
+  | { op: "join_link" | "invite"; chatId: string };
+
+export class FakeTelegram implements TelegramPort {
+  readonly simulated = true;
+  calls: TgCall[] = [];
+  /** Channels the bot can see, by id and by "@username". Tests and the demo set these. */
+  chats = new Map<string, { id: string; title: string; username: string | null; members: number | null; ownerId: string | null; botIsAdmin: boolean }>();
+  /** User ids that never started the bot: DMs to them fail. */
+  unreachable = new Set<string>();
+
+  botUsername() { return "qaqpa_demo_bot"; }
+
+  addChat(c: { id: string; title: string; username: string | null; members?: number | null; ownerId: string | null; botIsAdmin?: boolean }) {
+    const v = { members: null, botIsAdmin: true, ...c };
+    this.chats.set(c.id, v);
+    if (c.username) this.chats.set(`@${c.username.toLowerCase()}`, v);
+  }
+
+  async sendMessage(chatId: string, text: string, opts?: { buttons?: TgButton[][] }) {
+    this.calls.push({ op: "send", chatId, text, buttons: opts?.buttons });
+    return !this.unreachable.has(chatId);
+  }
+  async approveJoinRequest(chatId: string, userId: string) { this.calls.push({ op: "approve", chatId, userId }); return true; }
+  async declineJoinRequest(chatId: string, userId: string) { this.calls.push({ op: "decline", chatId, userId }); return true; }
+  async createJoinRequestLink(chatId: string) { this.calls.push({ op: "join_link", chatId }); return `https://t.me/+demoJoin${chatId.replace(/\D/g, "").slice(-6)}`; }
+  async createSingleUseInvite(chatId: string) { this.calls.push({ op: "invite", chatId }); return `https://t.me/+demoInvite${Date.now().toString(36)}`; }
+  async removeMember(chatId: string, userId: string) { this.calls.push({ op: "remove", chatId, userId }); return true; }
+  async getChatInfo(ref: string) {
+    const c = this.chats.get(ref.startsWith("@") ? ref.toLowerCase() : ref);
+    return c ? { id: c.id, title: c.title, username: c.username, members: c.members } : null;
+  }
+  async getChatOwner(chatId: string) {
+    const c = this.chats.get(chatId.startsWith("@") ? chatId.toLowerCase() : chatId);
+    return c ? { ownerId: c.ownerId, botIsAdmin: c.botIsAdmin } : { ownerId: null, botIsAdmin: false };
+  }
+
+  /** Messages sent to one chat, newest last. */
+  sentTo(chatId: string): string[] {
+    return this.calls.flatMap((c) => (c.op === "send" && c.chatId === chatId ? [c.text] : []));
+  }
+}

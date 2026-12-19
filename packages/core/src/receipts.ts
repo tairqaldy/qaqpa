@@ -1,0 +1,89 @@
+// Receipts: polling zecd and storing what arrived. Spec: architecture.md §7.3, §8.1.
+import { randomBytes } from "node:crypto";
+import type { Ctx, ZecdClient } from "./ports.ts";
+import { all, kvGet, kvSet, one, run, tx } from "./db.ts";
+
+export type Wallet = "watch" | "escrow";
+
+function client(ctx: Ctx, wallet: Wallet): ZecdClient | null {
+  return wallet === "watch" ? ctx.watch : ctx.escrow;
+}
+
+/** Which pass (watch) or deal (escrow) owns an address index. */
+function owner(ctx: Ctx, wallet: Wallet, addrIndex: number | null): { passId: number | null; dealId: number | null } {
+  if (addrIndex === null) return { passId: null, dealId: null };
+  if (wallet === "watch") {
+    const p = one<{ id: number }>(ctx.db, "SELECT id FROM passes WHERE addr_index = ?", addrIndex);
+    return { passId: p?.id ?? null, dealId: null };
+  }
+  const d = one<{ id: number }>(ctx.db, "SELECT id FROM deals WHERE addr_index = ?", addrIndex);
+  return { passId: null, dealId: d?.id ?? null };
+}
+
+/**
+ * One poll: listsinceblock(cursor, 3) on the wallet; upsert receive entries by (wallet, txid, vout);
+ * update confirmations; drop confirmations −1 rows that were never applied; map addr_index to
+ * pass_id (watch) or deal_id (escrow); store the cursor in kv "cursor:<wallet>". Idempotent.
+ */
+export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: number }> {
+  const z = client(ctx, wallet);
+  if (!z) return { upserted: 0 };
+  const key = `cursor:${wallet}`;
+  const { receipts, lastblock } = await z.listSinceBlock(kvGet(ctx.db, key), 3);
+  const now = ctx.clock.now();
+  let upserted = 0;
+  tx(ctx.db, () => {
+    for (const r of receipts) {
+      const existing = one<{ confirmations: number; applied: number; pass_id: number | null; deal_id: number | null }>(ctx.db,
+        "SELECT confirmations, applied, pass_id, deal_id FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
+      if (r.confirmations < 0) {
+        if (existing && !existing.applied) {
+          run(ctx.db, "DELETE FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
+          run(ctx.db, "INSERT INTO events(ts, type, pass_id, deal_id, data) VALUES (?, 'receipt.dropped', ?, ?, ?)",
+            now, existing.pass_id, existing.deal_id, JSON.stringify({ wallet }));
+        }
+        continue;
+      }
+      if (existing) {
+        if (existing.confirmations !== r.confirmations) {
+          run(ctx.db,
+            "UPDATE receipts SET confirmations = ?, block_height = COALESCE(?, block_height), mined_at = CASE WHEN ? >= 1 AND mined_at IS NULL THEN ? ELSE mined_at END WHERE wallet = ? AND txid = ? AND vout = ?",
+            r.confirmations, r.blockHeight, r.confirmations, now, wallet, r.txid, r.vout);
+          upserted++;
+        }
+        continue;
+      }
+      const o = owner(ctx, wallet, r.addrIndex);
+      run(ctx.db,
+        "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, block_height, seen_at, mined_at, memo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        wallet, r.txid, r.vout, r.addrIndex, o.passId, o.dealId, r.zat, r.confirmations, r.blockHeight, now, r.confirmations >= 1 ? now : null, r.memo);
+      upserted++;
+    }
+    kvSet(ctx.db, key, lastblock);
+  });
+  return { upserted };
+}
+
+/** DEMO_MODE: insert a simulated receipt (confirmations 0, txid "sim-…", simulated = 1). */
+export function insertSimulatedReceipt(ctx: Ctx, p: { wallet: Wallet; addrIndex: number; zat: number; memo?: string | null }): { txid: string } {
+  const txid = `sim-${randomBytes(16).toString("hex")}`;
+  const o = owner(ctx, p.wallet, p.addrIndex);
+  run(ctx.db,
+    "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, seen_at, memo, simulated) VALUES (?,?,0,?,?,?,?,0,?,?,1)",
+    p.wallet, txid, p.addrIndex, o.passId, o.dealId, p.zat, ctx.clock.now(), p.memo ?? null);
+  return { txid };
+}
+
+/** DEMO_MODE: simulated receipts gain one confirmation every `everySec` seconds of age, up to 3. */
+export function bumpSimulatedConfirmations(ctx: Ctx, everySec = 5): void {
+  const now = ctx.clock.now();
+  const rows = all<{ wallet: string; txid: string; vout: number; seen_at: number; confirmations: number }>(ctx.db,
+    "SELECT wallet, txid, vout, seen_at, confirmations FROM receipts WHERE simulated = 1 AND confirmations < 3");
+  for (const r of rows) {
+    const want = Math.min(3, Math.floor((now - r.seen_at) / everySec));
+    if (want > r.confirmations) {
+      run(ctx.db, "UPDATE receipts SET confirmations = ?, mined_at = COALESCE(mined_at, ?) WHERE wallet = ? AND txid = ? AND vout = ?",
+        want, now, r.wallet, r.txid, r.vout);
+    }
+  }
+}
