@@ -74,6 +74,7 @@ Four zecd 0.11.0-rc1 wallets ran in Docker against `testnet.zec.rocks`: a creato
 - `gettransaction` on an unknown txid fails with -5, which Qaqpa treats as "not ours".
 
 - A payout from the escrow through Qaqpa's own client (`apps/server/scripts/escrow-smoke.ts`): 0.01 TAZ back to the test payer, tx `7224b5db94bb1da0b4ff1060d150689a4b2ec73b0197a25dbc2a3698c9577850`. Sending from the index-1 address spends the whole account; the operation finished in about 1 second; `listsinceblock` lists our own outgoing note with its memo, so the fallback that finds a payout by memo after a lost operation id works.
+- Payouts spend notes from any address of the escrow account, not only from the send-from address: 0.01 TAZ was sent to the escrow's address at index 900 (tx `553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c`), and a 0.045 TAZ payout, more than the other notes held, went through (tx `a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f`). Deal addresses (index 1001 and up) are therefore spendable.
 - zecd will not spend money received from another wallet before 10 confirmations, whatever `minconf` says: at 1 and 2 confirmations the send failed with "Insufficient funds: 0 zatoshis spendable", at 10 it went through. `getbalance` reports exactly this spendable amount. Qaqpa therefore keeps `ESCROW_SPEND_CONFS` at 10 and treats that error as "not yet" and retries, not as a failed payout.
 
 ## Specifications used

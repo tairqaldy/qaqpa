@@ -51,8 +51,7 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
   // Checked on testnet (zecd 0.11.0-rc1, 2026-12-19): index 0 already exists with other receiver types
   // (error -4), so the send-from address is the Orchard-only UA at index 1. Pass and deal addresses start
   // at ADDRESS_INDEX_OFFSET + 1 (1001), so index 1 never collides. A UA "from" spends from the whole
-  // account: checked for notes received at index 1 and for change; notes received at deal addresses (1001+)
-  // are being checked with a note sent to index 900 (tx 553a3862…, docs/zcash.md §8).
+  // account (checked: a 0.045 payout spent a note received at index 900 together with change; docs/zcash.md §8).
   const sendFrom = () => (fromAddr ??= rpc<{ address: string }>("z_getaddressforaccount", [opts.account, ["orchard"], SEND_FROM_INDEX]).then((r) => r.address));
 
   return {
