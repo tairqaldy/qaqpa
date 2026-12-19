@@ -187,6 +187,13 @@ export function createApp(ctx: Ctx): Hono {
     const b = parse(z.object({ periods: Periods }), await body(c));
     return c.json(await passes.newQuote(ctx, c.req.param("token"), b.periods));
   });
+  // "Delete my data" (passes.forgetPass): 204, again 204 for a link already forgotten; 409 "conflict" while the pass gives
+  // access or a payment to it is confirming; 404 for an unknown link. No body is read. Counted in the 30/min POST limit
+  // above. A pending join request is declined in the background; the answer does not wait for Telegram.
+  app.post("/api/passes/:token/forget", (c) => {
+    passes.forgetPass(ctx, c.req.param("token"));
+    return c.body(null, 204);
+  });
 
   // ------------------------------------------------------------ deals (Kepil)
   const freshDeal = async (token: string) => {

@@ -29,7 +29,10 @@ interface ReceiptRow {
   addr_index: number | null; pass_id: number | null; plan_title: string | null; plan_price: number | null;
 }
 
-/** Pass receipts (≥ 1 conf, valued), released deal fees and other income whose Almaty date is in [from, to]. Sorted by time. */
+/**
+ * Pass receipts (≥ 1 conf, valued), released deal fees and other income whose Almaty date is in [from, to]. Sorted by time.
+ * Historical receipts (paid before this database existed, receipts.ts) are left out: they were the old database's income.
+ */
 export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
   const out: IncomeItem[] = [];
   const rows = all<ReceiptRow>(ctx.db,
@@ -38,7 +41,7 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
        FROM receipts r
        LEFT JOIN passes p ON p.id = r.pass_id
        LEFT JOIN plans pl ON pl.id = p.plan_id
-      WHERE r.wallet = 'watch' AND r.confirmations >= 1 AND r.value_tiyn IS NOT NULL`);
+      WHERE r.wallet = 'watch' AND r.confirmations >= 1 AND r.value_tiyn IS NOT NULL AND r.historical = 0`);
   for (const r of rows) {
     const at = r.mined_at ?? r.seen_at;
     const date = almatyDate(at);

@@ -20,6 +20,8 @@ export interface ZecdReceive {
   addrIndex: number | null;   // diversifier_index of the receiving address
   memo: string | null;        // memoStr (ZIP-302 text) if any
   blockHeight: number | null;
+  /** Block time, Unix seconds (listsinceblock `blocktime`, Bitcoin Core's field); absent when zecd leaves it out or unmined. */
+  blockTime?: number | null;
 }
 
 export interface ZecdSendOutput { address: string; zat: number; memo: string }

@@ -10,7 +10,7 @@ export interface ZecdOptions { url: string; user: string; password: string; acco
 
 interface ListEntry {
   category?: string; amount?: number; confirmations?: number; txid?: string; vout?: number; address?: string;
-  diversifier_index?: number; memo?: string; memoStr?: string; blockheight?: number;
+  diversifier_index?: number; memo?: string; memoStr?: string; blockheight?: number; blocktime?: number;
 }
 
 const RPC_METHOD_NOT_FOUND = -32601;
@@ -75,6 +75,8 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
           addrIndex: typeof e.diversifier_index === "number" ? e.diversifier_index : null,
           memo: typeof e.memoStr === "string" ? e.memoStr : null,
           blockHeight: typeof e.blockheight === "number" ? e.blockheight : null,
+          // Bitcoin Core's field for the block's time (zecd keeps Core's field names); not yet seen on the live testnet.
+          ...(typeof e.blocktime === "number" ? { blockTime: e.blocktime } : {}),
         });
       }
       return { receipts, lastblock: r.lastblock };

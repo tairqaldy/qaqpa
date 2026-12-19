@@ -2,7 +2,7 @@
 // Spec: architecture.md §3, §4, §5 and tz.md F-PASS-*. Money rules are in architecture.md §5.
 import type { Ctx } from "./ports.ts";
 import type { PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
-import { AppError, enqueue, links, logEvent, newToken } from "./common.ts";
+import { AppError, enqueue, links, logEvent, newToken, sha256 } from "./common.ts";
 import { all, kvGet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { almatyDate, iso, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { reminderOffsets } from "./config.ts";
@@ -14,7 +14,7 @@ export interface PlanRow { id: number; slug: string; title: string; chat_id: str
 export interface PassRow { id: number; plan_id: number; addr_index: number; address: string; token: string; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; status: string; expires_at: number | null; credit_tiyn: number; reminders_sent: string; created_at: number; updated_at: number }
 
 interface QuoteRow { id: number; pass_id: number; periods: number; zat: number; price_tiyn: number; zec_usd_micros: number; usd_kzt_micros: number; created_at: number; expires_at: number }
-interface ReceiptRow { wallet: string; txid: string; vout: number; pass_id: number | null; zat: number; confirmations: number; seen_at: number; settle_tiyn: number | null; simulated: number }
+interface ReceiptRow { wallet: string; txid: string; vout: number; pass_id: number | null; zat: number; confirmations: number; seen_at: number; mined_at: number | null; settle_tiyn: number | null; simulated: number }
 
 const DAY = 86400;
 const QUOTE_TTL = 1800;
@@ -258,12 +258,20 @@ function threshold(priceTiyn: number): number {
 
 /** Applies watch-wallet receipts with ≥ 1 confirmation that are not applied yet (money rules §5); sets "seen" for 0-conf ones. Emits outbox messages. Idempotent. */
 export async function settlePasses(ctx: Ctx): Promise<void> {
+  // A payment that reaches a forgotten pass is recorded by pollWallet with its memo; clear it at once (forgetPass).
+  // The scheduler runs this right after every poll, so payments that never confirm are covered too.
+  run(ctx.db,
+    `UPDATE receipts SET memo = NULL WHERE wallet = 'watch' AND memo IS NOT NULL
+      AND pass_id IN (SELECT id FROM passes WHERE token > ? AND token < ?)`, FORGOTTEN_PREFIX, FORGOTTEN_UPPER);
+
   // 0 confirmations: awaiting -> seen
   const zero = all<{ pass_id: number }>(ctx.db,
     "SELECT DISTINCT pass_id FROM receipts WHERE wallet = 'watch' AND applied = 0 AND confirmations = 0 AND pass_id IS NOT NULL");
   for (const z of zero) {
     tx(ctx.db, () => {
-      const ch = run(ctx.db, "UPDATE passes SET status = 'seen', updated_at = ? WHERE id = ? AND status = 'awaiting'", ctx.clock.now(), z.pass_id).changes;
+      // A forgotten pass has nobody to tell: it stays as it is (forgetPass).
+      const ch = run(ctx.db, "UPDATE passes SET status = 'seen', updated_at = ? WHERE id = ? AND status = 'awaiting' AND substr(token, 1, ?) != ?",
+        ctx.clock.now(), z.pass_id, FORGOTTEN_PREFIX.length, FORGOTTEN_PREFIX).changes;
       if (ch) { logEvent(ctx, { type: "pass.seen", passId: z.pass_id }); enqueue(ctx, { kind: "pass_seen", passId: z.pass_id }); }
     });
   }
@@ -283,7 +291,8 @@ export async function settlePasses(ctx: Ctx): Promise<void> {
 }
 
 async function prepare(ctx: Ctx, r: ReceiptRow): Promise<Prepared> {
-  const date = almatyDate(r.seen_at);
+  // Value income at the day it was mined (a payment found later, e.g. after a reset, keeps its own day).
+  const date = almatyDate(r.mined_at ?? r.seen_at);
   const [z, k] = await Promise.all([ctx.rates.zecUsdOn(date), ctx.rates.usdKztOn(date)]);
   const value = zatToTiyn(r.zat, z.micros, k.micros);
   let settle = value;
@@ -311,6 +320,12 @@ function applyReceipt(ctx: Ctx, x: Prepared): void {
   if (cur.pass_id === null) { upd(null); return; } // other income: valued, never grants access
 
   const pass = passById(ctx, cur.pass_id)!;
+  if (isForgotten(pass)) {
+    // Paid after "Delete my data": income of this pass for the books, but it opens nothing (nobody can use it).
+    upd(null);
+    logEvent(ctx, { type: "pass.paid_after_forget", passId: pass.id });
+    return;
+  }
   const plan = planOf(ctx, pass.plan_id);
   const now = ctx.clock.now();
   upd(x.settle);
@@ -394,6 +409,95 @@ function expire(ctx: Ctx, p: PassRow, now: number): void {
   logEvent(ctx, { type: "pass.expired", passId: p.id });
   if (p.tg_user_id !== null) {
     enqueue(ctx, { kind: "pass_removed", passId: p.id, chatId: plan.chat_id, tgUserId: p.tg_user_id, tgUserChatId: p.tg_user_chat_id });
+  }
+}
+
+// ---------------------------------------------------------------- forget (F-PASS-8)
+/**
+ * A forgotten pass keeps, in its token column, this prefix and the SHA-256 of its old token (74 characters).
+ * passByToken accepts only 16..64 characters, so neither the old link nor any other opens the pass again. Only
+ * someone who still holds the old link can match the hash, which lets a repeated request get the same answer.
+ */
+export const FORGOTTEN_PREFIX = "forgotten:";
+/** Every forgotten token sorts between FORGOTTEN_PREFIX and this (";" follows ":"), so a range query uses the token index. */
+const FORGOTTEN_UPPER = "forgotten;";
+const forgottenKey = (token: string) => FORGOTTEN_PREFIX + sha256(token);
+export const isForgotten = (pass: Pick<PassRow, "token">): boolean => pass.token.startsWith(FORGOTTEN_PREFIX);
+
+/**
+ * A payment seen at 0 confirmations this recently still blocks forgetting: a Zcash transaction normally expires 40 blocks,
+ * about 50 minutes, after it is made. One built with no expiry height, or seen late by a lagging zecd, can still confirm
+ * after the window; it is then recorded as paid after forgetting (applyReceipt) and opens nothing.
+ */
+export const FORGET_IN_FLIGHT_SEC = 2 * 3600;
+
+/** The two 409 answers share the code "conflict"; the web picks its own translation from the pass status (active or grace = access). */
+export const FORGET_REFUSED_ACCESS = "This pass still gives access to the channel. When access ends, Qaqpa forgets your Telegram account on its own.";
+export const FORGET_REFUSED_LIFETIME = "A lifetime pass has no end date, so Qaqpa keeps the Telegram account linked to it.";
+export const FORGET_REFUSED_CONFIRMING = "A payment to this pass is still confirming. Try again in a few minutes.";
+
+export interface ForgetResult { passId: number; status: PassStatus; already: boolean }
+
+/**
+ * "Delete my data" on the pass page (POST /api/passes/:token/forget).
+ * Allowed while the pass gives no access: awaiting, seen, partial or expired. Refused with AppError("conflict") while it is
+ * active or in grace (the bot needs the Telegram id to remove the member when it ends) and while a payment to it is still
+ * confirming (it could open the pass). Unknown token: AppError("not_found").
+ * In one transaction:
+ * - tg_user_id and tg_user_chat_id become NULL, join_request_pending 0;
+ * - the token is replaced by a hash of it: the pass page link and the bot's /start link stop working;
+ * - the memos of the pass's payments are cleared (written by the payer; the ledger, CSV and Esep never read them), and
+ *   settlePasses clears the memo of any payment that reaches the pass later;
+ * - delivered outbox rows of this pass that still hold Telegram ids are scrubbed, and the stored pointer to the bot's live
+ *   pay message (kv) goes. Messages already in the person's Telegram chat stay there: Qaqpa cannot delete them;
+ * - an event "pass.forgotten" is logged with the pass id and the status it had.
+ * After the transaction, a join request the person still has open in the channel is declined (best effort, not retried):
+ * left pending, it would stop the same account from asking again through the channel's link. The Telegram id is held only
+ * in memory for that call. If Telegram fails, the request stays until the creator answers it in Telegram.
+ * Kept for the creator's books: pass number (address index), plan, status, expiry, credit, quotes and payments (amounts,
+ * dates, rates, txids). A removal still waiting in the outbox (expired pass) is left for the bot, which removes the member
+ * and then scrubs the message. Idempotent: the same token again gives already = true and changes nothing.
+ * A payment that reaches the pass later is recorded as its income but opens nothing (applyReceipt).
+ */
+export function forgetPass(ctx: Ctx, token: string): ForgetResult {
+  if (typeof token !== "string" || token.length < 16 || token.length > 64) throw new AppError("not_found", "Pass not found.");
+  let decline = null as { chatId: string; userId: string } | null; // set inside the transaction (a cast keeps TS from narrowing it to null)
+  const result = tx(ctx.db, (): ForgetResult => {
+    const done = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE token = ?", forgottenKey(token));
+    if (done) return { passId: done.id, status: done.status as PassStatus, already: true };
+    const pass = passByToken(ctx, token);
+    if (!pass) throw new AppError("not_found", "Pass not found.");
+    if (pass.status === "active" || pass.status === "grace") {
+      throw new AppError("conflict", planOf(ctx, pass.plan_id).period_sec === null ? FORGET_REFUSED_LIFETIME : FORGET_REFUSED_ACCESS);
+    }
+    const now = ctx.clock.now();
+    if (pass.join_request_pending && pass.tg_user_id) decline = { chatId: planOf(ctx, pass.plan_id).chat_id, userId: pass.tg_user_id };
+    const inFlight = one(ctx.db,
+      "SELECT 1 AS x FROM receipts WHERE wallet = 'watch' AND pass_id = ? AND applied = 0 AND (confirmations >= 1 OR (confirmations = 0 AND seen_at > ?))",
+      pass.id, now - FORGET_IN_FLIGHT_SEC);
+    if (inFlight) throw new AppError("conflict", FORGET_REFUSED_CONFIRMING);
+
+    run(ctx.db, "UPDATE passes SET token = ?, tg_user_id = NULL, tg_user_chat_id = NULL, join_request_pending = 0, updated_at = ? WHERE id = ?",
+      forgottenKey(token), now, pass.id);
+    run(ctx.db, "UPDATE receipts SET memo = NULL WHERE wallet = 'watch' AND pass_id = ? AND memo IS NOT NULL", pass.id);
+    run(ctx.db,
+      `UPDATE outbox SET payload = '{}'
+        WHERE sent_at IS NOT NULL AND payload != '{}' AND substr(kind, 1, 5) = 'pass_' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.passId') END = ?
+          AND (payload LIKE '%"tgUserId"%' OR payload LIKE '%"tgUserChatId"%')`, pass.id);
+    run(ctx.db, "DELETE FROM kv WHERE key = ?", `live:p:${pass.id}`); // the bot's live pay message (apps/server/src/bot/live-message.ts liveKey)
+    logEvent(ctx, { type: "pass.forgotten", passId: pass.id, data: { status: pass.status } });
+    return { passId: pass.id, status: pass.status as PassStatus, already: false };
+  });
+  if (decline && !result.already) void declineForgotten(ctx, result.passId, decline);
+  return result;
+}
+
+/** Not awaited by forgetPass, so a slow Telegram never holds the HTTP answer. Never rejects. */
+async function declineForgotten(ctx: Ctx, passId: number, d: { chatId: string; userId: string }): Promise<void> {
+  try {
+    if (!(await ctx.tg.declineJoinRequest(d.chatId, d.userId))) ctx.log.warn("forgotten pass: join request already gone", { passId });
+  } catch (e) {
+    ctx.log.warn("forgotten pass: join request decline failed", { passId, error: e instanceof Error ? e.message : String(e) });
   }
 }
 

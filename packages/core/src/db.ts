@@ -29,8 +29,34 @@ function migrate(db: Db): void {
     }
   }
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS deals_invite_code ON deals(invite_code)");
+  const receiptCols = all<{ name: string }>(db, "PRAGMA table_info(receipts)").map((c) => c.name);
+  if (!receiptCols.includes("historical")) {
+    // 1 = paid before this database existed, found by its first full-history poll (receipts.ts); never income here.
+    try { db.exec("ALTER TABLE receipts ADD COLUMN historical INTEGER NOT NULL DEFAULT 0"); } catch (e) {
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e;
+    }
+  }
   migrateDealInvites(db);
   installTag(db);
+  recordCreatedAt(db);
+}
+
+/**
+ * kv "created_at": when this database began (Unix seconds), so receipts.ts can tell a payment made before it existed.
+ * Set once: a new, empty database takes the current time; an older one that never stored it (made before this key, with
+ * or without an install tag) takes its earliest stored timestamp.
+ */
+function recordCreatedAt(db: Db): void {
+  if (kvGet(db, "created_at") !== null) return;
+  const first = one<{ t: number | null }>(db,
+    `SELECT MIN(t) AS t FROM (SELECT MIN(created_at) AS t FROM plans UNION ALL SELECT MIN(created_at) FROM passes
+       UNION ALL SELECT MIN(created_at) FROM deals UNION ALL SELECT MIN(ts) FROM events UNION ALL SELECT MIN(seen_at) FROM receipts)`)?.t;
+  run(db, "INSERT OR IGNORE INTO kv(key, value) VALUES ('created_at', ?)", String(first ?? Math.floor(Date.now() / 1000)));
+}
+
+/** Unix seconds when this database began (kv "created_at", set by openDb). */
+export function dbCreatedAt(db: Db): number {
+  return Number(kvGet(db, "created_at") ?? 0);
 }
 
 // ---------------------------------------------------------------- install identity and address indexes
@@ -52,19 +78,51 @@ const INDEX_SPAN = 1_000_000;
 /** Room left above another database's highest paid index for the addresses it handed out that nobody paid yet. */
 const FOREIGN_GAP = 1000;
 
+const ownTable = (wallet: "watch" | "escrow") => (wallet === "watch" ? "passes" : "deals");
+const floorKey = (wallet: "watch" | "escrow") => `addr_floor:${wallet}`;
+function seenIndex(db: Db, wallet: "watch" | "escrow", offset: number): number {
+  return one<{ m: number | null }>(db, "SELECT MAX(addr_index) AS m FROM receipts WHERE wallet = ? AND addr_index > ? AND addr_index <= ?",
+    wallet, offset, offset + INDEX_SPAN)?.m ?? 0;
+}
+
 /**
- * Next address index for a pass (watch wallet) or a deal (escrow wallet): above every index this database handed out
- * and every index the wallet was paid at. zecd keeps no list of the addresses it derived, so a payment is the only
- * trace an old index leaves; after a database reset those payments come back from the first, full-history poll as
- * receipts with no owner. The caller makes sure that poll has run first. Payments above our own indexes mean another
- * database used this wallet: its unpaid addresses left no trace, so we start FOREIGN_GAP above its highest paid one.
+ * Next address index for a pass (watch wallet) or a deal (escrow wallet): above every index this database handed out,
+ * every index the wallet was paid at, and the floor recordAddressFloor stored. zecd keeps no list of the addresses it
+ * derived, so a payment is the only trace an old index leaves; after a database reset those payments come back from
+ * the first, full-history poll as receipts with no owner. The caller makes sure that poll has run first. Payments
+ * above our own indexes mean another database used this wallet: its unpaid addresses left no trace, so we start
+ * FOREIGN_GAP above its highest paid one.
  */
 export function nextAddressIndex(db: Db, wallet: "watch" | "escrow", offset: number): number {
-  const own = one<{ m: number | null }>(db, `SELECT MAX(addr_index) AS m FROM ${wallet === "watch" ? "passes" : "deals"}`)?.m ?? 0;
-  const seen = one<{ m: number | null }>(db, "SELECT MAX(addr_index) AS m FROM receipts WHERE wallet = ? AND addr_index > ? AND addr_index <= ?",
-    wallet, offset, offset + INDEX_SPAN)?.m ?? 0;
-  const top = Math.max(own, offset);
+  const own = one<{ m: number | null }>(db, `SELECT MAX(addr_index) AS m FROM ${ownTable(wallet)}`)?.m ?? 0;
+  const seen = seenIndex(db, wallet, offset);
+  const floor = Number(kvGet(db, floorKey(wallet)) ?? 0);
+  const top = Math.max(own, offset, floor);
   return seen > top ? seen + FOREIGN_GAP + 1 : top + 1;
+}
+
+/**
+ * Called by the first, full-history poll of a wallet (no cursor yet). The rule:
+ * - The wallet has history (any receive entry, whatever its index or state, or any sent note) and this database has
+ *   handed out no address on it yet: another database used this wallet, and the addresses it handed out that nobody
+ *   paid left no trace, even when none was paid at all. New indexes start above max(highest paid index, offset) +
+ *   FOREIGN_GAP; that floor goes into kv "addr_floor:<wallet>" once, so it stays the same across restarts.
+ * - A wallet with no history at all keeps starting at offset + 1: zecd cannot tell it from a wallet whose old
+ *   addresses were handed out and never paid (it keeps no list of derived addresses). After a reset on such a wallet
+ *   the operator raises ADDRESS_INDEX_OFFSET.
+ * - The floor comes only from what the wallet shows, so a database whose addresses nobody paid leaves the next one the
+ *   same floor: a second reset hands out its unpaid indexes again. The operator raises ADDRESS_INDEX_OFFSET above the
+ *   last pass or deal number of the database being dropped (docs/deploy.md, section 5).
+ * - A database that already has its own passes or deals (a cursor cleared by hand) keeps its own rows as the floor.
+ * A new install (no install tag before this boot) always reaches this through its first poll, since passes.ts and
+ * deals.ts poll before they pick an index. Returns the floor stored, or null.
+ */
+export function recordAddressFloor(db: Db, wallet: "watch" | "escrow", offset: number, walletHasHistory: boolean): number | null {
+  if (!walletHasHistory || kvGet(db, floorKey(wallet)) !== null) return null;
+  if ((one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM ${ownTable(wallet)}`)?.n ?? 0) > 0) return null;
+  const floor = Math.max(seenIndex(db, wallet, offset), offset) + FOREIGN_GAP;
+  kvSet(db, floorKey(wallet), String(floor));
+  return floor;
 }
 
 const FINAL_DEAL_STATUSES = ["cancelled", "expired", "released", "refunded"];

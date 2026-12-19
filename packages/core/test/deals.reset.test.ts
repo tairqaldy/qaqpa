@@ -1,11 +1,14 @@
 // A database reset while the wallets are kept (for example a clean database before recording the demo):
 // payout memos, the memo lookup, address indexes and the startup warning.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { makeTestKit, type TestKit } from "../src/testing.ts";
 import { acceptDeal, claimInvite, confirmReceived, createDeal, dealById, markDelivered, reportForeignPayouts, runPayouts, settleDeals, dealDeadlines } from "../src/deals.ts";
 import { createPass, createPlan, passById, settlePasses } from "../src/passes.ts";
 import { pollWallet } from "../src/receipts.ts";
-import { installTag, kvGet, one, run } from "../src/db.ts";
+import { installTag, kvGet, one, openDb, run } from "../src/db.ts";
 import { createZecdClient } from "../src/zecd.ts";
 import type { MemZecd } from "../src/mem-zecd.ts";
 import { FakeZecdServer, rpcError } from "./fake-zecd-server.ts";
@@ -193,6 +196,95 @@ describe("a fresh database does not reuse address indexes", () => {
     await createPass(own.ctx, { planSlug: "insider" });
     own.watch.receive(1001, 700_000); own.watch.mine(1); await pollWallet(own.ctx, "watch");
     expect((await createPass(own.ctx, { planSlug: "insider" })).number).toBe(1002);
+  });
+
+  const insider = { slug: "insider", title: "Insider", chatId: "-1001", priceTiyn: 200_000, periodSec: 30 * 86400, graceSec: 0, maxPeriods: 1 };
+
+  it("watch: the old passes were handed out but none was paid; any other history lifts the floor, kept across a restart", async () => {
+    const a = makeTestKit();
+    await createPlan(a.ctx, insider);
+    expect((await createPass(a.ctx, { planSlug: "insider" })).number).toBe(1001);
+    expect((await createPass(a.ctx, { planSlug: "insider" })).number).toBe(1002); // both unpaid: no trace in the wallet
+    a.watch.receive(1, 5_000); a.watch.mine(1); // a test payment to index 1: the only trace the wallet keeps
+    const b = sharedWallets(a);
+    const dir = mkdtempSync(join(tmpdir(), "qaqpa-reset-"));
+    try {
+      const file = join(dir, "b.db");
+      b.ctx.db = openDb(file);
+      await createPlan(b.ctx, insider);
+      const p = await createPass(b.ctx, { planSlug: "insider" });
+      expect(p.number).toBe(2001); // max(no paid index, offset 1000) + 1000, then the next one
+      expect(kvGet(b.ctx.db, "addr_floor:watch")).toBe("2000");
+      a.watch.receive(1001, 700_000); a.watch.mine(1); // someone pays the old pass 1001 link today
+      await pollWallet(b.ctx, "watch"); await settlePasses(b.ctx);
+      expect(passById(b.ctx, p.passId)!.status).toBe("awaiting"); // no pass of b sits at 1001
+      expect(one<{ pass_id: number | null }>(b.ctx.db, "SELECT pass_id FROM receipts WHERE addr_index = 1001")).toEqual({ pass_id: null });
+      b.ctx.db.close();
+      b.ctx.db = openDb(file); // restart
+      expect(kvGet(b.ctx.db, "addr_floor:watch")).toBe("2000");
+      expect((await createPass(b.ctx, { planSlug: "insider" })).number).toBe(2002);
+      b.ctx.db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("escrow: a wallet whose only history is a sent note counts as used", async () => {
+    const a = makeTestKit();
+    const old = await createDeal(a.ctx, { role: "buyer", tgUserId: "222",
+      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: a.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+    expect(dealById(a.ctx, old.dealId)!.addr_index).toBe(1001); // never paid
+    walletHolds(a.escrow, "Kepil smoke 2026-12-19T10:00", await a.watch.addressAt(9003), 1_000);
+    const b = sharedWallets(a);
+    const d = await createDeal(b.ctx, { role: "buyer", tgUserId: "222",
+      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: b.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+    expect(dealById(b.ctx, d.dealId)!.addr_index).toBe(2001);
+    expect(kvGet(b.ctx.db, "addr_floor:escrow")).toBe("2000");
+  });
+
+  it("a fresh wallet with no history keeps 1001 and stores no floor; sent notes that cannot be listed count as history", async () => {
+    const k = makeTestKit();
+    await createPlan(k.ctx, insider);
+    expect((await createPass(k.ctx, { planSlug: "insider" })).number).toBe(1001);
+    expect(kvGet(k.ctx.db, "addr_floor:watch")).toBeNull();
+
+    const e = makeTestKit();
+    const warns: string[] = [];
+    e.ctx.log = { info() {}, error() {}, warn: (msg) => { warns.push(msg); } };
+    e.watch.sentNotes = async () => { throw new Error("zecd listsinceblock timeout"); };
+    await createPlan(e.ctx, insider);
+    expect((await createPass(e.ctx, { planSlug: "insider" })).number).toBe(2001);
+    expect(warns).toEqual([expect.stringContaining("could not list sent notes")]);
+  });
+
+  it("a database with its own passes gets no floor when its cursor is cleared by hand", async () => {
+    const k = makeTestKit();
+    await createPlan(k.ctx, insider);
+    expect((await createPass(k.ctx, { planSlug: "insider" })).number).toBe(1001);
+    k.watch.receive(1001, 700_000); k.watch.mine(1);
+    run(k.ctx.db, "DELETE FROM kv WHERE key = 'cursor:watch'");
+    await pollWallet(k.ctx, "watch"); // a full-history poll on a wallet with history, but the passes are this database's
+    expect(kvGet(k.ctx.db, "addr_floor:watch")).toBeNull();
+    expect(one<{ pass_id: number; historical: number }>(k.ctx.db, "SELECT pass_id, historical FROM receipts WHERE addr_index = 1001"))
+      .toEqual({ pass_id: 1, historical: 0 });
+    expect((await createPass(k.ctx, { planSlug: "insider" })).number).toBe(1002);
+  });
+
+  it("a second reset after a database nobody paid gets the same floor, unless the operator raises ADDRESS_INDEX_OFFSET (deploy.md)", async () => {
+    const a = makeTestKit();
+    await createPlan(a.ctx, insider);
+    await createPass(a.ctx, { planSlug: "insider" }); // 1001
+    a.watch.receive(1001, 700_000); a.watch.mine(1);
+    const b = sharedWallets(a);
+    await createPlan(b.ctx, insider);
+    expect((await createPass(b.ctx, { planSlug: "insider" })).number).toBe(2002); // handed out, never paid: no trace
+    const c = sharedWallets(a);
+    await createPlan(c.ctx, insider);
+    expect((await createPass(c.ctx, { planSlug: "insider" })).number).toBe(2002); // the known limit: b's index again
+    const raised = makeTestKit({ ADDRESS_INDEX_OFFSET: 3000 }); // above b's last pass number
+    raised.ctx.watch = a.watch; raised.watch = a.watch;
+    await createPlan(raised.ctx, insider);
+    expect((await createPass(raised.ctx, { planSlug: "insider" })).number).toBe(4001); // the wallet has history: offset + 1000
   });
 });
 

@@ -1,7 +1,7 @@
 // Receipts: polling zecd and storing what arrived. Spec: architecture.md §7.3, §8.1.
 import { randomBytes } from "node:crypto";
 import type { Ctx, ZecdClient } from "./ports.ts";
-import { all, kvGet, kvSet, one, run, tx } from "./db.ts";
+import { all, dbCreatedAt, kvGet, kvSet, one, recordAddressFloor, run, tx } from "./db.ts";
 
 export type Wallet = "watch" | "escrow";
 
@@ -24,14 +24,30 @@ function owner(ctx: Ctx, wallet: Wallet, addrIndex: number | null): { passId: nu
  * One poll: listsinceblock(cursor, 3) on the wallet; upsert receive entries by (wallet, txid, vout);
  * update confirmations; drop confirmations −1 rows that were never applied; map addr_index to
  * pass_id (watch) or deal_id (escrow); store the cursor in kv "cursor:<wallet>". Idempotent.
+ * mined_at is the block time when zecd gives it (listsinceblock `blocktime`), else the time of the poll that saw it mined.
+ *
+ * With no cursor yet the poll reads the wallet's whole history (the first poll of a new or reset database). There:
+ * - A mined receipt with no owner here, mined before this database existed (kv "created_at"), is stored with
+ *   historical = 1 and applied = 1. When it was mined: its block time, or without one an estimate from its
+ *   confirmations at the target spacing of BLOCK_SPACING_SEC. It is kept for the record without its memo (the old
+ *   database's payer's text, which nothing here reads), settlePasses never values it at today's rate, and the ledger,
+ *   CSV and Esep leave it out: it was income of the database that handed out that address, and its books already hold
+ *   it. A payment still in the mempool then, or mined after this database began, is new money and stays ordinary.
+ * - recordAddressFloor (db.ts) learns whether the wallet has any history, so a new database on a used wallet starts
+ *   above everything that wallet shows; addresses an old database handed out that nobody paid leave no trace.
  */
 export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: number }> {
   const z = client(ctx, wallet);
   if (!z) return { upserted: 0 };
   const key = `cursor:${wallet}`;
-  const { receipts, lastblock } = await z.listSinceBlock(kvGet(ctx.db, key), LIST_TARGET_CONFS);
+  const cursor = kvGet(ctx.db, key);
+  const { receipts, lastblock } = await z.listSinceBlock(cursor, LIST_TARGET_CONFS);
+  const full = cursor === null;
+  const hasHistory = full && (receipts.length > 0 || await hasSentNotes(ctx, wallet, z));
+  const createdAt = dbCreatedAt(ctx.db);
   const now = ctx.clock.now();
   let upserted = 0;
+  let historical = 0;
   tx(ctx.db, () => {
     for (const r of receipts) {
       const existing = one<{ confirmations: number; applied: number; pass_id: number | null; deal_id: number | null }>(ctx.db,
@@ -50,11 +66,12 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
         }
         continue;
       }
+      const blockTime = validBlockTime(r.blockTime);
       if (existing) {
         if (existing.confirmations !== r.confirmations) {
           run(ctx.db,
-            "UPDATE receipts SET confirmations = ?, block_height = COALESCE(?, block_height), mined_at = CASE WHEN ? >= 1 AND mined_at IS NULL THEN ? ELSE mined_at END WHERE wallet = ? AND txid = ? AND vout = ?",
-            r.confirmations, r.blockHeight, r.confirmations, now, wallet, r.txid, r.vout);
+            "UPDATE receipts SET confirmations = ?, block_height = COALESCE(?, block_height), mined_at = CASE WHEN ? >= 1 THEN COALESCE(?, mined_at, ?) ELSE mined_at END WHERE wallet = ? AND txid = ? AND vout = ?",
+            r.confirmations, r.blockHeight, r.confirmations, blockTime, now, wallet, r.txid, r.vout);
           // A new count from listsinceblock (mined again after a reorg): refresh it again if it was marked stuck.
           run(ctx.db, "DELETE FROM kv WHERE key = ?", stuckKey(wallet, r.txid, r.vout));
           upserted++;
@@ -62,15 +79,42 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
         continue;
       }
       const o = owner(ctx, wallet, r.addrIndex);
+      // Estimated from the count when zecd gives no block time: the latest block is taken as mined now.
+      const minedAt = blockTime ?? now - (r.confirmations - 1) * BLOCK_SPACING_SEC;
+      const old = full && o.passId === null && o.dealId === null && r.confirmations >= 1 && minedAt < createdAt ? 1 : 0;
       run(ctx.db,
-        "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, block_height, seen_at, mined_at, memo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        wallet, r.txid, r.vout, r.addrIndex, o.passId, o.dealId, r.zat, r.confirmations, r.blockHeight, now, r.confirmations >= 1 ? now : null, r.memo);
+        "INSERT INTO receipts(wallet, txid, vout, addr_index, pass_id, deal_id, zat, confirmations, block_height, seen_at, mined_at, memo, applied, historical) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        wallet, r.txid, r.vout, r.addrIndex, o.passId, o.dealId, r.zat, r.confirmations, r.blockHeight, now, r.confirmations >= 1 ? blockTime ?? now : null, old ? null : r.memo, old, old);
+      historical += old;
       upserted++;
+    }
+    if (full) {
+      const floor = recordAddressFloor(ctx.db, wallet, ctx.cfg.ADDRESS_INDEX_OFFSET, hasHistory);
+      if (floor !== null) ctx.log.info("wallet has history from another database: new address indexes start above the floor", { wallet, floor });
     }
     kvSet(ctx.db, key, lastblock);
   });
+  if (historical > 0) ctx.log.info("first full-history poll: payments from before this database kept as historical, not income", { wallet, count: historical });
   upserted += await refreshDeepConfirmations(ctx, wallet, z, receipts);
   return { upserted };
+}
+
+/** Zcash's target block spacing since Blossom, mainnet and testnet: 75 seconds. */
+const BLOCK_SPACING_SEC = 75;
+
+/** Block time in Unix seconds, or null when zecd leaves it out or it is not a plausible time (2001 to 2286). */
+function validBlockTime(t: number | null | undefined): number | null {
+  return typeof t === "number" && Number.isInteger(t) && t > 1_000_000_000 && t < 10_000_000_000 ? t : null;
+}
+
+/** Any outgoing note in the wallet's history. Unknown (zecd failed) counts as yes: a gap in the indexes costs nothing. */
+async function hasSentNotes(ctx: Ctx, wallet: Wallet, z: ZecdClient): Promise<boolean> {
+  try {
+    return (await z.sentNotes()).length > 0;
+  } catch (e) {
+    ctx.log.warn("first poll: could not list sent notes; treating the wallet as used", { wallet, error: e instanceof Error ? e.message : String(e) });
+    return true;
+  }
 }
 
 /** listsinceblock returns a transaction until it has this many confirmations; then the cursor is past it. */

@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS receipts (
   value_tiyn INTEGER, zec_usd_micros INTEGER, usd_kzt_micros INTEGER, rate_date TEXT, rate_sources TEXT, rate_stale INTEGER,
   applied INTEGER NOT NULL DEFAULT 0,
   simulated INTEGER NOT NULL DEFAULT 0,
+  historical INTEGER NOT NULL DEFAULT 0, -- 1 = paid before this database existed (receipts.ts first poll); never income
   PRIMARY KEY (wallet, txid, vout)
 );
 CREATE INDEX IF NOT EXISTS receipts_pass ON receipts(pass_id);
