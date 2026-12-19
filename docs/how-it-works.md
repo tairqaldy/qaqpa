@@ -2,6 +2,8 @@
 
 Qaqpa is one server with three jobs: sell passes to private Telegram channels, hold money for safe deals (Kepil), and explain a creator's income (Esep). Everything is paid in shielded ZEC. Each flow below has a diagram and a short walk-through. The money rules and the state machines follow. For the Zcash details see [zcash.md](zcash.md); for who sees what see [privacy.md](privacy.md).
 
+The web pages (pass page, deal page, dashboard) are in `apps/web`, which is not in this commit. This page describes what the server, the bot and the API do now.
+
 ## 1. Pass: join a private channel
 
 ```mermaid
@@ -14,17 +16,20 @@ sequenceDiagram
   S->>T: Request to join
   T->>B: chat_join_request
   B->>Z: z_getaddressforaccount at the pass index
-  B->>T: DM with the pass page link
-  S->>S: pays the ZIP-321 link from a shielded wallet
-  loop every 10 s
+  B->>T: DM: price in tenge, "Pay right here"
+  S->>B: Pay right here
+  B->>T: exact ZEC amount and pass address, copy buttons
+  S->>S: pays from a shielded wallet
+  loop every poll (10 s)
     B->>Z: listsinceblock
     Z-->>B: receipt at the pass index
   end
+  B->>T: DM "payment seen" at 0 confirmations
   B->>T: approveChatJoinRequest at 1 confirmation
   B->>T: DM welcome with the expiry date
 ```
 
-The subscriber taps "Request to join" on the channel's invite link. The bot creates a pass with its own shielded address and sends a link to the pass page. The page shows the price in tenge, the amount in ZEC locked for 30 minutes, a ZIP-321 link and a QR code. The subscriber pays from any shielded wallet. The server polls zecd every 10 seconds. At 0 confirmations the pass shows "seen". At 1 confirmation the bot approves the join request and sends the expiry date. The payment is matched by the address it arrived at, so no memo has to survive the wallet. A pass can also be paid first and claimed later with a one-time invite link.
+The subscriber taps "Request to join" on the channel's invite link. The bot creates a pass with its own shielded address and sends the price in tenge with two buttons: the pass page (in `apps/web`, not in this commit) and "Pay right here". "Pay right here" shows the exact ZEC amount, fixed for 30 minutes, and the pass's address, each with a copy button. The API (`GET /api/passes/:token`) also returns a ZIP-321 link for a web page or QR code. The subscriber pays from any shielded wallet. The server polls zecd every 10 seconds. At 0 confirmations the bot says it has seen the payment. At 1 confirmation it approves the join request and sends the expiry date. The payment is matched by the address it arrived at, so no memo has to survive the wallet. A pass made through the API can be paid first and claimed later: the owner opens the bot with `/start <token>` and gets a one-time invite link.
 
 ## 2. Kepil: a safe deal
 
@@ -39,21 +44,22 @@ sequenceDiagram
   S->>K: /deal with the terms in plain words
   K->>AI: free text to terms
   AI-->>K: terms card
-  K-->>S: card and a link for the buyer
-  B->>K: accepts, gives a refund address
+  S->>K: confirms the card, gives a payout address
   K->>E: deal address at its own index
-  B->>E: shielded payment
+  K-->>S: deal page link and a single-use invite for the buyer
+  B->>K: opens the invite in Telegram, accepts, gives a refund address
+  B->>E: shielded payment to the deal address
   E-->>K: receipt, deal funded at 1 confirmation
   S->>S: transfers the channel in Telegram
-  loop every 30 s
+  loop every poll (10 s)
     K->>K: reads the channel owner
   end
-  K->>E: z_sendmany price minus fee to the seller
+  K->>E: z_sendmany price minus fee to the seller, after 10 confirmations
   K-->>S: released, with the txid
-  K-->>B: done, you own the channel
+  K-->>B: released, with the txid
 ```
 
-One side writes the deal to the bot. The model turns the text into a terms card (kind, asset, price in ZEC, deadline). The other side opens a link, accepts and gives a refund address. Both addresses must be shielded unified addresses with an Orchard receiver. The buyer pays the deal's own address, and Kepil holds the money. For a channel sale the bot checks, before payment, that it is an admin and the seller is the owner. After payment it reads the owner every 30 seconds. When the owner is the buyer, the deal is verified and Kepil pays the seller the price minus the fee. For a service the seller presses "Delivered" and the buyer confirms; silence for the acceptance window counts as a yes. If the deadline passes first, the buyer gets the money back minus the network fee. The payout is a single row written before the send, so a restart cannot pay twice.
+One side writes the deal to the bot. The model turns the text into a terms card (kind, asset, description, price in ZEC, deadline); the code keeps the price only if the user typed it, the channel only if it is in the text, and the deadline only if it is in the future and at most 14 days away, and the person confirms the card. The creator gets their own deal page link and a single-use invite for the other side: the first Telegram account that opens it takes that side, and the creator's own account is refused. The other side accepts in the bot and gives its address. Both addresses must be unified addresses; with a real zecd the server also checks that each has an Orchard receiver (demo mode with the in-memory wallet skips this). The buyer pays the deal's own address, and Kepil holds the money. The bot does not yet show that address in the chat: the buyer gets it from the API (`payTo` in `GET /api/deals/:token`) or, once `apps/web` lands, the deal page. For a channel sale the bot checks, before the deal goes live, that it is an admin and the seller is the owner. After payment it reads the owner on every poll (`POLL_INTERVAL_SEC`, 10 seconds). When the owner is the buyer and the @username is unchanged, the deal is verified and Kepil pays the seller the price minus the fee. For a service the seller presses "Delivered" and the buyer confirms; silence for the acceptance window counts as a yes. If the deadline passes first, the buyer gets the money back minus the network fee. The payout is a single row written before the send, so a restart cannot pay twice.
 
 ## 3. Esep: the income explained
 
@@ -64,28 +70,28 @@ sequenceDiagram
   participant W as Server
   participant D as SQLite ledger
   participant O as Overpay model
-  C->>W: month, tax regime, language
+  C->>W: period, tax regime, language
   W->>D: receipts with the rate of each day
   W->>W: totals and tax computed in code
   W-->>C: the exact JSON the AI will see
   C->>W: Generate
   W->>O: payload, capped cost per call
   O-->>W: explanation text
-  W->>W: reject if any number differs from the computed ones
-  W-->>C: report, CSV, print view
+  W->>W: check the tax figures and every tenge amount in the text
+  W-->>C: report and CSV
 ```
 
-The server collects the month's receipts. Each one was valued in tenge when it arrived: ZEC/USD from CoinGecko for that day times the National Bank's USD/KZT. The server computes totals and tax figures itself, shows the creator the exact payload the model will get, and only then calls Overpay. The model writes the explanation in Kazakh, Russian or English. The server parses the answer and discards it if any number differs from the computed ones. Addresses, transaction ids, Telegram ids and memos are not in the payload. The cost of the call is stored next to the report.
+The server collects the period's receipts. Each one was valued in tenge when it was settled: ZEC/USD from CoinGecko for that day times the National Bank's USD/KZT. The server computes totals and tax figures itself, can show the creator the exact payload the model will get (`GET /api/admin/esep/payload`), and only then calls Overpay. The model writes the explanation in Kazakh, Russian or English. The server rejects the answer if its tax base or tax differs from the computed one, or if its headline, summary, highlights or tax explanation name a tenge amount that is not in the payload; it retries once, then stores a labelled report built from the code's numbers. Addresses, transaction ids, Telegram ids and memos are not in the payload. The cost of the call is stored next to the report.
 
 ## 4. Money rules
 
 | Rule | Value |
 | --- | --- |
-| Quote lock | 30 minutes (1800 s). The ZEC amount is fixed for that window; after it the page refreshes the quote |
+| Quote lock | 30 minutes (1800 s). The ZEC amount is fixed for that window; after it a new quote is made on the next read |
 | Rate | ZEC/USD (CoinGecko) times USD/KZT (National Bank) |
 | Tolerance | A payment counts as a full period if it is at least 98% of the price (`ceil(price x 0.98)`), which covers rounding and wallet fee quirks |
 | Credit | Any amount above or below a period is kept as credit in tenge. A top-up of a partial payment completes the period |
-| Prepay | The pass page offers 1 up to `maxPeriods` periods in one payment (lifetime plans: 1) |
+| Prepay | A quote can cover 1 up to `maxPeriods` periods in one payment (lifetime plans: 1); the bot's join flow quotes 1 |
 | Grace | After the expiry the pass stays usable for the plan's grace period (2 days in the demo plan), then the member is removed and can rejoin by paying |
 | Locked-rate settle | A payment seen inside the quote window is valued at the quote's rate; later payments use the rate of their day |
 | Deal fee | 1% of the price (100 basis points), at least 10,000 zat. The network fee comes out of the fee on release and out of the refund on refund |
@@ -108,6 +114,7 @@ stateDiagram-v2
   seen --> partial: mined, credit below price
   awaiting --> partial: mined, credit below price
   seen --> active: mined, credit at least the price
+  awaiting --> active: mined, credit at least the price
   partial --> active: top-up
   active --> active: renewal extends the pass
   active --> grace: expiry date passed
@@ -118,26 +125,31 @@ stateDiagram-v2
 
 ### Deal
 
+These are the statuses `packages/core/src/deals.ts` sets.
+
 ```mermaid
 stateDiagram-v2
   [*] --> offered: /deal and terms card
-  offered --> cancelled: declined or pre-check failed
-  offered --> awaiting_payment: both accepted
-  awaiting_payment --> expired: pay window passed
-  awaiting_payment --> funded: paid in full at 1 confirmation
-  funded --> awaiting_transfer: channel sale
-  funded --> in_progress: service
+  offered --> cancelled: declined, or the deadline passed first
+  offered --> awaiting_payment: both sides accepted
+  awaiting_payment --> expired: pay window passed, nothing paid
+  awaiting_payment --> refunding: pay window passed, part paid
+  awaiting_payment --> awaiting_transfer: channel sale, paid in full at 1 confirmation
+  awaiting_payment --> in_progress: service, paid in full at 1 confirmation
   awaiting_transfer --> verified: bot sees the buyer as owner
+  awaiting_transfer --> disputed: name changed, bot removed, or owner unclear at the deadline
+  awaiting_transfer --> refunding: deadline passed, seller still owns it
   in_progress --> delivered: seller marks delivered
-  delivered --> verified: buyer confirms or window passes
-  awaiting_transfer --> refunding: deadline passed
   in_progress --> refunding: deadline passed
+  delivered --> verified: buyer confirms or window passes
   delivered --> disputed: buyer reports a problem
-  disputed --> releasing: operator releases
+  disputed --> verified: operator releases
   disputed --> refunding: operator refunds
-  verified --> releasing: funds spendable
-  releasing --> released: payout confirmed
-  refunding --> refunded: refund confirmed
+  verified --> releasing: payout row written
+  releasing --> released: payout at 1 confirmation
+  refunding --> refunded: refund at 1 confirmation
+  expired --> refunding: late payment
+  cancelled --> refunding: late payment
 ```
 
-A buyer can open a dispute on a delivered service; the operator then releases or refunds by hand. The AI summary of a dispute is planned, not built.
+A payout waits in `releasing` or `refunding` until every funding receipt has 10 confirmations. A refund too small to cover the network fee goes straight to `refunded`. The type `DealStatus` in `dto.ts` also lists `funded`, but no deal is ever set to it. A buyer can open a dispute on a delivered service, and the bot opens one when a channel's ownership is unclear; the operator then releases or refunds by hand. The AI summary of a dispute is planned, not built.

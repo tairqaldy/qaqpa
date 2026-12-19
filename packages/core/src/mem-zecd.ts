@@ -67,7 +67,9 @@ export class MemZecd implements ZecdClient {
 
   async txConfirmations(txid: string) {
     const s = this.sent.find((x) => x.txid === txid);
-    return s ? Math.max(0, this.height - s.height + 1) : null;
+    if (s) return Math.max(0, this.height - s.height + 1);
+    const r = this.receipts.find((x) => x.txid === txid);
+    return r ? r.confirmations : null;
   }
 
   async sentTxWithMemo(memo: string) {

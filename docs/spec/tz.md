@@ -1,8 +1,10 @@
 # Technical assignment (ТЗ): Qaqpa + Kepil + Esep
 
-Version 2, Sat 19 Dec 2026, 16:10 (version 1 was 15:20). Owner: Tair. Status: **Tair and Amina agreed in the chat at 15:40–15:59; Dameli has not answered yet** ([proposal.md](../proposal.md)).
+> Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-**What changed in version 2:**
+Owner: Tair. Notes marked *As built* say where the code differs.
+
+**Added during planning:**
 - Safe private deals (escrow) were added as the module **Kepil**, with their own spec in [deals.md](deals.md).
 - Plans can now be **lifetime**, and the subscriber picks how many periods to pay for (Amina's question; the creator decides which options to offer).
 
@@ -52,7 +54,7 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | **Passes and checkout** | | |
-| F-PASS-1 | Create a pass for a plan. It gets the next free address index `j ≥ 1000`, its address, a random token (128-bit, stored hashed) and a 30-minute quote | P0 |
+| F-PASS-1 | Create a pass for a plan. It gets the next free address index above 1000 (in practice 1000 + the pass id, so the first pass gets 1001), its address, a random token (128-bit) and a 30-minute quote. *As built:* the token is stored as it is, not hashed, so the bot can send the link again | P0 |
 | F-PASS-2 | Checkout page shows the plan, price in ₸ and ZEC, a QR of the ZIP-321 URI, copy buttons for address and amount, an "Open in wallet" link and a live status | P0 |
 | F-PASS-3 | Status updates without a reload: waiting → payment seen (mempool) → confirmed (1 conf) → you're in | P0 |
 | F-PASS-4 | Pass page at a secret link: status, expiry, payments, and the renewal QR (same address, current price) | P0 |
@@ -64,8 +66,8 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 | **Payment watcher** | | |
 | F-WATCH-1 | Poll zecd `listsinceblock` every 10 s with a stored cursor; process receipts idempotently by `(txid, vout)` | P0 |
 | F-WATCH-2 | Match a receipt to a pass by `diversifier_index`. A receipt to an unknown index is stored as "other income" (Esep uses it) | P0 |
-| F-WATCH-3 | 0 conf = seen; ≥ 1 conf = counts toward the pass; ≥ 3 conf = final (used in exports). An expired mempool transaction (confirmations −1) is dropped | P0 |
-| F-WATCH-4 | Health: zecd reachable, synced height and lag shown on the dashboard | P0 |
+| F-WATCH-3 | 0 conf = seen; ≥ 1 conf = counts toward the pass. An unapplied transaction with negative confirmations is deleted (`receipt.dropped`). *As built:* there is no "final at 3" step; exports count every receipt with ≥ 1 confirmation, and an applied receipt that is reorged out gets −1, leaves every sum and is logged (`receipt.reorged`) | P0 |
+| F-WATCH-4 | Health: zecd reachable, synced height and lag shown on the dashboard. *As built:* `GET /api/health` returns the height; `lag` is always null | P0 |
 | **Telegram bot** | | |
 | F-BOT-1 | The bot creates a join-request invite link for each plan (`createChatInviteLink`, `creates_join_request: true`) | P0 |
 | F-BOT-2 | On `chat_join_request`: create a pass bound to that user ID and send them the checkout link in a DM. If the DM fails, the creator can share a public `/join/<plan>` page instead | P0 |
@@ -81,7 +83,7 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 | F-DASH-3 | Ledger table: date, plan, amount ZEC, rate, amount ₸, confirmations, pass number. No Telegram IDs | P0 |
 | F-DASH-4 | Plans: create and edit (title, price ₸, period, grace), and show each plan's join link | P0 (create); P1 (edit) |
 | F-DASH-5 | "Top up AI from revenue": show the Overpay allowance address as a ZIP-321 QR (mainnet), plus the credit balance | P1 |
-| F-DASH-6 | **Hands-off top-up** (the Overpay challenge gives bonus points for it): a small separate *spending* zecd wallet on mainnet. When credits fall under a threshold, the worker sends a fixed small amount to the allowance address (`reloadIfLow`, [overpay.md §5](../research/overpay.md)). It has a hard cap per day, and the creator funds it by sweeping part of the revenue. Tair decides whether a hot wallet is acceptable | P1 |
+| F-DASH-6 | **Hands-off top-up** (the Overpay challenge gives bonus points for it): a small separate *spending* zecd wallet on mainnet. When credits fall under a threshold, the worker sends a fixed small amount to the allowance address (`reloadIfLow`, our Overpay research notes, §5, private). It has a hard cap per day, and the creator funds it by sweeping part of the revenue. Tair decides whether a hot wallet is acceptable | P1 |
 | **Esep (AI accountant)** | | |
 | F-ESEP-1 | Pick a month (or a quarter or half-year) and see **"What the AI sees"**, the exact JSON payload | P0 |
 | F-ESEP-2 | Generate the report through Overpay: summary, income in ₸ per plan, new subscribers against renewals, flags, and a tax estimate for the chosen regime | P0 |
@@ -101,7 +103,7 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 | F-RATE-3 | Each receipt stores the rates used and their sources (audit trail) | P0 |
 | **Demo and operations** | | |
 | F-DEMO-1 | `DEMO_MODE=1`: a "Simulate payment" button on checkout, `FakeOverpay`, and seed data. A banner shows "Demo mode: simulated payments" | P0 |
-| F-OPS-1 | `docker compose up` starts web, worker and zecd (zecd is optional in DEMO_MODE) | P0 |
+| F-OPS-1 | `docker compose up` starts web, worker and zecd (zecd is optional in DEMO_MODE). *As built:* `infra/docker-compose.yml` runs the one server process; `infra/docker-compose.chain.yml` adds the two zecd wallets ([../deploy.md](../deploy.md)) | P0 |
 | F-OPS-2 | `.env.example` with every variable, and no real secrets anywhere in the repo | P0 |
 | F-OPS-3 | Mainnet switch (`NETWORK=mainnet`), tiny amounts only | P1 (Tair decides) |
 | F-OPS-4 | Hosted multi-creator version; UIVK-only watcher; autopay; ZNS names for creators | P2 |
@@ -140,9 +142,9 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 
 | Area | Requirement |
 | --- | --- |
-| **Privacy** | No spending key in the pass part of Qaqpa. The only spending key is the escrow wallet's, in its own zecd container ([deals.md §10–11](deals.md)). The UFVK lives only in the creator's zecd volume and `.env`, never in the DB, logs or front end. Telegram IDs are kept only while a pass is active or in grace. Memos are never shown in the dashboard or sent to AI unless the creator opts in. Nothing personal goes in URL query strings (tokens go in the path). No analytics or third-party trackers. |
-| **Security** | `ADMIN_TOKEN` is required for dashboard and API writes. Tokens are compared in constant time. Pass tokens are stored as SHA-256. zecd RPC binds to loopback or the compose network only. Rate-limit pass creation (10 per IP per minute). Validate all input with zod. CSP header on the web app. |
-| **Correctness** | Money is integers: zatoshis (`bigint`) and tiyn (1 ₸ = 100 tiyn) for tenge. Round ZEC quotes **up** to a whole zatoshi. Under/over tolerance is 1,000 zat. Receipts are idempotent by `(txid, vout)`. |
+| **Privacy** | No spending key in the pass part of Qaqpa. The only spending key is the escrow wallet's, in its own zecd container ([deals.md §10–11](deals.md)). The UFVK lives only in the creator's zecd volume, never in the DB, logs or front end (*as built:* the server does not read it at all). Telegram IDs are kept until a pass expires (*as built:* a never-paid pass loses them 30 days after its last activity; a partially paid pass keeps them). Memos are stored with each receipt but never shown in the dashboard or the CSV and never sent to the AI; there is no opt-in. Nothing personal goes in URL query strings (tokens go in the path). No analytics or third-party trackers. |
+| **Security** | `ADMIN_TOKEN` is required for dashboard and API writes. Tokens are compared in constant time. Pass tokens are stored as SHA-256 (*as built:* stored as they are, not hashed). zecd RPC binds to loopback or the compose network only. Rate-limit pass creation (10 per IP per minute). Validate all input with zod. CSP header on the web app. |
+| **Correctness** | Money is integers: zatoshis (`bigint`) and tiyn (1 ₸ = 100 tiyn) for tenge. Round ZEC quotes **up** to a whole zatoshi. Under/over tolerance is 1,000 zat (*as built:* a payment of at least 98% of the price counts as a full period). Receipts are idempotent by `(txid, vout)`. |
 | **Reliability** | The worker resumes from the stored cursor after a restart. A rate-feed outage uses the last value, marked stale. An Overpay outage shows a clear error and the report can be retried. |
 | **Performance** | Checkout's first load under 2 s on 4G. The 3D hero loads only on the landing page, never on checkout. |
 | **Languages** | UI in Russian and English for P0, Kazakh for P1. Amounts use the `ru-KZ` format (`2 000 ₸`, `0,00633 ZEC`). |
@@ -156,7 +158,7 @@ Custody or sending funds outside Kepil's escrow wallet; refunds of *passes* thro
 ## 8. Definition of done (submission)
 
 - [ ] S1–S5 here and S6–S7 in [deals.md §5](deals.md) pass on the **submitted commit**, from a fresh clone (S5) and on testnet (S1–S4, S6–S7).
-- [ ] README follows the official template ([submission-checklist.md](../submission-checklist.md)), including:
+- [ ] README follows the official buildz.cash template (see our submission checklist, private), including:
   - who sees what;
   - the legal note;
   - prior art (CipherPay, Sotto, Cadence, ZecLedger, Tribute, Crypto Bot P2P escrow, human "гаранты") and what we add;

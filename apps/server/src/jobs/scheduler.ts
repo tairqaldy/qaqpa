@@ -4,6 +4,7 @@ import { pollWallet, bumpSimulatedConfirmations } from "@qaqpa/core/receipts";
 import { settlePasses, runPassLifecycle } from "@qaqpa/core/passes";
 import { settleDeals, verifyDeals, dealDeadlines, runPayouts } from "@qaqpa/core/deals";
 import { MemZecd } from "@qaqpa/core/mem-zecd";
+import { runRetention } from "@qaqpa/core/retention";
 import { deliverOutbox } from "../bot/notifier.ts";
 
 type Job = { name: string; everySec: number; run: () => Promise<void> | void };
@@ -21,6 +22,13 @@ export function jobList(ctx: Ctx): Job[] {
     },
     { name: "lifecycle", everySec: demo ? 5 : 30, run: () => runPassLifecycle(ctx) },
     { name: "notifier", everySec: 2, run: async () => { await deliverOutbox(ctx); } },
+    {
+      // Forgets Telegram ids and addresses DATA_RETENTION_DAYS after a pass or deal ends (privacy.md).
+      name: "retention", everySec: 3600, run: () => {
+        const r = runRetention(ctx);
+        if (r.passes + r.deals + r.addresses + r.payouts + r.outbox > 0) ctx.log.info("retention", { ...r });
+      },
+    },
   ];
   if (ctx.escrow) {
     jobs.push(

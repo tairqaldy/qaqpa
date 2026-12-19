@@ -4,7 +4,7 @@ Qaqpa takes every payment as a shielded Orchard payment on Zcash testnet and nev
 
 ## 1. One address per pass, from a viewing key
 
-The creator gives the server a unified full viewing key (UFVK, [ZIP-316](https://zips.z.cash/zip-0316)) from a wallet account used only for this channel. zecd is initialised with it in watch-only mode, so the server can see incoming payments and cannot spend them.
+The creator gives a unified full viewing key (UFVK, [ZIP-316](https://zips.z.cash/zip-0316)) from a wallet account used only for this channel. zecd is initialised with it in watch-only mode, so the server can see incoming payments and cannot spend them. The Qaqpa server itself never reads the UFVK: it goes into zecd once, at `init` ([deploy.md](deploy.md), section 3).
 
 For each new pass the server calls zecd:
 
@@ -21,29 +21,29 @@ The index is fixed per pass: the next free number above `ADDRESS_INDEX_OFFSET` (
 | `zecd-watch` | The creator's UFVK only | Passes: show incoming payments. Cannot spend |
 | `zecd-escrow` | A spending wallet for testnet | Kepil: receive deal payments, pay out with `z_sendmany` |
 
-Both run the image `ghcr.io/zecrocks/zecd:0.11.0-rc1` and speak Bitcoin Core style JSON-RPC on the compose network only (see `infra/docker-compose.yml`, profile `chain`). The pass side being watch-only is the privacy and safety point: the creator's funds never pass through Qaqpa, and a stolen server cannot move them. The escrow wallet is custodial by nature, which is why it is testnet only and capped per deal.
+Both run the image `ghcr.io/zecrocks/zecd:0.11.0-rc1` as light clients that read blocks from the public testnet lightwalletd (`testnet.zec.rocks`), so no full node is needed. They speak Bitcoin Core style JSON-RPC: on the compose network only in `infra/docker-compose.chain.yml`, or on `127.0.0.1` only in the pnpm setup we run live ([deploy.md](deploy.md)). The pass side being watch-only is the privacy and safety point: the creator's funds never pass through Qaqpa, and a stolen server cannot move them. The escrow wallet is custodial by nature, which is why it is testnet only and capped per deal: `loadConfig` refuses to start with `NETWORK=mainnet` and `ESCROW_ENABLED=1`.
 
-Payouts call `z_sendmany` with the `FullPrivacy` policy, so a payout is shielded to shielded. zecd rejects client-set fees, so the fee follows [ZIP-317](https://zips.z.cash/zip-0317) automatically; Qaqpa subtracts an estimate when it sizes a refund.
+Payouts call `z_sendmany` with the `FullPrivacy` policy, so a payout is shielded to shielded. zecd rejects client-set fees, so the fee follows [ZIP-317](https://zips.z.cash/zip-0317) automatically; Qaqpa subtracts an estimate when it sizes a refund. A payout or refund address must be a unified address with an Orchard receiver: with a real zecd the server decodes the address (ZIP-316) and checks its receiver list; demo mode with the in-memory wallet skips this.
 
 ## 3. Payment links: ZIP-321 with a base64url memo
 
-The pass page and the deal page show a [ZIP-321](https://zips.z.cash/zip-0321) link, built in `packages/core/src/zip321.ts`:
+The API returns a [ZIP-321](https://zips.z.cash/zip-0321) link for every pass quote (`quote.uri`, and `remaining.uri` after an underpayment) and for the buyer's side of a deal (`payTo.uri`), built in `packages/core/src/zip321.ts`:
 
 ```
 zcash:<address>?amount=0.00632762&memo=UGFzcyAxMDAx
 ```
 
-The memo is the text `Pass 1001` (deals: `Kepil 7`), base64url encoded as ZIP-321 requires, and at most 512 bytes ([ZIP-302](https://zips.z.cash/zip-0302) memo field). A `zcash:` link does not always open from Telegram's in-app browser, so the page also shows the address and amount as copy fields next to the QR code.
+The memo is the text `Pass 1001` (deals: `Kepil 7`), base64url encoded as ZIP-321 requires, and at most 512 bytes ([ZIP-302](https://zips.z.cash/zip-0302) memo field). The web pages that would show this link as a QR code are in `apps/web`, which is not in this commit. Until it lands, the bot's "Pay right here" message shows the exact amount and the pass's address with copy buttons, which also works when a `zcash:` link does not open from Telegram.
 
 ## 4. Matching by diversifier index, not by memo
 
-zecd reports each received output with the diversifier index of the address it arrived at. Qaqpa matches the payment to the pass or deal whose index equals it. A memo is shown to the payer but never used for matching. The reasons:
+zecd reports each received output with the diversifier index of the address it arrived at. Qaqpa matches the payment to the pass or deal whose index equals it. The memo in the payment link is a convenience for the payer and is never used for matching. The reasons:
 
 - Some wallets drop or truncate the memo when they open a payment link; the address always survives.
 - A memo is chosen by the sender and can be wrong or forged. An address is chosen by the server, one per pass, so an output at index 1001 can only belong to pass 1001.
 - Two payers can never be confused, and a payer cannot top up someone else's pass by typing their memo.
 
-A payment to an index with no pass is kept as "other income" in the ledger. Its memo is not read unless the creator opts in.
+The server stores the memo zecd reports with every receipt, but does not show it in the ledger, the CSV export or the dashboard, and does not send it to the AI. A payment to an index with no pass is kept as "other income" in the ledger. The one place Qaqpa reads a memo is its own outgoing payouts: before and after a send it looks for a transaction with the payout's memo (`Kepil <id> release` or `Kepil <id> refund`), so a lost operation id cannot lead to a second send.
 
 ## 5. Confirmations
 
@@ -53,11 +53,18 @@ A payment to an index with no pass is kept as "other income" in the ledger. Its 
 | 1 | Active: the bot approves the join request | Funded: Kepil holds the money |
 | 10 | n/a | Escrow may spend: payout or refund. This follows the wallet default in [ZIP-315](https://zips.z.cash/zip-0315) |
 
-The 10-confirmation wait is `ESCROW_SPEND_CONFS`. On testnet demos it is lowered (1, or at most 3 in demo mode) and the page says "held, can be paid out in about N blocks" while it waits.
+The 10-confirmation wait is `ESCROW_SPEND_CONFS`. It stays at 10 on any real zecd, testnet included, because zecd itself will not spend money received from another wallet earlier (section 8). Only demo mode with the in-memory wallet lowers it to 3, and the unit tests use 1. While a deal waits, its page data says how many blocks are left (`spendableInBlocks`).
+
+`listsinceblock` is called with a target of 3 confirmations: it returns a transaction until it has 3, and then the cursor moves past it. Escrow receipts must reach 10, so after that the server asks `gettransaction` for their count on every poll until they get there (`refreshDeepConfirmations` in `packages/core/src/receipts.ts`). We found this on the live testnet on 19 Dec, when a Kepil deposit stayed at 4 confirmations and its payout never left; after the fix the payout went out (section 8).
 
 ## 6. Reorgs and dropped transactions
 
-The poller calls `listsinceblock` every 10 seconds and stores the confirmation count of every receipt. If zecd reports a negative count for a receipt, the transaction left the chain. Qaqpa then sets its confirmations to -1, which removes it from every sum, records a `receipt.reorged` event if it had already been applied, and keeps the row for the audit trail. A mempool transaction that expires is handled the same way. A deal or pass that was funded only by that receipt falls back to its earlier state. Because a pass activates at 1 confirmation, a reorg of a single block is the realistic risk, and the effect is limited to one period of access.
+The poller calls `listsinceblock` every `POLL_INTERVAL_SEC` (10 seconds; 3 in demo mode) and stores the confirmation count of every receipt. If zecd reports a negative count, the transaction left the chain:
+
+- A receipt that had not been applied yet (still in the mempool, or mined but not settled) is deleted, and a `receipt.dropped` event is written.
+- A receipt that had already been applied keeps its row for the record, gets confirmations −1, which removes it from every sum (the ledger, Esep, a deal's funded amount), and a `receipt.reorged` event is written for the operator.
+
+There is no rollback: access already granted stays, and a pass or deal does not go back to an earlier status. Because a pass activates at 1 confirmation, a reorg of a single block is the realistic risk, and the loss is at most the periods that payment bought.
 
 ## 7. Testnet
 
@@ -72,17 +79,17 @@ Four zecd 0.11.0-rc1 wallets ran in Docker against `testnet.zec.rocks`: a creato
 - `z_sendmany [from, amounts, minconf, null, "FullPrivacy"]` returns an operation id; an explicit fee is refused (-8); a hex memo is accepted. `z_getoperationstatus` returns `result.txid` on success, `error.code/message` on failure and `[]` for an unknown id.
 - A real payment: 0.00641309 TAZ to pass 1001 (tx `67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30`). `listsinceblock` on the watch-only wallet reported it with `diversifier_index: 1001`, `memoStr: "Pass 1001"`, `vout` and `pool: "ironwood"`, and Qaqpa activated the pass about 12 seconds after the send.
 - `gettransaction` on an unknown txid fails with -5, which Qaqpa treats as "not ours".
-
 - A payout from the escrow through Qaqpa's own client (`apps/server/scripts/escrow-smoke.ts`): 0.01 TAZ back to the test payer, tx `7224b5db94bb1da0b4ff1060d150689a4b2ec73b0197a25dbc2a3698c9577850`. Sending from the index-1 address spends the whole account; the operation finished in about 1 second; `listsinceblock` lists our own outgoing note with its memo, so the fallback that finds a payout by memo after a lost operation id works.
 - Payouts spend notes from any address of the escrow account, not only from the send-from address: 0.01 TAZ was sent to the escrow's address at index 900 (tx `553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c`), and a 0.045 TAZ payout, more than the other notes held, went through (tx `a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f`). Deal addresses (index 1001 and up) are therefore spendable.
 - zecd will not spend money received from another wallet before 10 confirmations, whatever `minconf` says: at 1 and 2 confirmations the send failed with "Insufficient funds: 0 zatoshis spendable", at 10 it went through. `getbalance` reports exactly this spendable amount. Qaqpa therefore keeps `ESCROW_SPEND_CONFS` at 10 and treats that error as "not yet" and retries, not as a failed payout.
+- **Kepil deal №1**, a 0.02 TAZ service deal run through Qaqpa: the buyer funded the deal address (tx `60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3`); the deposit stopped counting at 4 confirmations because `listsinceblock` no longer returned it, which led to the `gettransaction` fix in section 5; then, after 10 confirmations, Kepil paid the seller 0.0198 TAZ (tx `e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483`). The 1% fee stays in the escrow wallet. The seller side ran in the bot; the buyer side ran through the HTTP API with a second testnet wallet, before the single-use invite existed.
 
 ## Specifications used
 
 | ZIP | Used for |
 | --- | --- |
-| [ZIP-316](https://zips.z.cash/zip-0316) | Unified addresses and viewing keys: the UFVK and per-pass Orchard addresses |
-| [ZIP-321](https://zips.z.cash/zip-0321) | Payment request links and QR codes |
+| [ZIP-316](https://zips.z.cash/zip-0316) | Unified addresses and viewing keys: the UFVK, per-pass Orchard addresses, and the Orchard-receiver check on payout addresses |
+| [ZIP-321](https://zips.z.cash/zip-0321) | Payment request links |
 | [ZIP-302](https://zips.z.cash/zip-0302) | Memo field format and the 512-byte limit |
 | [ZIP-317](https://zips.z.cash/zip-0317) | Transaction fees, set by zecd on payouts |
 | [ZIP-315](https://zips.z.cash/zip-0315) | Wallet confirmation policy behind the 10-confirmation spend rule |

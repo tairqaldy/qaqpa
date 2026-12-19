@@ -8,12 +8,9 @@
     "lag": null
   },
   "escrow": {
-    "ok": true,
-    "spendableZec": "10",
-    "openDealsZec": "0"
+    "ok": true
   },
   "overpay": {
-    "ok": true,
-    "creditCents": 5000
+    "ok": true
   }
 }

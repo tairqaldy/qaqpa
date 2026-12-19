@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.18.0",
-  "engines": { "node": ">=22.12" },
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "dev": "pnpm --filter @qaqpa/server dev",
     "start": "pnpm --filter @qaqpa/server start",

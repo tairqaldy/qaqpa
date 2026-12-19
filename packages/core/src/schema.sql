@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS deals (
   pay_by INTEGER, deliver_by INTEGER, accept_by INTEGER, delivered_at INTEGER,
   dispute_json TEXT,                     -- P1: both versions + AI summary
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  invite_code TEXT                       -- single-use share link for the side that did not create the deal (never a side token);
+                                         -- added to older databases by db.ts migrate(), which also makes the unique index
 );
 
 CREATE TABLE IF NOT EXISTS deal_payouts (

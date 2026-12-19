@@ -125,6 +125,7 @@ export interface LedgerRowDTO {
   simulated: boolean;
 }
 
+/** GET /api/admin/health (Bearer ADMIN_TOKEN): with balances and the Overpay credit. */
 export interface HealthDTO extends Flags {
   network: Network;
   zecd: { ok: boolean; height: number | null; lag: number | null };
@@ -132,8 +133,16 @@ export interface HealthDTO extends Flags {
   overpay: { ok: boolean; creditCents: number | null };
 }
 
+/** GET /api/health for anyone: whether each part works, never balances or credit. */
+export interface PublicHealthDTO extends Flags {
+  network: Network;
+  zecd: { ok: boolean; height: number | null; lag: number | null };
+  escrow: { ok: boolean } | null;
+  overpay: { ok: boolean };
+}
+
 // The Esep report shape is defined in ai-and-tax.md §5 (EsepReport, validated with zod).
 
 // ---------- additions (v1.1, 17:00): used by the server routes
 export interface CreatePassResponse { token: string; url: string }
-export interface ApiError { error: { code: "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized"; message: string } }
+export interface ApiError { error: { code: "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized" | "too_large"; message: string } }

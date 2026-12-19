@@ -2,7 +2,7 @@
 // Core writes the rows in the same transaction as the state change; this file only reads rows and calls ctx.tg.
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { all, one, run } from "@qaqpa/core/db";
-import { links } from "@qaqpa/core/common";
+import { links, type OutboxMsg } from "@qaqpa/core/common";
 import { fmtDate, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 
 const MAX_ATTEMPTS = 5;
@@ -10,10 +10,23 @@ const MAX_ATTEMPTS = 5;
 interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
 interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
 interface PlanRow { id: number; title: string; chat_id: string; grace_sec: number }
-interface DealRow { id: number; seller_token: string; buyer_token: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; price_zat: number }
+interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; price_zat: number }
 
 type Role = "seller" | "buyer";
 interface Msg { chatId: string; text: string; buttons?: TgButton[][] }
+type PassMsg = Extract<OutboxMsg, { kind: `pass_${string}` }>;
+type DealMsg = Extract<OutboxMsg, { kind: `deal_${string}` }>;
+const isPassMsg = (m: OutboxMsg): m is PassMsg => m.kind.startsWith("pass_");
+const isDealMsg = (m: OutboxMsg): m is DealMsg => m.kind.startsWith("deal_");
+
+/**
+ * Compile-time check: every switch over an OutboxMsg kind has a case for each member, so a kind added to the union
+ * without a delivery here does not build. At run time a row of a kind this build does not know still lands here.
+ */
+function unknownKind(ctx: Ctx, row: OutboxRow, _msg: never): false {
+  run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id);
+  return false;
+}
 
 const running = new WeakSet<object>();
 
@@ -56,11 +69,12 @@ function markSent(ctx: Ctx, row: OutboxRow): void {
 
 /** True when something was sent; false when there was nothing to do (row still gets closed). Throws to retry. */
 async function deliverOne(ctx: Ctx, row: OutboxRow): Promise<boolean> {
+  // The payload is what enqueue() (or the db.ts migration) stored without the kind; the kind column names the member.
   const p = JSON.parse(row.payload) as Record<string, unknown>;
-  if (row.kind.startsWith("pass_")) return deliverPass(ctx, row, p);
-  if (row.kind.startsWith("deal_")) return deliverDeal(ctx, row, p);
-  run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id);
-  return false;
+  const msg = { ...p, kind: row.kind } as OutboxMsg;
+  if (isPassMsg(msg)) return deliverPass(ctx, row, msg);
+  if (isDealMsg(msg)) return deliverDeal(ctx, row, msg, p);
+  return unknownKind(ctx, row, msg);
 }
 
 async function send(ctx: Ctx, m: Msg): Promise<void> {
@@ -69,8 +83,8 @@ async function send(ctx: Ctx, m: Msg): Promise<void> {
 }
 
 // ---------------------------------------------------------------- passes
-async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>): Promise<boolean> {
-  const pass = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", Number(p.passId));
+async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<boolean> {
+  const pass = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", Number(msg.passId));
   const plan = pass ? one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE id = ?", pass.plan_id) : undefined;
   if (!pass || !plan) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
   const lang: Lang = ctx.cfg.DEFAULT_LANG;
@@ -78,10 +92,11 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
   const passUrl = links.pass(ctx, pass.token);
   const pageBtn = (key: TextKey = "btn.pass_page"): TgButton[][] => [[{ text: t(lang, key), url: passUrl }]];
 
-  if (row.kind === "pass_removed") {
-    const chatId = String(p.chatId ?? ""); const userId = String(p.tgUserId ?? "");
+  if (msg.kind === "pass_removed") {
+    // The ids may be gone (scrubbed payload): the fields are checked, not trusted.
+    const chatId = String(msg.chatId ?? ""); const userId = String(msg.tgUserId ?? "");
     if (!chatId || !userId || userId === "undefined") return false;
-    const dmTo = p.tgUserChatId ? String(p.tgUserChatId) : userId;
+    const dmTo = msg.tgUserChatId ? String(msg.tgUserChatId) : userId;
     // Kicking is idempotent. A refused kick (already gone) is not an error.
     await ctx.tg.removeMember(chatId, userId);
     await send(ctx, { chatId: dmTo, text: t(lang, "pass.removed", vars), buttons: pageBtn("btn.renew") });
@@ -89,7 +104,7 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
   }
 
   const to = pass.tg_user_chat_id ?? pass.tg_user_id;
-  if (row.kind === "pass_activated" && pass.join_request_pending && pass.tg_user_id) {
+  if (msg.kind === "pass_activated" && pass.join_request_pending && pass.tg_user_id) {
     const ok = await ctx.tg.approveJoinRequest(plan.chat_id, pass.tg_user_id);
     if (!ok) throw new Error("approve join request refused");
     run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", pass.id);
@@ -98,7 +113,7 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
 
   let text: string;
   let buttons: TgButton[][] | undefined = pageBtn();
-  switch (row.kind) {
+  switch (msg.kind) {
     case "pass_seen":
       text = t(lang, "pass.seen", vars);
       buttons = undefined;
@@ -115,7 +130,7 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
       text = t(lang, "pass.partial", vars);
       break;
     case "pass_reminder":
-      text = t(lang, "pass.reminder", { ...vars, days: Math.max(1, Math.round(Number(p.offsetSec) / 86400)) });
+      text = t(lang, "pass.reminder", { ...vars, days: Math.max(1, Math.round(Number(msg.offsetSec) / 86400)) });
       buttons = pageBtn("btn.renew");
       break;
     case "pass_grace":
@@ -123,19 +138,31 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
       buttons = pageBtn("btn.renew");
       break;
     default:
-      run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id);
-      return false;
+      return unknownKind(ctx, row, msg);
   }
   await send(ctx, { chatId: to, text, buttons });
   return true;
 }
 
 // ---------------------------------------------------------------- deals
-function dealMessages(ctx: Ctx, kind: string, d: DealRow, p: Record<string, unknown>, lang: Lang): Partial<Record<Role, { text: string; buttons?: TgButton[][] }>> {
-  const v = { id: d.id, txid: String(p.txid ?? "") };
+// Each side is sent only its own token, to its own Telegram id. The creator is never sent the other side's token.
+// null: a deal_ kind this build does not know (the switch has a case for every member of OutboxMsg).
+function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<Record<Role, { text: string; buttons?: TgButton[][] }>> | null {
+  const v = { id: d.id, txid: "txid" in msg ? String(msg.txid ?? "") : "" };
   const pl = (token: string) => links.deal(ctx, token);
   const both = (key: TextKey) => ({ seller: { text: t(lang, key, { ...v, pageLink: pl(d.seller_token) }) }, buyer: { text: t(lang, key, { ...v, pageLink: pl(d.buyer_token) }) } });
-  switch (kind) {
+  switch (msg.kind) {
+    // Written by the db.ts migration for deals made before invite codes.
+    case "deal_relinked": {
+      if (msg.role !== "seller" && msg.role !== "buyer") return {}; // stored JSON: checked, not trusted
+      const role: Role = msg.role;
+      return { [role]: { text: t(lang, "deal.relinked", { ...v, pageLink: pl(role === "seller" ? d.seller_token : d.buyer_token) }) } };
+    }
+    case "deal_invite": {
+      if (d.status !== "offered" || !d.invite_code) return {};
+      const creator: Role = d.created_by === "buyer" ? "buyer" : "seller";
+      return { [creator]: { text: t(lang, "deal.new_share", { ...v, shareLink: links.botStart(ctx, `d_${d.invite_code}`) }) } };
+    }
     case "deal_accepted": return both("deal.accepted");
     case "deal_cancelled": return both("deal.cancelled");
     case "deal_payment_seen": return both("deal.payment_seen");
@@ -157,17 +184,22 @@ function dealMessages(ctx: Ctx, kind: string, d: DealRow, p: Record<string, unkn
         { text: t(lang, "btn.received"), data: `d:rcv:${d.buyer_token}` },
         { text: t(lang, "btn.problem"), data: `d:prb:${d.buyer_token}` },
       ]] } };
-    default: return {};
+    default: {
+      const unhandled: never = msg;
+      void unhandled;
+      return null;
+    }
   }
 }
 
-async function deliverDeal(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>): Promise<boolean> {
-  const d = one<DealRow>(ctx.db, "SELECT * FROM deals WHERE id = ?", Number(p.dealId));
+async function deliverDeal(ctx: Ctx, row: OutboxRow, msg: DealMsg, p: Record<string, unknown>): Promise<boolean> {
+  const d = one<DealRow>(ctx.db, "SELECT * FROM deals WHERE id = ?", Number(msg.dealId));
   if (!d) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
   let lang: Lang = ctx.cfg.DEFAULT_LANG;
   try { const l = (JSON.parse(d.terms_json) as { lang?: Lang }).lang; if (l === "ru" || l === "en" || l === "kk") lang = l; } catch { /* keep default */ }
 
-  const msgs = dealMessages(ctx, row.kind, d, p, lang);
+  const msgs = dealMessages(ctx, msg, d, lang);
+  if (!msgs) { run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id); return false; }
   const done = new Set<string>(Array.isArray(p.done) ? (p.done as string[]) : []);
   let any = false; let failed = false;
   for (const role of ["seller", "buyer"] as const) {

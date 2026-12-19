@@ -1,9 +1,8 @@
 // Qaqpa server: one process with the HTTP API, the Telegram bot and the jobs.
 // Empty service settings fall back to in-memory fakes, so `DEMO_MODE=1` runs with nothing installed.
 import { serve } from "@hono/node-server";
-import { Hono } from "hono";
 import { loadConfig } from "@qaqpa/core/config";
-import { openDb } from "@qaqpa/core/db";
+import { openDb, reportDealsAcceptedWithoutTelegram } from "@qaqpa/core/db";
 import { consoleLogger, systemClock, type Ctx, type ZecdClient } from "@qaqpa/core/ports";
 import { MemZecd } from "@qaqpa/core/mem-zecd";
 import { FakeTelegram } from "@qaqpa/core/fake-telegram";
@@ -11,7 +10,7 @@ import { createZecdClient } from "@qaqpa/core/zecd";
 import { createRates } from "@qaqpa/core/rates";
 import { createOverpay, createFakeOverpay } from "@qaqpa/core/overpay";
 import { createApp } from "./http/app.ts";
-import { demoRoutes, seedDemo, tuneDemo } from "./demo.ts";
+import { seedDemo, tuneDemo } from "./demo.ts";
 import { startJobs } from "./jobs/scheduler.ts";
 import { createBot } from "./bot/bot.ts";
 import { createRealTelegram } from "./bot/telegram.ts";
@@ -19,6 +18,7 @@ import { createRealTelegram } from "./bot/telegram.ts";
 const cfg = loadConfig();
 const log = consoleLogger;
 const db = openDb(cfg.DATABASE_PATH);
+reportDealsAcceptedWithoutTelegram(db, log); // one warning with deal ids when the invite migration left such deals open
 
 function zecd(url: string, user: string, password: string, seed: string): ZecdClient {
   return url ? createZecdClient({ url, user, password, account: cfg.ZECD_ACCOUNT, network: cfg.NETWORK }) : new MemZecd(seed, cfg.NETWORK);
@@ -46,9 +46,7 @@ if (cfg.DEMO_MODE) {
   await seedDemo(ctx);
 }
 
-const app = new Hono();
-app.route("/", demoRoutes(ctx));
-app.route("/", createApp(ctx));
+const app = createApp(ctx);
 const server = serve({ fetch: app.fetch, port: cfg.API_PORT, hostname: cfg.API_HOST });
 
 const jobs = startJobs(ctx);

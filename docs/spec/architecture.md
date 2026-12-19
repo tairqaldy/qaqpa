@@ -1,8 +1,10 @@
 # Architecture: Qaqpa + Kepil + Esep
 
-> **Version 2 (16:10):** deals (escrow) are added. Their flows, state machine, tables, jobs and wallet are in [deals.md](deals.md); this file shows where they plug in.
+> Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-How the requirements in [tz.md](tz.md) are built. The facts about zecd, ZIP-321, testnet and Overpay come from [research/zcash-payment-stack.md](../research/zcash-payment-stack.md) and [research/overpay.md](../research/overpay.md). Read those for sources and the reasons behind each choice.
+**As built.** One process, `apps/server`: the HTTP API on Hono (`apps/server/src/http/app.ts`), the grammY bot (`apps/server/src/bot/`) and the jobs (`apps/server/src/jobs/scheduler.ts`), on Node's built-in `node:sqlite` with hand-written SQL in `packages/core/src/schema.sql`. There is no `apps/worker`, no Drizzle or better-sqlite3 and no Next.js API; the web app (`apps/web`) is a separate pull request. Compose has no `chain` profile: `infra/docker-compose.yml` runs the server and `infra/docker-compose.chain.yml` adds `zecd-watch` and `zecd-escrow` ([../deploy.md](../deploy.md)). Notes marked *As built* below say where else the code differs. Deals (escrow) have their own spec in [deals.md](deals.md); this file shows where they plug in.
+
+How the requirements in [tz.md](tz.md) are built. The facts about zecd, ZIP-321, testnet and Overpay come from our research notes on the Zcash payment stack and on Overpay (private), which hold the sources and the reasons behind each choice. What we later checked against live testnet daemons is in [docs/zcash.md](../zcash.md).
 
 ## 1. Overview
 
@@ -39,35 +41,38 @@ flowchart LR
 ```
 
 - **One creator per instance.** The creator runs the whole stack with their own bot token and their own UFVK (a dedicated account used only for this channel). Funds never pass through Qaqpa.
-- **The worker is the only writer of receipts and pass state.** The web app creates passes and quotes and reads everything. In DEMO_MODE it can also insert a simulated receipt. That keeps the money logic in one loop.
+- **The worker is the only writer of receipts and pass state.** The web app creates passes and quotes and reads everything. In DEMO_MODE it can also insert a simulated receipt. That keeps the money logic in one loop. *As built:* the jobs inside the one server process write receipts and pass state; the HTTP API creates passes and quotes.
 
 ## 2. Stack and repo layout
 
 | Part | Choice | Why |
 | --- | --- | --- |
 | Language | TypeScript, Node 22 | One language for the whole team; Node 22 is on Tair's Mac |
-| Monorepo | pnpm workspaces (`corepack enable`) | `apps/web`, `apps/worker`, `packages/core` share types and DB code |
-| Web | Next.js (App Router), Tailwind, shadcn/ui, `motion`, `@react-three/fiber` + `drei` (landing only), `qrcode` 1.5.4 | Fast to build; Amina's components (React Bits, 21st.dev) are React + Tailwind |
+| Monorepo | pnpm workspaces (`corepack enable`) | *As built:* `apps/server` and `packages/core` share types and DB code; `apps/web` is a separate pull request |
+| Web | Next.js (App Router), Tailwind, shadcn/ui, `motion`, `@react-three/fiber` + `drei` (landing only), `qrcode` 1.5.4 | Fast to build; Amina's components (React Bits, 21st.dev) are React + Tailwind. *As built:* in `apps/web` (separate pull request); the API is Hono in `apps/server` |
 | Bot | grammY, long polling | No public webhook needed, so it works from the home server |
-| DB | SQLite (better-sqlite3) + Drizzle ORM, WAL mode, one file on a shared volume | Zero ops; both processes run on one host |
+| DB | *As built:* SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer), hand-written SQL in `packages/core/src/schema.sql`, WAL mode, one file. The plan was better-sqlite3 with Drizzle | Zero ops; one process |
 | Validation | zod | API input, env, and the AI's JSON output |
 | Zcash | zecd `ghcr.io/zecrocks/zecd:0.11.0-rc1` (pinned), JSON-RPC through `fetch` | The only option verified on testnet after NU8 (stack report §3). Fallback: zcash.js 2.0.1 with the one-line patch |
 | AI | `@overpay/sdk@0.0.2` (pinned exactly), model `openai/gpt-5-mini` | Overpay challenge; `FakeOverpay` for DEMO_MODE and tests |
-| Tests | vitest; a fake zecd JSON-RPC server; recorded NBK and CoinGecko fixtures | Runs in CI without the network |
+| Tests | vitest; a fake zecd JSON-RPC server (`packages/core/test/fake-zecd-server.ts`); in-memory wallets and Telegram; recorded NBK and CoinGecko fixtures | Runs in CI without the network |
+
+*As built:*
 
 ```
 qaqpa/
 ├─ apps/
-│  ├─ web/                 Next.js: app/(public)/, app/dashboard/, app/api/
-│  └─ worker/              src/bot/, src/jobs/{poll,settle,lifecycle,rates}.ts, src/jobs/deals/{poll,settle,verify,deadlines,payout}.ts
+│  ├─ server/              one process: src/http/app.ts (Hono API), src/bot/ (grammY), src/jobs/scheduler.ts, src/main.ts, scripts/
+│  └─ web/                 Next.js front end (separate pull request, not in this commit)
 ├─ packages/
-│  └─ core/                src/{db,schema,zecd,zip321,rates,money,passes,deals,payouts,esep,overpay,i18n}.ts + test/
+│  └─ core/                src/{schema.sql,db,config,zecd,zip321,rates,money,passes,receipts,deals,terms,retention,ledger,esep,tax-kz,overpay,texts,...}.ts + test/
 ├─ infra/
-│  ├─ docker-compose.yml   web, worker, zecd-watch and zecd-escrow (profile "chain")
-│  └─ zecd-init.sh         one-time: zecd init --ufvk "$UFVK" --birthday "$BIRTHDAY"
-├─ docs/                   privacy.md (who sees what), demo.md, screenshots
+│  ├─ Dockerfile                 the server image
+│  ├─ docker-compose.yml         the server
+│  └─ docker-compose.chain.yml   zecd-watch and zecd-escrow
+├─ docs/                   how-it-works, zcash, privacy, security, deploy, demo-script, api-examples/, spec/
 ├─ .env.example
-└─ README.md               official template (see submission-checklist.md)
+└─ README.md               official buildz.cash template
 ```
 
 ## 3. Flows
@@ -134,13 +139,13 @@ sequenceDiagram
   participant DB as SQLite
   participant OP as Overpay
   C->>Web: /dashboard/esep, month = Dec 2026, regime = self-employed, lang = ru
-  Web->>DB: receipts (final, ≥ 3 conf) in period, with stored rates
+  Web->>DB: receipts (≥ 1 conf) in period, with stored rates
   Web->>Web: compute totals and tax in code (ai-and-tax.md §2)
   Web-->>C: "What the AI sees" (exact JSON)
   C->>Web: Generate
   Web->>OP: placeAndPay(inference, gpt-5-mini, system + payload, authorizationCents 5)
   OP-->>Web: JSON text + charged_cents
-  Web->>Web: zod-validate; reject if any number differs from the computed ones
+  Web->>Web: zod-validate; reject if tax base or tax differs, or the text names a tenge amount not in the payload
   Web->>DB: ai_runs(cost, payload hash, output)
   Web-->>C: report + CSV + print view
 ```
@@ -160,7 +165,7 @@ CREATE TABLE passes (
   id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id),
   addr_index INTEGER UNIQUE NOT NULL,                      -- ≥ ADDRESS_INDEX_OFFSET (1000)
   address TEXT NOT NULL,                                   -- z_getaddressforaccount [0,["orchard"],addr_index]
-  token_hash TEXT UNIQUE NOT NULL,                         -- sha256(token); the token is only in the URL path
+  token TEXT UNIQUE NOT NULL,                              -- as built: stored as is (not hashed), so the bot can resend the link
   tg_user_id TEXT, tg_user_chat_id TEXT, join_request_pending INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,                                    -- awaiting|seen|partial|active|grace|expired
   expires_at INTEGER, credit_tiyn INTEGER NOT NULL DEFAULT 0,
@@ -177,7 +182,7 @@ CREATE TABLE receipts (
   addr_index INTEGER, pass_id INTEGER REFERENCES passes(id),   -- NULL pass = "other income"
   zat INTEGER NOT NULL, confirmations INTEGER NOT NULL, block_height INTEGER,
   seen_at INTEGER NOT NULL, mined_at INTEGER,
-  memo TEXT,                                               -- shown or sent to AI only if the creator opts in
+  memo TEXT,                                               -- stored; not used for matching, not shown, not sent to the AI
   settle_tiyn INTEGER,                                     -- value used for access (locked quote rate if inside the window)
   value_tiyn INTEGER, zec_usd_micros INTEGER, usd_kzt_micros INTEGER, rate_date TEXT, rate_sources TEXT, -- accounting value
   applied INTEGER NOT NULL DEFAULT 0, simulated INTEGER NOT NULL DEFAULT 0,
@@ -197,7 +202,7 @@ Plans: `period_sec` is NULL for a **lifetime** plan (F-PASS-9). `plans` gains `m
 ## 5. Money rules
 
 1. **Quote.** `zat = ceil(price_tiyn / 100 / (zec_usd × usd_kzt) × 10⁸)`. Valid for 30 min, and refreshed on demand.
-2. **Receipts count from 1 confirmation.** A confirmation-0 receipt only sets `seen`. Confirmations −1 (an expired mempool transaction) are dropped.
+2. **Receipts count from 1 confirmation.** A confirmation-0 receipt only sets `seen`. A receipt with negative confirmations that was not applied yet is deleted (`receipt.dropped`). *As built:* an applied one keeps its row with confirmations −1, leaves every sum and is logged (`receipt.reorged`); access already granted stays.
 3. **Settle value:**
    - If `seen_at ≤ quote.expires_at`, use the quote's locked rate, so the subscriber isn't punished by price moves within the 30 minutes.
    - Otherwise use the rate on the receipt's day.
@@ -206,7 +211,7 @@ Plans: `period_sec` is NULL for a **lifetime** plan (F-PASS-9). `plans` gains `m
    - The 2% tolerance covers rounding and wallet fee quirks.
    - Overpayment stays in credit for the next period.
 5. **Accounting value.** For the ledger, Esep and exports, every receipt also stores `value_tiyn` at the **official** rates for its day: CoinGecko ZEC/USD for that date × the National Bank's USD/KZT for that date. If the date has no NBK rate, use the latest published one before it, up to 7 days back. Each receipt records both rates and their sources.
-6. **Other income.** A receipt to an index with no pass is kept with `pass_id = NULL`. Esep includes it as "other income". Its memo is used only if the creator opts in.
+6. **Other income.** A receipt to an index with no pass is kept with `pass_id = NULL`. Esep includes it as "other income". Its memo is stored but not used.
 7. **Testnet label.** When `NETWORK=testnet`, every ₸ figure carries "valued at the mainnet price for illustration".
 
 ## 6. Who sees what (goes into the README as is)
@@ -214,10 +219,10 @@ Plans: `period_sec` is NULL for a **lifetime** plan (F-PASS-9). `plans` gains `m
 | Party | Sees | Never sees |
 | --- | --- | --- |
 | Anyone looking at the chain | that a shielded transaction happened, and its fee | sender, receiver, amount, memo |
-| Telegram | channel membership, and the bot's messages to the user | anything about the payment |
-| The creator's Qaqpa server | pass number, amount, time; the subscriber's Telegram ID **while the pass is active or in grace**; the creator's own account history (it holds a UFVK) | the payer's wallet, address, balance or other transactions |
+| Telegram | channel membership, and the bot's messages to the user, which carry the tenge price, the exact ZEC amount, the pass address and when the payment was seen | which wallet sent the payment |
+| The creator's Qaqpa server | pass number, amount, time; the subscriber's Telegram ID **until the pass expires** (*as built:* a never-paid pass loses it 30 days after its last activity); the creator's own account history (it holds a UFVK) | the payer's wallet, address, balance or other transactions |
 | The creator (dashboard) | members' count, payments per pass number, totals in ZEC and ₸ | Telegram IDs in the ledger, payers' wallets |
-| The AI model (through Overpay) | per-payment rows (date, plan, ZEC, ₸) and totals for the chosen period | addresses, txids, Telegram IDs, memos (unless opted in) |
+| The AI model (through Overpay) | per-payment rows (date, plan, ZEC, ₸) and totals for the chosen period | addresses, txids, Telegram IDs, memos |
 | The accountant | the income ledger (CSV), or all incoming payments if given the UIVK | the creator's spending, payers' identities |
 | Overpay | inference requests and the creator's top-ups to the allowance address | subscribers |
 | The rate APIs (NBK, CoinGecko) | the server's IP and the dates it asks about | anything about payments |
@@ -225,7 +230,7 @@ Plans: `period_sec` is NULL for a **lifetime** plan (F-PASS-9). `plans` gains `m
 
 ## 7. Interfaces
 
-### 7.1 HTTP API (Next.js route handlers)
+### 7.1 HTTP API (*as built:* Hono, `apps/server/src/http/app.ts`; the plan was Next.js route handlers)
 
 Public:
 
@@ -234,9 +239,9 @@ Public:
 | `POST /api/passes` | `{ planSlug }` | `{ token, url }` (rate-limited) |
 | `GET /api/passes/:token` | — | `{ status, plan, expiresAt, creditTiyn, quote: { zat, zec, kzt, uri, expiresAt }, remaining: { zat, uri } \| null, payments: [{ at, zec, confirmations }], testnet }` |
 | `POST /api/passes/:token/quote` | — | a new quote |
-| `POST /api/passes/:token/forget` (P1) | — | `204` |
+| `POST /api/passes/:token/forget` (P1, not built) | — | `204` |
 | `POST /api/demo/simulate` (DEMO_MODE only) | `{ token, zec? }` | `{ txid }` |
-| `GET /api/health` | — | `{ zecd: { ok, height, lag }, overpay: { ok }, network, demo }` |
+| `GET /api/health` | — | *As built:* ok flags, network, testnet and demo flags, zecd height (`lag` always null); the escrow balance and the Overpay credit are only in the admin `GET /api/admin/health` ([api-contract.md](api-contract.md)) |
 
 Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 
@@ -248,13 +253,16 @@ Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 | `GET /api/admin/esep/payload?from&to&regime&lang` | The exact AI payload (F-ESEP-1) |
 | `POST /api/admin/esep/report` | Runs Esep (F-ESEP-2) |
 | `GET /api/admin/export.csv?from&to` | CSV (F-ESEP-5) |
-| `GET /api/admin/overpay` (P1) | Credit balance, allowance address, ZIP-321 URI |
+| `GET /api/admin/overpay` (P1, not built) | Credit balance, allowance address, ZIP-321 URI |
+| `GET /api/admin/health`, `GET /api/admin/deals`, `POST /api/admin/deals/:id/resolve` | *As built:* full health; deals list; release, refund or `retry_payout` |
 
 ### 7.2 Pages
 
 `/` landing · `/d/[token]` deal page (two roles) · `/dashboard/deals` · `/join/[plan]` public plan page (fallback flow) · `/p/[token]` checkout and pass page (one page, two states) · `/dashboard` tiles · `/dashboard/ledger` · `/dashboard/plans` · `/dashboard/esep` · `/dashboard/esep/print` · `/accountant` (P1, static guide).
 
 ### 7.3 Worker jobs
+
+*As built* (`apps/server/src/jobs/scheduler.ts`): `passes` (poll and settle) and `deals` (escrow poll, settle, owner checks, deadlines, payouts) every `POLL_INTERVAL_SEC` (10 s; 3 s in demo mode), `lifecycle` every 30 s (5 s in demo mode), `notifier` every 2 s, `retention` hourly. Rates are fetched on demand, with no job of their own.
 
 | Job | Every | Does |
 | --- | --- | --- |
@@ -274,13 +282,13 @@ Bot setup: the bot is an **admin of the private channel** with *Invite users via
 
 - One-time init: `zecd --datadir /data --testnet --server zecrocks init --ufvk "$UFVK" --birthday "$BIRTHDAY"`.
 - Daemon: RPC only on the compose network.
-- Addresses: `z_getaddressforaccount [0, ["orchard"], index]`, with indexes from 1000 upward. **Never call `getnewaddress`.**
+- Addresses: `z_getaddressforaccount [0, ["orchard"], index]`, with indexes above 1000 (the first pass gets 1001). **Never call `getnewaddress`.**
 - Amounts arrive as JSON numbers with 8 decimals: convert with `Math.round(amount * 1e8)` to `bigint`.
-- Full client, init commands and smoke test: [stack report §3 and §11](../research/zcash-payment-stack.md).
+- Full client, init commands and smoke test: our stack report, §3 and §11 (private). The client in the code is `packages/core/src/zecd.ts`.
 
 ### 8.2 ZIP-321
 
-One payment per URI: `zcash:<address>?amount=<decimal>&message=<pct-encoded>`. No `memo` by default, because wallets may drop it and matching is by address. Use the tested 10-line builder in [stack report §5](../research/zcash-payment-stack.md). Always show the copy fields next to the QR, since `zcash:` links may not open from Telegram's in-app browser.
+One payment per URI: `zcash:<address>?amount=<decimal>&message=<pct-encoded>`. Matching is by address, because wallets may drop the memo. *As built:* the link carries a base64url memo (`Pass 1001`, `Kepil 7`) as a convenience for the payer. Use the tested 10-line builder in our stack report, §5 (private). The builder in the code is `packages/core/src/zip321.ts`. Always show the copy fields next to the QR, since `zcash:` links may not open from Telegram's in-app browser.
 
 ### 8.3 Rates
 
@@ -295,11 +303,13 @@ One payment per URI: `zcash:<address>?amount=<decimal>&message=<pct-encoded>`. N
 
 - Server side only. Use `new Client({ baseUrl, token: OVERPAY_TOKEN })` and `placeAndPay` on the inference listing `7d695e95-6c9c-5a26-a685-57fec7f8bfad`, then `stream` or `wait`.
 - Record `charged_cents`. Map `InsufficientCredits` to "top up AI" on the dashboard.
-- The adapted snippet is in [overpay.md §5](../research/overpay.md) (**UNVERIFIED at runtime**, so test it in the first hours).
+- The adapted snippet is in our Overpay research notes, §5 (private) (**UNVERIFIED at runtime**, so test it in the first hours). The client in the code is `packages/core/src/overpay.ts`.
 - Give the developer key a **daily spend limit** (e.g. $3/day) when Tair creates it.
 - Allowance address (P1): `execute({ method: "GET", path: "/api/v1/merchant_credits/allowance_address" })`.
 
 ## 9. Configuration (`.env.example`)
+
+The values below are examples; `PLACEHOLDER` marks one you must replace. *As built:* `.env.example` lists every variable the server reads, with `ADMIN_TOKEN` empty, and the server runs on `API_PORT` 3101. `ZECD_UFVK` and `ZECD_BIRTHDAY` are commented out there, because they are needed only once to set up the watch-only zecd ([../deploy.md](../deploy.md)); the server never reads them.
 
 ```dotenv
 NETWORK=testnet                     # testnet | mainnet (P1, Tair decides)
@@ -311,7 +321,7 @@ DATABASE_PATH=/data/qaqpa.db
 ZECD_URL=http://zecd:18232/
 ZECD_RPC_USER=qaqpa
 ZECD_RPC_PASSWORD=change-me
-ZECD_UFVK=uviewtest1PLACEHOLDER     # used only by infra/zecd-init.sh; dedicated account
+ZECD_UFVK=uviewtest1PLACEHOLDER     # setup only (zecd init); dedicated account
 ZECD_BIRTHDAY=0
 ADDRESS_INDEX_OFFSET=1000
 
@@ -345,8 +355,8 @@ DATA_RETENTION_DAYS=30
 ## 10. Deployment (Tair decides)
 
 - **Default:** Tair's home server, private over Tailscale.
-  - `hs new qaqpa node`, or copy `infra/docker-compose.yml` to `~/projects/qaqpa` and run `docker compose --profile chain up -d`.
-  - Web on port 3100. The team's phones on Tailscale can open the checkout for the video.
+  - `hs new qaqpa node`, or copy `infra/docker-compose.yml` to `~/projects/qaqpa` and run `docker compose --profile chain up -d`. *As built:* `infra/docker-compose.yml` for the server and `infra/docker-compose.chain.yml` for the two zecd wallets, no profile ([../deploy.md](../deploy.md)).
+  - Web on port 3100. *As built:* the API listens on `127.0.0.1:3101`. The team's phones on Tailscale can open the checkout for the video.
 - The bot uses long polling, so no inbound port is needed.
 - **Public URL:** only with Tair's OK (`hs publish 3100` or a tunnel). It isn't needed for the video or for judging: judges run DEMO_MODE locally.
 - zecd needs about 1 GB of RAM and a volume. Initial sync from a recent birthday takes minutes on testnet.
@@ -356,14 +366,14 @@ DATA_RETENTION_DAYS=30
 | Layer | What | How |
 | --- | --- | --- |
 | Unit (core) | ZIP-321 builder against the spec's vectors; quote rounding; settle rules (under, over, late, prepay, lifetime); state machine; deal rules from [deals.md §13](deals.md); NBK XML parser; tax calculation (ai-and-tax.md §2); Esep output validation | vitest |
-| Integration | poll → settle → activate, against a **fake zecd** JSON-RPC server serving scripted `listsinceblock` pages, including a reorg re-report | vitest, `packages/core/test/fake-zecd.ts` |
+| Integration | poll → settle → activate, against a **fake zecd** JSON-RPC server serving scripted `listsinceblock` pages, including a reorg re-report | vitest, `packages/core/test/fake-zecd-server.ts` |
 | AI | `FakeOverpay` with a stubbed answer; a test that a wrong number in the AI answer is rejected | vitest |
-| Manual end-to-end (testnet) | S1–S4 from tz.md with two Zingo wallets and a 10-minute demo plan | checklist in docs/demo.md |
-| CI | GitHub Actions on Node 22: `pnpm i --frozen-lockfile`, typecheck, lint, test | `.github/workflows/ci.yml` |
+| Manual end-to-end (testnet) | S1–S4 from tz.md with two Zingo wallets and a 10-minute demo plan | [../demo-script.md](../demo-script.md) and the README's demo steps |
+| CI | GitHub Actions on Node 22: `pnpm i --frozen-lockfile`, typecheck, test (no lint step) | `.github/workflows/ci.yml` |
 
 ## 12. First hour
 
-Before any product code, run the **smoke test** in [stack report §11](../research/zcash-payment-stack.md):
+Before any product code, run the **smoke test** from our stack report, §11 (private). What we ran on 19 Dec is in [docs/zcash.md §8](../zcash.md#8-what-we-checked-on-the-live-testnet-19-dec-2026). The steps:
 
 1. a Zingo testnet wallet gives a UFVK;
 2. zecd init;
@@ -372,4 +382,4 @@ Before any product code, run the **smoke test** in [stack report §11](../resear
 5. check that `listsinceblock` shows both with the right `diversifier_index`;
 6. the escrow send test from [deals.md §10](deals.md): `z_sendmany` from the escrow wallet reaches Zingo with a memo.
 
-In parallel, check Overpay: one real `placeAndPay` call with the developer key. Both checks feed the kill criteria in [proposal.md §3.4](../proposal.md).
+In parallel, check Overpay: one real `placeAndPay` call with the developer key. Both checks feed the kill criteria in our proposal, §3.4 (private).

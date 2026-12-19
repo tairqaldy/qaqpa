@@ -2,22 +2,25 @@
 
 Qaqpa takes payments in shielded ZEC on testnet. This page lists what each party can learn, what the code does to keep it that way, and where the limits are. It describes the code in this repo, not a promise about a future version.
 
+Threats, the controls that enforce these rules and their limits are in [security.md](security.md).
+
 ## Passes (paid access to a private channel)
 
 | Party | Sees | Does not see |
 | --- | --- | --- |
 | Anyone reading the chain | that a shielded transaction happened, and its fee | sender, receiver, amount, memo |
-| Telegram | that a user asked to join and was let in; the bot's messages to that user | anything about the payment |
-| The creator's Qaqpa server | each pass's number, amount and time; the subscriber's Telegram ID while the pass is active or in grace; the creator's own incoming payments (it holds a viewing key) | the payer's wallet, address, balance or other transactions |
-| The creator's dashboard | member count, payments by pass number, totals in ZEC and tenge | Telegram IDs, payers' wallets |
+| Telegram | that a user asked to join and was let in or removed; the bot's messages to that user, which carry the tenge price, the exact ZEC amount and the pass address ("Pay right here"), when the payment was seen, and the expiry date (bot chats are not end-to-end encrypted) | which wallet sent the payment |
+| The creator's Qaqpa server | each pass's number, amount and time; the subscriber's Telegram user and chat ID (how long: below); the creator's own incoming payments with their memos (it holds a viewing key) | the payer's wallet, address, balance or other transactions |
+| The creator's dashboard (admin API) | member count, payments by pass number, totals in ZEC and tenge | Telegram IDs, memos, payers' wallets |
 | The AI accountant (through Overpay) | per-payment rows (date, plan, ZEC, tenge) and totals for the chosen period | addresses, transaction IDs, memos, Telegram IDs, pass numbers |
 | Rate sources (National Bank, CoinGecko) | the server's IP and the dates it asks about | anything about payments |
 
 What the code does:
 - Every pass gets its own address from the creator's watch-only wallet (`passes.addr_index`). The server can see payments to the creator; it has no spending key for the passes wallet.
-- When a pass expires, its Telegram user ID and chat ID are set to NULL in the same transaction (`runPassLifecycle` in `packages/core/src/passes.ts`). The removal message keeps them only until Telegram confirms it; then the outbox payload is replaced with `{}` (`apps/server/src/bot/notifier.ts`).
+- **Telegram IDs.** `createPass` (`packages/core/src/passes.ts`) stores the Telegram user and chat ID from the join request; a pass made through the API gets them when its owner opens the bot with `/start <token>` (`bindTelegram`). When a pass expires, both are set to NULL in the same transaction (`expire`). A pass that was never paid (awaiting, or a payment seen that never confirmed) loses them `DATA_RETENTION_DAYS` (30 by default) after its last activity: the newest quote, payment seen or status change (`runRetention` in `packages/core/src/retention.ts`, hourly). A partially paid pass keeps them, because its credit still counts toward access; active and grace passes keep them too. The removal message keeps the IDs only until Telegram confirms it; then the outbox payload is replaced with `{}` (`apps/server/src/bot/notifier.ts`).
+- **Memos.** zecd reports the memo of each received payment, and the server stores it with the receipt. It is not used to match payments and does not appear in the ledger, the CSV export, the dashboard or the AI payload.
 - The ledger, the CSV export and the AI payload are built without addresses, transaction IDs, memos or Telegram IDs; a test checks the payload (`packages/core/test/esep.test.ts`).
-- Logs carry no tokens, addresses or Telegram IDs; errors stored in the outbox are scrubbed of token-like strings.
+- **Logs.** Outbox delivery errors and bot update errors are scrubbed of strings shaped like a bot token, and outbox errors also of runs of 7 or more digits, before they are stored or logged (`scrub` in `notifier.ts`, `fail` in `bot.ts`). Other log lines carry pass or deal numbers and may carry raw error text from zecd or Telegram.
 
 ## Kepil deals (escrow)
 
@@ -26,25 +29,28 @@ Kepil is custodial: while a deal is open, the operator's escrow wallet holds the
 | Party | Sees | Does not see |
 | --- | --- | --- |
 | The chain | shielded transactions and their fees | who, how much, memos |
-| The escrow operator (the Qaqpa server) | terms, amounts, both Telegram IDs while the deal is open, the payout and refund addresses, the transaction IDs | either side's balance, other transactions or wallet history |
+| The escrow operator (the Qaqpa server) | terms, amounts, both Telegram IDs (how long: below), the payout and refund addresses, the transaction IDs | either side's balance, other transactions or wallet history |
 | The buyer | the seller's Telegram account (they negotiate there) and the deal's payment address | the seller's payout address |
 | The seller | the buyer's Telegram account | the buyer's wallet and refund address |
-| Telegram | the chat with the bot, including the terms (bot chats are not end-to-end encrypted) | the payments |
-| The AI (Overpay) | the free-text description of the deal | Telegram IDs, addresses, transaction IDs |
+| Telegram | the chat with the bot (not end-to-end encrypted): the terms with price and fee, the invite link, the payout or refund address each side types, payment notices and the payout or refund txid | which wallet paid into the deal |
+| The AI (Overpay) | the free-text description of the deal, the side (buyer or seller) and today's date | Telegram IDs, addresses, transaction IDs |
 
 What the code does:
-- Each side's page shows only that side's own address (`getDealDTO` in `packages/core/src/deals.ts`).
-- Payouts go only to unified addresses, from a job, never from a web request. Each deal has at most one payout row, it is claimed before the send, and an unclear send is never repeated automatically.
+- The share link for the other side is a single-use invite. The first Telegram account other than the creator that opens it takes that side, and that side's own page link is sent only to that account, in its private chat (`claimInvite` in `packages/core/src/deals.ts`).
+- Each side's page shows only that side's own address (`getDealDTO`).
+- Payouts go only to unified addresses with an Orchard receiver, from a job, never from a web request. Each deal has at most one payout row, it is claimed before the send, and an unclear send is never repeated automatically.
 - For a channel sale the bot checks the new owner itself (`getChatAdministrators`), so neither side has to prove anything by screenshot.
 - Per-deal and total caps limit what the escrow can hold.
+- **Retention** (`runRetention`, hourly). Both Telegram IDs are cleared `DATA_RETENTION_DAYS` after the deal ends (released, refunded, cancelled or expired) when no payout is unfinished. For a released or refunded deal, the payout and refund addresses are cleared at the same point once the payout is confirmed and every payment to the deal is accounted for; the payout row keeps amount, txid and memo but forgets the address. An expired or cancelled deal forgets the seller's payout address but keeps the buyer's refund address and the deal's address index, so a payment that arrives late, even months later, can still be refunded.
 
 ## Links are keys
 
-A pass link (`/p/<token>`) and a deal link (`/d/<token>`) carry a random 128-bit token. Anyone with the link can see that pass or that side of the deal, so share it only with yourself. Tokens are stored as they are, not hashed, so the bot can send a link again; the database file stays on the server.
+A pass link (`/p/<token>`) and a deal side's link (`/d/<token>`) carry a random 128-bit token. Anyone with the link can see that pass or that side of the deal, so keep it to yourself. The invite for the other side of a deal is different: it works only in Telegram, and only for one account. Tokens are stored as they are, not hashed, so the bot can send a link again; the database file stays on the server.
 
 ## Known limits
 
 - **Testnet only.** Tenge values are computed with real rates but describe test coins.
-- **A deal page is not tied to a Telegram account.** Whoever holds the buyer's link sees the payment request. Open deal links only from the bot.
-- **Telegram knows who joined which channel.** Qaqpa hides the payment, not the membership.
+- **A deal side's link is a bearer key.** Whoever holds it can read that side through the API and act for it (accept once the side is bound, decline, mark delivered, confirm, dispute). The invite protects the hand-over of the side, not a page link that leaks later. Open deal links only from the bot.
+- **Telegram knows who joined which channel and sees the amounts.** Qaqpa hides which wallet paid, not the membership or the figures in the bot's messages.
 - **The operator could see every deal.** Running Kepil means trusting the operator for the length of a deal; the caps limit the damage.
+- **Retention does not reach copies.** Database backups keep whatever they held when they were made ([deploy.md](deploy.md), section 5).

@@ -1,7 +1,7 @@
 // Handler tests. Tests marked [core] call passes.ts / deals.ts / terms.ts and may fail with "not implemented" until those land.
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "@qaqpa/core/testing";
-import { one, run } from "@qaqpa/core/db";
+import { all, one, run } from "@qaqpa/core/db";
 import { handleConvCallback, handleDealCallback, handleDealCommand, handleJoinRequest, handlePassCallback, handleStart, handleText } from "../src/bot/handlers.ts";
 
 let k: TestKit;
@@ -106,6 +106,27 @@ describe("/deal conversation", () => {
     expect(sent("777")[6]).toContain("Kepil");
   });
 
+  it("the /deal limit is kept in kv under a hash, so a restart does not reset it", async () => {
+    for (let n = 0; n < 5; n++) await handleDealCommand(k.ctx, U);
+    const rows = all<{ key: string; value: string }>(k.ctx.db, "SELECT key, value FROM kv WHERE key LIKE 'dealstarts:%'");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.key).not.toContain("777");
+    expect(rows[0]!.value.split(",")).toHaveLength(5);
+
+    // A restart: a new process (no in-memory state) on the same database.
+    const restarted = makeTestKit();
+    restarted.clock.t = k.clock.now() + 60;
+    for (const r of rows) run(restarted.ctx.db, "INSERT INTO kv(key, value) VALUES (?, ?)", r.key, r.value);
+    await handleDealCommand(restarted.ctx, U);
+    expect(restarted.tg.sentTo("777").at(-1)).toContain("Too many new deals");
+    // Another user is not affected, and the first one may start again an hour after their first /deal.
+    await handleDealCommand(restarted.ctx, { userId: "888", chatId: "888", langCode: "en" });
+    expect(restarted.tg.sentTo("888").at(-1)).toContain("Kepil");
+    restarted.clock.advance(3600);
+    await handleDealCommand(restarted.ctx, U);
+    expect(restarted.tg.sentTo("777").at(-1)).toContain("Kepil");
+  });
+
   it("plain text with no conversation shows help; the role button asks for the description", async () => {
     await handleText(k.ctx, { ...U, text: "hello" });
     expect(sent("777")[0]).toContain("/deal");
@@ -138,5 +159,153 @@ describe("deal buttons", () => {
   it("[core] an unknown token answers 'not found'", async () => {
     await handleDealCallback(k.ctx, { userId: "999", chatId: "999", langCode: "en", data: "d:dlv:no-such-token" });
     expect(sent("999")[0]).toContain("not found");
+  });
+});
+
+// ---------------------------------------------------------------- H1: the share link is a single-use invite
+const SELLER = { userId: "1001", chatId: "1001", langCode: "en" };
+const BUYER = { userId: "2002", chatId: "2002", langCode: "en" };
+const STRANGER = { userId: "3003", chatId: "3003", langCode: "en" };
+type DealIds = { id: number; seller_token: string; buyer_token: string; invite_code: string; buyer_tg_id: string | null };
+
+async function sellerCreatesDeal(): Promise<{ invite: string; deal: DealIds }> {
+  await handleDealCommand(k.ctx, SELLER);
+  await handleConvCallback(k.ctx, { ...SELLER, data: "n:role:seller" });
+  k.ai.answers.push(JSON.stringify({ kind: "service", asset_ref: null, what: "Logo design", price_zec: "0.05", deliver_by: new Date((T0 + 86400) * 1000).toISOString(), acceptance: "buyer_confirms", missing: [] }));
+  await handleText(k.ctx, { ...SELLER, text: "I design a logo for 0.05 ZEC by tomorrow" });
+  await handleConvCallback(k.ctx, { ...SELLER, data: "n:ok" });
+  await handleText(k.ctx, { ...SELLER, text: await k.escrow.addressAt(9001) });
+  const invite = /start=d_([A-Za-z0-9_-]+)/.exec(sent(SELLER.chatId).at(-1)!)![1]!;
+  return { invite, deal: one<DealIds>(k.ctx.db, "SELECT * FROM deals ORDER BY id DESC LIMIT 1")! };
+}
+const lastSend = (chatId: string) => k.tg.calls.filter((c) => c.op === "send" && c.chatId === chatId).at(-1) as { text: string; buttons?: { text: string; data?: string; url?: string }[][] };
+const everythingSentTo = (chatId: string) => JSON.stringify(k.tg.calls.filter((c) => c.op === "send" && c.chatId === chatId));
+
+describe("Kepil invite links", () => {
+  it("the creator gets an invite, never the other side's token; the buyer who opens it gets their own side privately", async () => {
+    const { invite, deal } = await sellerCreatesDeal();
+    expect(invite).toBe(deal.invite_code);
+    expect(everythingSentTo(SELLER.chatId)).not.toContain(deal.buyer_token);
+
+    // The seller opening their own invite is refused and learns nothing.
+    await handleStart(k.ctx, { ...SELLER, param: `d_${invite}` });
+    expect(sent(SELLER.chatId).at(-1)).toContain("does not work from your own account");
+    expect(everythingSentTo(SELLER.chatId)).not.toContain(deal.buyer_token);
+    expect(one<DealIds>(k.ctx.db, "SELECT * FROM deals WHERE id = ?", deal.id)!.buyer_tg_id).toBeNull();
+
+    // The buyer opens it: the side is bound to the buyer and the buyer's own token comes only to the buyer's chat.
+    await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
+    const offer = lastSend(BUYER.chatId);
+    expect(offer.text).toContain("You are the buyer");
+    expect(offer.buttons?.[0]?.map((b) => b.data)).toEqual([`d:acc:${deal.buyer_token}`, `d:dec:${deal.buyer_token}`]);
+    expect(offer.buttons?.[1]?.[0]?.url).toContain(`/d/${deal.buyer_token}`);
+    expect(one<DealIds>(k.ctx.db, "SELECT * FROM deals WHERE id = ?", deal.id)!.buyer_tg_id).toBe(BUYER.userId);
+
+    // A second account is refused; the buyer can open it again.
+    await handleStart(k.ctx, { ...STRANGER, param: `d_${invite}` });
+    expect(sent(STRANGER.chatId).at(-1)).toContain("already been used");
+    expect(everythingSentTo(STRANGER.chatId)).not.toContain(deal.buyer_token);
+    await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
+    expect(lastSend(BUYER.chatId).buttons?.[0]?.[0]?.data).toBe(`d:acc:${deal.buyer_token}`);
+
+    // The buyer accepts with the button and a refund address; the seller still never saw the buyer's token.
+    await handleDealCallback(k.ctx, { ...BUYER, data: `d:acc:${deal.buyer_token}` });
+    await handleText(k.ctx, { ...BUYER, text: await k.escrow.addressAt(9002) });
+    expect(sent(BUYER.chatId).at(-1)).toContain("You accepted");
+    expect(one<{ status: string }>(k.ctx.db, "SELECT status FROM deals WHERE id = ?", deal.id)!.status).toBe("awaiting_payment");
+    expect(everythingSentTo(SELLER.chatId)).not.toContain(deal.buyer_token);
+  });
+
+  it("a side's buttons work only for the account bound to that side", async () => {
+    const { invite, deal } = await sellerCreatesDeal();
+    // Even before the buyer claims it, nobody else can use the buyer's token in the bot.
+    await handleDealCallback(k.ctx, { ...STRANGER, data: `d:acc:${deal.buyer_token}` });
+    expect(sent(STRANGER.chatId).at(-1)).toContain("not for your account");
+    await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
+    await handleDealCallback(k.ctx, { ...SELLER, data: `d:dec:${deal.buyer_token}` });
+    expect(sent(SELLER.chatId).at(-1)).toContain("not for your account");
+    expect(one<{ status: string }>(k.ctx.db, "SELECT status FROM deals WHERE id = ?", deal.id)!.status).toBe("offered");
+  });
+
+  it("an invite for a closed offer is refused", async () => {
+    const { invite } = await sellerCreatesDeal();
+    k.clock.advance(2 * 86400);
+    await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
+    expect(sent(BUYER.chatId).at(-1)).toContain("deal is closed");
+  });
+});
+
+// ---------------------------------------------------------------- M2: paid AI drafts are capped
+describe("AI draft caps", () => {
+  async function openConversation(u = U) {
+    await handleDealCommand(k.ctx, u);
+    await handleConvCallback(k.ctx, { ...u, data: "n:role:seller" });
+  }
+
+  it("a conversation gets 3 drafts, then ends with a clear message", async () => {
+    await openConversation();
+    for (let n = 0; n < 30; n++) await handleText(k.ctx, { ...U, text: `still thinking ${n}` });
+    const drafts = k.ai.prompts.filter((p) => p.kind === "deal_terms").length;
+    expect(drafts).toBeGreaterThanOrEqual(3);
+    expect(drafts).toBeLessThanOrEqual(6); // 3 drafts, each at most one retry
+    expect(sent("777").some((m) => m.includes("in 3 tries"))).toBe(true);
+    expect(sent("777").at(-1)).toContain("/deal"); // the conversation is over: plain text shows the help
+  });
+
+  it("a user gets 6 drafts an hour across conversations, kept in kv under a hash, then again after an hour", async () => {
+    for (let c = 0; c < 2; c++) {
+      await openConversation();
+      for (let n = 0; n < 3; n++) await handleText(k.ctx, { ...U, text: `draft ${c}.${n}` });
+    }
+    const before = k.ai.prompts.length;
+    await openConversation();
+    await handleText(k.ctx, { ...U, text: "one more" });
+    expect(k.ai.prompts.length).toBe(before);
+    expect(sent("777").at(-1)).toContain("Too many deal drafts");
+    const kv = all<{ key: string; value: string }>(k.ctx.db, "SELECT key, value FROM kv WHERE key LIKE 'aidrafts:%'");
+    expect(kv).toHaveLength(1);
+    expect(kv[0]!.key).not.toContain("777");
+    expect(kv[0]!.value.split(",")).toHaveLength(6);
+
+    // Another user is not affected.
+    const other = { userId: "888", chatId: "888", langCode: "en" };
+    await openConversation(other);
+    await handleText(k.ctx, { ...other, text: "draft" });
+    expect(k.ai.prompts.length).toBe(before + 1);
+
+    k.clock.advance(3601);
+    await openConversation();
+    await handleText(k.ctx, { ...U, text: "next hour" });
+    expect(k.ai.prompts.length).toBeGreaterThan(before + 1);
+    // Stale entries are dropped: the other user's single draft is over an hour old now.
+    expect(all<{ key: string }>(k.ctx.db, "SELECT key FROM kv WHERE key LIKE 'aidrafts:%'")).toHaveLength(1);
+  });
+
+  it("a server-wide AI budget (AI_MAX_CENTS_PER_HOUR) stops drafts before the AI is called, for every user", async () => {
+    k = makeTestKit({ AI_MAX_CENTS_PER_HOUR: 10 });
+    const T = k.clock.now();
+    // Spend from the last hour, of any kind (Esep reports count too); an older run does not.
+    run(k.ctx.db, "INSERT INTO ai_runs(kind, cost_cents, created_at) VALUES ('esep', 50, ?)", T - 3601);
+    run(k.ctx.db, "INSERT INTO ai_runs(kind, cost_cents, created_at) VALUES ('esep', 6, ?), ('deal_terms', 3, ?)", T - 600, T - 60);
+    await openConversation();
+    await handleText(k.ctx, { ...U, text: "logo for 0.05 ZEC" }); // 9 ¢ spent: allowed, and this draft costs 1 ¢
+    expect(k.ai.prompts).toHaveLength(1);
+    const before = k.ai.prompts.length; // 10 ¢ now: the cap is reached
+
+    const other = { userId: "888", chatId: "888", langCode: "ru" };
+    await openConversation(other);
+    await handleText(k.ctx, { ...other, text: "логотип за 0.05 ZEC" });
+    expect(k.ai.prompts.length).toBe(before);
+    expect(sent("888").at(-1)).toBe("Слишком много черновиков сделок за последний час. Попробуйте позже.");
+    await handleText(k.ctx, { ...other, text: "ещё раз" }); // the conversation is over
+    expect(sent("888").at(-1)).toContain("/deal");
+    await handleText(k.ctx, { ...U, text: "by tomorrow" });
+    expect(k.ai.prompts.length).toBe(before);
+    expect(sent("777").at(-1)).toContain("Too many deal drafts");
+
+    k.clock.advance(3600); // the spend is an hour old
+    await openConversation(other);
+    await handleText(k.ctx, { ...other, text: "логотип за 0.05 ZEC" });
+    expect(k.ai.prompts.length).toBeGreaterThan(before);
   });
 });

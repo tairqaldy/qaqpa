@@ -340,3 +340,28 @@ describe("service deals and demo flow", () => {
     expect((await getDealDTO(k.ctx, d.buyerToken))!.payout!.kind).toBe("refund");
   });
 });
+
+describe("confirmations past the listsinceblock window", () => {
+  it("a deposit keeps counting after listsinceblock stops returning it, so the payout leaves at 10", async () => {
+    const k = makeTestKit();
+    k.ctx.cfg.ESCROW_SPEND_CONFS = 10;
+    // Like zecd with target_confirmations 3: a transaction comes back only until it has 3 confirmations.
+    const list = k.escrow.listSinceBlock.bind(k.escrow);
+    k.escrow.listSinceBlock = async (c, t) => {
+      const r = await list(c, t);
+      return { ...r, receipts: r.receipts.filter((x) => x.confirmations <= t) };
+    };
+    const d = await verified(k);
+    k.escrow.mine(3); await tick(k);
+    const conf = () => one<{ c: number }>(k.ctx.db, "SELECT confirmations AS c FROM receipts WHERE deal_id = ?", d.dealId)!.c;
+    expect(conf()).toBe(4);
+    expect(k.escrow.sent).toHaveLength(0);
+    k.escrow.mine(5); await tick(k);
+    expect(conf()).toBe(9);
+    expect(k.escrow.sent).toHaveLength(0);
+    k.escrow.mine(1); await tick(k);
+    expect(conf()).toBe(10);
+    expect(k.escrow.sent).toHaveLength(1);
+    expect(payout(k, d.dealId)).toMatchObject({ kind: "release", txid: k.escrow.sent[0]!.txid });
+  });
+});

@@ -44,7 +44,7 @@
     "kind": "release",
     "status": "confirmed",
     "zec": "0.0495",
-    "txid": "sim-f320eaf4c094486a7b3528a8a517ff28"
+    "txid": "sim-85abed8e8612ad0479ee51cc11febfcb"
   },
   "timeline": [
     {
@@ -71,12 +71,12 @@
     {
       "at": "2026-12-19T10:00:24Z",
       "type": "release_sent",
-      "txid": "sim-f320eaf4c094486a7b3528a8a517ff28"
+      "txid": "sim-85abed8e8612ad0479ee51cc11febfcb"
     },
     {
       "at": "2026-12-19T10:00:30Z",
       "type": "released",
-      "txid": "sim-f320eaf4c094486a7b3528a8a517ff28"
+      "txid": "sim-85abed8e8612ad0479ee51cc11febfcb"
     }
   ],
   "spendableInBlocks": null

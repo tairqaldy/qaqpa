@@ -1,0 +1,19 @@
+# Build context is the repo root. BuildKit reads this file because it sits next to infra/Dockerfile.
+# The Dockerfile copies only the manifests, packages/core and apps/server; this list keeps secrets, local
+# databases and host-installed node_modules out of the context and out of those COPY steps.
+.git
+.github
+.loop
+.secrets
+.env
+.env.*
+**/node_modules
+data
+apps/*/data
+**/*.db
+**/*.db-*
+**/.next
+**/dist
+coverage
+brand
+docs

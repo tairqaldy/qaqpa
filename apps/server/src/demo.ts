@@ -1,6 +1,5 @@
 // DEMO_MODE helpers: seed data and a route that opens a deal without Telegram, so judges can
 // run the whole product locally with no wallet, no bot token and no AI key.
-import { Hono } from "hono";
 import type { Ctx } from "@qaqpa/core/ports";
 import { FakeTelegram } from "@qaqpa/core/fake-telegram";
 import { createPlan, listPlans } from "@qaqpa/core/passes";
@@ -30,25 +29,26 @@ export async function seedDemo(ctx: Ctx): Promise<void> {
   ctx.log.info("demo: seeded plans", { plans: 3 });
 }
 
-/** POST /api/demo/deals {kind?, price?} → both sides' links, already accepted, waiting for payment. */
-export function demoRoutes(ctx: Ctx): Hono {
-  const app = new Hono();
-  app.post("/api/demo/deals", async (c) => {
-    if (!ctx.cfg.DEMO_MODE) throw new AppError("not_found", "Not found");
-    const b = (await c.req.json().catch(() => ({}))) as { kind?: string; price?: string };
-    const kind = b.kind === "service" ? "service" : "tg_channel";
-    const priceZat = zecToZat(typeof b.price === "string" ? b.price : "0.05");
-    const now = ctx.clock.now();
-    const seller = await ctx.escrow!.addressAt(900_001);
-    const buyer = await ctx.escrow!.addressAt(900_002);
-    const d = await createDeal(ctx, {
-      role: "seller", tgUserId: DEMO_SELLER, address: seller,
-      terms: kind === "tg_channel"
-        ? { kind, assetRef: "@qaqpa_demo_channel", what: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer", priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang: "ru" }
-        : { kind, assetRef: null, what: "Logo design, three options", priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang: "ru" },
-    });
-    await acceptDeal(ctx, d.buyerToken, { address: buyer, tgUserId: DEMO_BUYER });
-    return c.json({ dealId: d.dealId, seller: links.deal(ctx, d.sellerToken), buyer: links.deal(ctx, d.buyerToken), sellerToken: d.sellerToken, buyerToken: d.buyerToken });
+/**
+ * POST /api/demo/deals {kind?, price?} → both sides' links, already accepted, waiting for payment.
+ * The route is registered in createApp (http/app.ts) so it sits behind the same DEMO_MODE gate, rate limiter,
+ * body limit and JSON error handler as every other /api route; the input is validated there.
+ */
+export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: string }): Promise<{ dealId: number; seller: string; buyer: string; sellerToken: string; buyerToken: string }> {
+  // Same rule as simulateDeal and simulatePassPayment: only with the in-memory wallet, never a real one.
+  if (!ctx.cfg.DEMO_MODE || !ctx.escrow || !ctx.escrow.simulated) throw new AppError("not_found", "Not found");
+  const kind = input.kind === "service" ? "service" : "tg_channel";
+  let priceZat: number;
+  try { priceZat = zecToZat(input.price ?? "0.05"); } catch { throw new AppError("invalid", "price: invalid amount"); }
+  const now = ctx.clock.now();
+  const seller = await ctx.escrow.addressAt(900_001);
+  const buyer = await ctx.escrow.addressAt(900_002);
+  const d = await createDeal(ctx, {
+    role: "seller", tgUserId: DEMO_SELLER, address: seller,
+    terms: kind === "tg_channel"
+      ? { kind, assetRef: "@qaqpa_demo_channel", what: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer", priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang: "ru" }
+      : { kind, assetRef: null, what: "Logo design, three options", priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang: "ru" },
   });
-  return app;
+  await acceptDeal(ctx, d.buyerToken, { address: buyer, tgUserId: DEMO_BUYER });
+  return { dealId: d.dealId, seller: links.deal(ctx, d.sellerToken), buyer: links.deal(ctx, d.buyerToken), sellerToken: d.sellerToken, buyerToken: d.buyerToken };
 }

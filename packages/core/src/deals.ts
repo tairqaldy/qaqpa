@@ -18,7 +18,7 @@ export interface DealTerms {
   lang: "ru" | "en" | "kk";
 }
 
-export interface DealRow { id: number; seller_token: string; buyer_token: string; kind: string; terms_json: string; asset_ref: string | null; asset_chat_id: string | null; asset_snapshot: string | null; price_zat: number; fee_zat: number; price_tiyn_info: number | null; created_by: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; seller_payout_ua: string | null; buyer_refund_ua: string | null; addr_index: number; address: string; status: string; funded_zat: number; pay_by: number | null; deliver_by: number | null; accept_by: number | null; delivered_at: number | null; dispute_json: string | null; created_at: number; updated_at: number }
+export interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; kind: string; terms_json: string; asset_ref: string | null; asset_chat_id: string | null; asset_snapshot: string | null; price_zat: number; fee_zat: number; price_tiyn_info: number | null; created_by: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; seller_payout_ua: string | null; buyer_refund_ua: string | null; addr_index: number; address: string; status: string; funded_zat: number; pay_by: number | null; deliver_by: number | null; accept_by: number | null; delivered_at: number | null; dispute_json: string | null; created_at: number; updated_at: number }
 
 interface PayoutRow { deal_id: number; kind: string; to_ua: string; zat: number; surplus_to_ua: string | null; surplus_zat: number; memo: string; opid: string | null; txid: string | null; status: string; error: string | null; simulated: number; created_at: number; confirmed_at: number | null }
 interface ReceiptRow { txid: string; vout: number; zat: number; confirmations: number; simulated: number }
@@ -64,7 +64,131 @@ async function checkAddress(ctx: Ctx, address: unknown): Promise<string> {
   let ok = false;
   try { ok = await escrow.validateAddress(address); } catch { ok = false; }
   if (!ok) throw new AppError("invalid", "That is not a valid shielded address");
+  // F-DEAL-3: on the real wallet the address must hold an Orchard receiver (a UA can be Sapling or transparent only).
+  // The in-memory wallet's addresses are random text, so the check is for the real one.
+  if (!escrow.simulated) {
+    const receivers = unifiedReceivers(address, ctx.cfg.NETWORK === "testnet" ? "utest" : "u");
+    if (!receivers) throw new AppError("invalid", "That is not a valid unified address");
+    if (!receivers.includes(UA_ORCHARD)) throw new AppError("invalid", "This unified address has no Orchard receiver. Use a wallet with Orchard, for example Zashi or Zingo.");
+  }
   return address;
+}
+
+// ---------------------------------------------------------------- unified addresses (ZIP-316)
+// Bech32m, then F4Jumble⁻¹ (BLAKE2b with personalization, which node:crypto lacks), then the receiver list.
+// Checked against node's blake2b512 and against real mainnet unified addresses (the 16-byte HRP padding must match).
+const UA_ORCHARD = 3; // typecodes: 0 P2PKH, 1 P2SH, 2 Sapling, 3 Orchard
+const M64 = (1n << 64n) - 1n;
+const B2_IV = [0x6a09e667f3bcc908n, 0xbb67ae8584caa73bn, 0x3c6ef372fe94f82bn, 0xa54ff53a5f1d36f1n, 0x510e527fade682d1n, 0x9b05688c2b3e6c1fn, 0x1f83d9abfb41bd6bn, 0x5be0cd19137e2179n];
+const B2_SIGMA = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+  [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4], [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+  [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13], [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+  [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11], [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+  [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5], [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+];
+const u64le = (b: Uint8Array, o: number) => { let x = 0n; for (let i = 7; i >= 0; i--) x = (x << 8n) | BigInt(b[o + i] ?? 0); return x; };
+const rotr64 = (x: bigint, n: bigint) => ((x >> n) | (x << (64n - n))) & M64;
+
+function b2Compress(h: bigint[], block: Uint8Array, t: bigint, last: boolean): void {
+  const m = Array.from({ length: 16 }, (_, i) => u64le(block, i * 8));
+  const v = [...h, ...B2_IV];
+  v[12] = v[12]! ^ (t & M64); v[13] = v[13]! ^ (t >> 64n);
+  if (last) v[14] = v[14]! ^ M64;
+  const g = (a: number, b: number, c: number, d: number, x: bigint, y: bigint) => {
+    v[a] = (v[a]! + v[b]! + x) & M64; v[d] = rotr64(v[d]! ^ v[a]!, 32n);
+    v[c] = (v[c]! + v[d]!) & M64; v[b] = rotr64(v[b]! ^ v[c]!, 24n);
+    v[a] = (v[a]! + v[b]! + y) & M64; v[d] = rotr64(v[d]! ^ v[a]!, 16n);
+    v[c] = (v[c]! + v[d]!) & M64; v[b] = rotr64(v[b]! ^ v[c]!, 63n);
+  };
+  for (let r = 0; r < 12; r++) {
+    const s = B2_SIGMA[r % 10]!;
+    g(0, 4, 8, 12, m[s[0]!]!, m[s[1]!]!); g(1, 5, 9, 13, m[s[2]!]!, m[s[3]!]!); g(2, 6, 10, 14, m[s[4]!]!, m[s[5]!]!); g(3, 7, 11, 15, m[s[6]!]!, m[s[7]!]!);
+    g(0, 5, 10, 15, m[s[8]!]!, m[s[9]!]!); g(1, 6, 11, 12, m[s[10]!]!, m[s[11]!]!); g(2, 7, 8, 13, m[s[12]!]!, m[s[13]!]!); g(3, 4, 9, 14, m[s[14]!]!, m[s[15]!]!);
+  }
+  for (let i = 0; i < 8; i++) h[i] = h[i]! ^ v[i]! ^ v[i + 8]!;
+}
+
+/** BLAKE2b (RFC 7693), unkeyed, `outLen` bytes, 16-byte personalization. */
+function blake2b(msg: Uint8Array, outLen: number, personal: Uint8Array): Uint8Array {
+  const h = B2_IV.slice();
+  h[0] = h[0]! ^ 0x01010000n ^ BigInt(outLen);
+  h[6] = h[6]! ^ u64le(personal, 0); h[7] = h[7]! ^ u64le(personal, 8);
+  let off = 0;
+  for (; msg.length - off > 128; off += 128) b2Compress(h, msg.subarray(off, off + 128), BigInt(off + 128), false);
+  const last = new Uint8Array(128); last.set(msg.subarray(off));
+  b2Compress(h, last, BigInt(msg.length), true);
+  return Uint8Array.from({ length: outLen }, (_, i) => Number((h[i >> 3]! >> BigInt(8 * (i & 7))) & 0xffn));
+}
+
+/** F4Jumble⁻¹ (ZIP-316): rounds H1, G1, H0, G0 over a copy of the input. */
+function f4jumbleInv(m: Uint8Array): Uint8Array {
+  const pers = (tag: string, a: number, b: number, c: number) => Uint8Array.from([...Buffer.from(tag, "ascii"), a, b, c]);
+  const xorInto = (a: Uint8Array, b: Uint8Array) => { for (let i = 0; i < b.length; i++) a[i] = a[i]! ^ b[i]!; };
+  const l = Math.min(64, Math.floor(m.length / 2));
+  const left = Uint8Array.from(m.subarray(0, l)), right = Uint8Array.from(m.subarray(l));
+  const hRound = (i: number) => xorInto(left, blake2b(right, left.length, pers("UA_F4Jumble_H", i, 0, 0)));
+  const gRound = (i: number) => {
+    for (let j = 0; j * 64 < right.length; j++) {
+      xorInto(right.subarray(j * 64), blake2b(left, 64, pers("UA_F4Jumble_G", i, j & 0xff, j >> 8)).subarray(0, Math.min(64, right.length - j * 64)));
+    }
+  };
+  hRound(1); gRound(1); hRound(0); gRound(0);
+  return Uint8Array.from([...left, ...right]);
+}
+
+const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function bech32Polymod(values: number[]): number {
+  const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= GEN[i]!;
+  }
+  return chk;
+}
+
+/** Typecodes of the receivers in a unified address for this HRP ("u" mainnet, "utest" testnet); null when it does not decode. */
+export function unifiedReceivers(address: string, hrp: string): number[] | null {
+  if (address !== address.toLowerCase() || !address.startsWith(hrp + "1") || address.length > 1000) return null;
+  const data: number[] = [];
+  for (const c of address.slice(hrp.length + 1)) { const v = BECH32.indexOf(c); if (v < 0) return null; data.push(v); }
+  const hrpExpanded = [...[...hrp].map((c) => c.charCodeAt(0) >> 5), 0, ...[...hrp].map((c) => c.charCodeAt(0) & 31)];
+  if (data.length < 6 || bech32Polymod([...hrpExpanded, ...data]) !== 0x2bc830a3) return null; // Bech32m constant
+  const bytes: number[] = [];
+  let acc = 0, bits = 0;
+  for (const v of data.slice(0, -6)) {
+    acc = (acc << 5) | v; bits += 5;
+    if (bits >= 8) { bits -= 8; bytes.push((acc >>> bits) & 0xff); }
+    acc &= (1 << bits) - 1;
+  }
+  if (bits >= 5 || acc !== 0 || bytes.length < 48) return null;
+  const raw = f4jumbleInv(Uint8Array.from(bytes));
+  const end = raw.length - 16;
+  const pad = new Uint8Array(16); pad.set(Buffer.from(hrp, "ascii"));
+  if (!raw.subarray(end).every((b, i) => b === pad[i])) return null;
+  let p = 0;
+  const compactSize = (): number | null => {
+    if (p >= end) return null;
+    const b = raw[p++]!;
+    if (b < 0xfd) return b;
+    if (b === 0xff) return null; // 8-byte sizes never fit in an address
+    const n = b === 0xfd ? 2 : 4;
+    if (p + n > end) return null;
+    let x = 0;
+    for (let i = n - 1; i >= 0; i--) x = x * 256 + raw[p + i]!;
+    p += n;
+    return x < (n === 2 ? 0xfd : 0x10000) ? null : x; // canonical encoding only
+  };
+  const out: number[] = [];
+  while (p < end) {
+    const type = compactSize(), len = compactSize();
+    if (type === null || len === null || p + len > end) return null;
+    out.push(type);
+    p += len;
+  }
+  return out;
 }
 
 /** Channel checks shared by creation and acceptance. Returns the chat facts for the snapshot. */
@@ -106,8 +230,10 @@ function validateTerms(ctx: Ctx, t: DealTerms): DealTerms {
  * Creates a deal in "offered". The creator's side is accepted at once when `address` is given.
  * Checks caps (ESCROW_MAX_DEAL_ZAT, ESCROW_MAX_OPEN_ZAT), computes the fee, takes the next escrow
  * index, and for tg_channel runs the pre-check (bot is admin, owner == seller when the seller is known).
+ * The creator is shown only their own token and `inviteCode` (the share link). The other side's token is for
+ * that side alone: it is handed out by claimInvite once a Telegram account has taken the side.
  */
-export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string | null; terms: DealTerms; address?: string }): Promise<{ dealId: number; sellerToken: string; buyerToken: string }> {
+export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string | null; terms: DealTerms; address?: string }): Promise<{ dealId: number; sellerToken: string; buyerToken: string; inviteCode: string }> {
   const escrow = requireEscrow(ctx);
   if (p.role !== "buyer" && p.role !== "seller") throw new AppError("invalid", "Unknown role");
   if (p.tgUserId != null && !validTgId(p.tgUserId)) throw new AppError("invalid", "Bad Telegram account");
@@ -133,7 +259,7 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
   } catch { tiynInfo = null; }
 
   const now = ctx.clock.now();
-  const sellerToken = newToken(), buyerToken = newToken();
+  const sellerToken = newToken(), buyerToken = newToken(), inviteCode = newToken();
   for (let attempt = 0; attempt < 3; attempt++) {
     const idx = nextIndex(ctx);
     const addr = await escrow.addressAt(idx);
@@ -143,16 +269,16 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
         const sellerSide = p.role === "seller" && address !== null;
         const buyerSide = p.role === "buyer" && address !== null;
         const r = run(ctx.db,
-          `INSERT INTO deals(seller_token, buyer_token, kind, terms_json, asset_ref, asset_chat_id, asset_snapshot, price_zat, fee_zat, price_tiyn_info, created_by,
+          `INSERT INTO deals(seller_token, buyer_token, invite_code, kind, terms_json, asset_ref, asset_chat_id, asset_snapshot, price_zat, fee_zat, price_tiyn_info, created_by,
              seller_tg_id, buyer_tg_id, seller_accepted, buyer_accepted, seller_payout_ua, buyer_refund_ua, addr_index, address, status, funded_zat, deliver_by, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offered',0,?,?,?)`,
-          sellerToken, buyerToken, terms.kind, JSON.stringify(terms), terms.assetRef, chatId, snapshot ? JSON.stringify(snapshot) : null,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offered',0,?,?,?)`,
+          sellerToken, buyerToken, inviteCode, terms.kind, JSON.stringify(terms), terms.assetRef, chatId, snapshot ? JSON.stringify(snapshot) : null,
           terms.priceZat, fee, tiynInfo, p.role, sellerTg, buyerTg, sellerSide ? 1 : 0, buyerSide ? 1 : 0,
           sellerSide ? address : null, buyerSide ? address : null, idx, addr, terms.deliverBy, now, now);
         dealEvent(ctx, r.lastId, "offered");
         return r.lastId;
       });
-      return { dealId: id, sellerToken, buyerToken };
+      return { dealId: id, sellerToken, buyerToken, inviteCode };
     } catch (e) {
       if (e instanceof AppError) throw e;
       if (attempt === 2 || !/UNIQUE/i.test(String((e as Error).message))) throw e;
@@ -227,6 +353,38 @@ export function dealsForTelegramUser(ctx: Ctx, tgUserId: string): { deal: DealRo
     : { deal, role: "buyer" as const, token: deal.buyer_token });
 }
 
+export type InviteClaim =
+  | { status: "claimed" | "already_yours"; dealId: number; role: DealRole; token: string }
+  | { status: "own_deal" | "used" | "closed"; dealId: number };
+
+/**
+ * The other side opens the share link. The single-use invite code binds this Telegram account to the side that did
+ * not create the deal; only then is that side's own token returned, for the caller to send to this account alone.
+ * Refused for the creator's own account, for any second account, for a side accepted without Telegram (legacy rows),
+ * and once the offer is closed. The account that holds the side gets its token again. Null for an unknown code.
+ */
+export function claimInvite(ctx: Ctx, code: string, tgUserId: string): InviteClaim | null {
+  if (typeof code !== "string" || code.length < 16 || code.length > 64) return null;
+  if (!validTgId(tgUserId)) throw new AppError("invalid", "Bad Telegram account");
+  return tx(ctx.db, (): InviteClaim | null => {
+    const d = one<DealRow>(ctx.db, "SELECT * FROM deals WHERE invite_code = ?", code);
+    if (!d) return null;
+    const role: DealRole = d.created_by === "buyer" ? "seller" : "buyer";
+    const token = role === "seller" ? d.seller_token : d.buyer_token;
+    const holder = role === "seller" ? d.seller_tg_id : d.buyer_tg_id;
+    const creator = role === "seller" ? d.buyer_tg_id : d.seller_tg_id;
+    if (sameTgId(creator, tgUserId)) return { status: "own_deal", dealId: d.id };
+    if (holder !== null) return holder === tgUserId ? { status: "already_yours", dealId: d.id, role, token } : { status: "used", dealId: d.id };
+    if ((role === "seller" ? d.seller_accepted : d.buyer_accepted) === 1) return { status: "used", dealId: d.id };
+    if (d.status !== "offered" || (d.deliver_by ?? 0) <= ctx.clock.now()) return { status: "closed", dealId: d.id };
+    const col = role === "seller" ? "seller_tg_id" : "buyer_tg_id";
+    const r = run(ctx.db, `UPDATE deals SET ${col} = ?, updated_at = ? WHERE id = ? AND ${col} IS NULL AND status = 'offered'`, tgUserId, ctx.clock.now(), d.id);
+    if (r.changes !== 1) return { status: "used", dealId: d.id };
+    logEvent(ctx, { type: "invite_claimed", dealId: d.id });
+    return { status: "claimed", dealId: d.id, role, token };
+  });
+}
+
 // ---------------------------------------------------------------- accept, decline, service flow
 /** Accept the terms with the payout (seller) or refund (buyer) address. When both sides have accepted: awaiting_payment, pay_by = now + ESCROW_PAY_WINDOW_SEC. */
 export async function acceptDeal(ctx: Ctx, token: string, p: { address: string; tgUserId?: string | null }): Promise<DealDTO> {
@@ -277,6 +435,9 @@ function precheckAccept(ctx: Ctx, d: DealRow, role: DealRole, tgId: string | nul
   if ((role === "seller" ? d.seller_accepted : d.buyer_accepted) === 1) throw new AppError("conflict", "Already accepted");
   const mine = role === "seller" ? d.seller_tg_id : d.buyer_tg_id;
   const theirs = role === "seller" ? d.buyer_tg_id : d.seller_tg_id;
+  // The side that did not create the deal is taken in Telegram through the invite (claimInvite) before it can accept,
+  // so a token that leaked before that cannot accept for it over HTTP.
+  if (role !== d.created_by && mine === null && tgId === null) throw new AppError("unauthorized", "Open the invite link in Telegram first");
   if (tgId !== null && mine !== null && mine !== tgId) throw new AppError("conflict", "This side already belongs to another account");
   if (sameTgId(tgId, theirs)) throw new AppError("conflict", "Both sides of a deal cannot be one account");
 }

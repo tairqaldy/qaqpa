@@ -7,6 +7,7 @@
     "feeZec": "0.0005",
     "deliverBy": "2026-12-19T16:00:12Z",
     "createdAt": "2026-12-19T10:00:12Z",
-    "lateZat": "0"
+    "lateZat": "0",
+    "acceptedWithoutTelegram": false
   }
 ]

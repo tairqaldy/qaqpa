@@ -42,7 +42,10 @@ export type OutboxMsg =
   | { kind: "deal_disputed"; dealId: number }
   | { kind: "deal_released"; dealId: number; txid: string }
   | { kind: "deal_refunded"; dealId: number; txid: string }
-  | { kind: "deal_expired"; dealId: number };
+  | { kind: "deal_expired"; dealId: number }
+  // Written by the invite migration in db.ts (raw SQL there: db.ts cannot import this file) for deals made before invites.
+  | { kind: "deal_relinked"; dealId: number; role: "seller" | "buyer" } // that side, already in Telegram: its new page link
+  | { kind: "deal_invite"; dealId: number };                            // the creator of an open offer: a new share link
 
 export function enqueue(ctx: Ctx, msg: OutboxMsg): void {
   const { kind, ...payload } = msg;

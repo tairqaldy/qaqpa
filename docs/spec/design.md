@@ -1,15 +1,17 @@
 # Design: Qaqpa
 
-Owner: Amina. Built from her references in our chat (Dec 19, 14:01–14:17) and Tair's notes. The full link catalogue, with every component and reference, is in [research/design-references.md](../research/design-references.md). This page holds the **decisions**.
+> Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
+
+Owner: Amina. Built from her references and Tair's notes. The screens below are for `apps/web`, which is a separate pull request and not in this commit. The full link catalogue, with every component and reference, is in our design reference list (private). This page holds the **decisions**.
 
 ## 1. Direction in one paragraph
 
 **Black and white, liquid glass, chrome.**
 - Dark by default: near-black background, frosted glass cards with a soft spotlight that follows the cursor (Amina's pick, [React Bits Spotlight Card](https://reactbits.dev/components/spotlight-card)), and silver or chrome 3D objects, like her "silver coins on black" and "white spheres" references.
 - Headlines in a serif, as on buildz.cash. UI text in a clean sans; numbers and addresses in mono.
-- One accent only, a warm Zcash-like gold, used **only** where money is confirmed (the "paid" state, the ₸ total). Tair: buildz.cash is black and white on purpose. Amina: Zcash is brown or yellow. The gold accent satisfies both.
+- One accent only, a warm Zcash-like gold, used **only** where money is confirmed (the "paid" state, the ₸ total). buildz.cash is black and white on purpose, and Zcash's own colour is brown or yellow; the gold accent serves both.
 
-## 2. Anti-slop rules (Amina: "когда что-то связанное с криптой там неоновое… везде" — anything crypto is neon everywhere)
+## 2. Anti-slop rules (anything crypto tends to be neon everywhere)
 
 - No neon gradients, purple–blue glows, cyberpunk grids, floating hexagons or "blockchain cubes".
 - No stock 3D crypto coins with other chains' logos. Our coin carries our own mark.
@@ -77,7 +79,7 @@ Type scale: 64/48 (display), 32, 24, 18, 16 (body), 14, 12. Amounts are tabular 
 
 ## 6. Copy tone
 
-Short, calm, exact. Say "shielded payment", not "anonymous". For deals, say "Kepil holds the money" (honest about custody), never "trustless" or "smart contract". Say "draft for your accountant", not "tax return". Never write "untraceable" or "invisible to the government". The point of the product is that the creator *can* prove income.
+Short, calm, exact. Say "shielded payment", and never suggest the payer cannot be identified at all. For deals, say "Kepil holds the money" (honest about custody), and never suggest Kepil needs no trust or is a smart contract. Say "draft for your accountant", not "tax return". Never claim a payment cannot be traced or is invisible to the government. The point of the product is that the creator *can* prove income.
 
 ## 7. Accessibility and performance
 

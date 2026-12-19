@@ -3,8 +3,9 @@ import { z } from "zod";
 import type { Ctx } from "./ports.ts";
 import type { DealKind, DealRole } from "./dto.ts";
 import { AppError, sha256 } from "./common.ts";
-import { run } from "./db.ts";
+import { one, run } from "./db.ts";
 import { zecToZat } from "./money.ts";
+import { t } from "./texts.ts";
 
 export interface TermsDraft {
   kind: DealKind | null;
@@ -67,11 +68,20 @@ function typedAmounts(text: string): Set<number> {
   return out;
 }
 
-/** The price must equal a number the user typed; deliver_by in the future and ≤ 14 days; @username format; caps. */
+/** AI spend of every kind (Esep, deal terms) recorded in ai_runs over the last hour, in cents. */
+function aiCentsLastHour(ctx: Ctx, now: number): number {
+  return one<{ s: number | null }>(ctx.db, "SELECT SUM(cost_cents) AS s FROM ai_runs WHERE created_at > ?", now - 3600)?.s ?? 0;
+}
+
+/**
+ * The price must equal a number the user typed; deliver_by in the future and ≤ 14 days; @username format; caps.
+ * Refused with rate_limited (no AI call) once the whole server has spent AI_MAX_CENTS_PER_HOUR in the last hour.
+ */
 export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole; lang: "ru" | "en" | "kk" }): Promise<TermsDraft> {
   const text = p.text.trim().slice(0, 1000);
   if (!text) throw new AppError("invalid", "Describe the deal first");
   const now = ctx.clock.now();
+  if (aiCentsLastHour(ctx, now) >= ctx.cfg.AI_MAX_CENTS_PER_HOUR) throw new AppError("rate_limited", t(p.lang, "deal.ai_cap_hour"));
   const user = JSON.stringify({ text, role: p.role, today: almatyIso(now), network: ctx.cfg.NETWORK, kinds: KINDS, lang: p.lang });
 
   let cost = 0, simulated = ctx.ai.simulated, model: string | null = null;

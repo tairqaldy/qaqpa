@@ -15,7 +15,9 @@ export interface OverpayClientLike {
 
 // gpt-5-mini spends part of max_tokens on hidden reasoning (128 of 186 tokens for a one-word reply on
 // 2026-12-19), so the caps leave room for it; at ~0.05 ¢ per short call this stays far under the per-call cap.
-const MAX_TOKENS: Record<string, number> = { esep: 4000, deal_terms: 1500, dispute_summary: 2500 };
+// deal_terms was 1500: on the live testnet a plain English deal text used it all on reasoning twice
+// and returned no JSON (0.45 ¢ for nothing), so it now has the same room as the dispute summary.
+const MAX_TOKENS: Record<string, number> = { esep: 4000, deal_terms: 3000, dispute_summary: 2500 };
 
 export function createOverpay(opts: { baseUrl: string; token: string; model: string; maxCentsPerCall: number; client?: OverpayClientLike }): OverpayPort {
   const client: OverpayClientLike = opts.client ?? (new Client({ baseUrl: opts.baseUrl, token: opts.token }) as unknown as OverpayClientLike);

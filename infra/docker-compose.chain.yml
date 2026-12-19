@@ -1,0 +1,36 @@
+# Testnet wallets for Qaqpa: two zecd 0.11.0-rc1 light clients. `--server zecrocks` makes zecd read blocks
+# from the public testnet lightwalletd at testnet.zec.rocks, so no Zebra node is needed.
+#   zecd-watch   watch-only wallet made from the creator's UFVK (passes). It cannot spend.
+#   zecd-escrow  the Kepil spending wallet (deals). Its volume holds spending keys: testnet only.
+# Use it on top of docker-compose.yml, from the repo root, with --env-file .env so the passwords below resolve
+# (Compose otherwise looks for infra/.env):
+#   docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.chain.yml up -d --build
+# Create both wallets once BEFORE the first `up`, because zecd locks its data folder: docs/deploy.md, section 4.
+# RPC stays on the compose network. No zecd port is published on the host.
+services:
+  zecd-watch:
+    image: ghcr.io/zecrocks/zecd:0.11.0-rc1
+    command: [--datadir, /data, --testnet, --server, zecrocks, --rpcuser, "${ZECD_RPC_USER:-qaqpa}", --rpcbind, 0.0.0.0, --rpcport, "18232"]
+    environment:
+      ZECD_RPC_PASSWORD: ${ZECD_RPC_PASSWORD:?set ZECD_RPC_PASSWORD in .env and pass --env-file .env}
+    volumes: [zecd-watch:/data]
+    restart: unless-stopped
+
+  zecd-escrow:
+    image: ghcr.io/zecrocks/zecd:0.11.0-rc1
+    command: [--datadir, /data, --testnet, --server, zecrocks, --rpcuser, "${ESCROW_ZECD_RPC_USER:-kepil}", --rpcbind, 0.0.0.0, --rpcport, "18232"]
+    environment:
+      ZECD_RPC_PASSWORD: ${ESCROW_ZECD_RPC_PASSWORD:?set ESCROW_ZECD_RPC_PASSWORD in .env and pass --env-file .env}
+    volumes: [zecd-escrow:/data]
+    restart: unless-stopped
+
+  server:
+    depends_on: [zecd-watch, zecd-escrow]
+    environment:
+      # Win over the 127.0.0.1 URLs that .env holds for the pnpm setup.
+      ZECD_URL: http://zecd-watch:18232/
+      ESCROW_ZECD_URL: http://zecd-escrow:18232/
+
+volumes:
+  zecd-watch:
+  zecd-escrow:

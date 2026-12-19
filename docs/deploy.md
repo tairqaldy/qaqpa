@@ -1,0 +1,97 @@
+# Run and self-host Qaqpa
+
+Qaqpa is one Node process (`apps/server`: HTTP API, Telegram bot, jobs) with one SQLite file. The real testnet setup adds two zecd wallets. Running the server with pnpm on the host is the main path and the way our live testnet server runs; Docker is an alternative. Anything marked **untested** we have not run.
+
+## 1. Run with pnpm (main path)
+
+Needs Node.js 22.13 or newer (the server uses the built-in `node:sqlite`; we run 22.23) and corepack.
+
+```bash
+corepack enable && pnpm install
+cp .env.example .env           # DEMO_MODE=1: in-memory wallet, bot and AI
+pnpm demo                      # API on http://127.0.0.1:3101
+curl -s localhost:3101/api/health
+```
+
+Real testnet: set up the two wallets (section 3), then in `.env` set `DEMO_MODE=0`, `ADMIN_TOKEN` (16+ characters), `ZECD_URL=http://127.0.0.1:18232/`, `ESCROW_ZECD_URL=http://127.0.0.1:18233/`, both RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. Start with `pnpm start`. The database lands in `apps/server/data/qaqpa.db`, because `DATABASE_PATH` is relative to `apps/server`. `/api/health` shows `zecd.ok`, the block height and `escrow.ok` once the wallets answer.
+
+## 2. Run with Docker
+
+```bash
+cp .env.example .env
+docker compose -f infra/docker-compose.yml up -d --build      # demo: the server only
+```
+
+`infra/docker-compose.yml` takes everything from `.env` except four values it sets itself: `API_HOST=0.0.0.0` and `API_PORT=3101` inside the container, `DATABASE_PATH=/data/qaqpa.db` on the `server-data` volume, and `TRUST_PROXY=0` (section 4). The image runs as the `node` user, which owns `/data`.
+
+For the real testnet setup, `infra/docker-compose.chain.yml` adds `zecd-watch` and `zecd-escrow` and points the server at them (`http://zecd-watch:18232/`, `http://zecd-escrow:18232/`). Their RPC stays on the compose network. Define a shortcut, create the wallets once (section 3), then start:
+
+```bash
+qdc() { docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.chain.yml "$@"; }
+qdc up -d --build
+```
+
+`--env-file .env` is required: the chain file reads the RPC users and passwords from it, and Compose would otherwise look for `infra/.env`.
+
+## 3. The two zecd wallets
+
+Both run zecd 0.11.0-rc1 as light clients. `--server zecrocks` makes zecd read blocks from the public testnet lightwalletd at `testnet.zec.rocks`, so no Zebra node is needed. zecd locks its data folder: run `init` before the daemon starts, and never point two zecd processes at one volume.
+
+- **Watch-only (passes).** Holds only the creator's unified full viewing key (UFVK, `uviewtest1...`) and cannot spend. Take it, with its birthday height, from a wallet account used only for this channel. Keep it out of the repo and chats: it shows that account's whole history.
+- **Escrow (Kepil).** A spending wallet created by zecd. `init` prints its 24-word mnemonic once; write it down offline and never put it in `.env`. The volume holds the encrypted seed together with the key that opens it, so treat the volume like the seed. Testnet only.
+
+With pnpm, run zecd with plain Docker and publish RPC on loopback, as our live setup does:
+
+```bash
+set -a; . ./.env; set +a                                  # RPC users and passwords from .env
+export ZECD_UFVK='uviewtest1...' ZECD_BIRTHDAY=<height>   # setup only, never read by the server
+docker run --rm -v qaqpa-zecd-watch:/data ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+  --datadir /data --testnet --server zecrocks init --ufvk "$ZECD_UFVK" --birthday "$ZECD_BIRTHDAY"
+docker run --rm -v qaqpa-zecd-escrow:/data ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+  --datadir /data --testnet --server zecrocks init
+docker run -d --name qaqpa-zecd-watch --restart unless-stopped -p 127.0.0.1:18232:18232 \
+  -v qaqpa-zecd-watch:/data -e ZECD_RPC_PASSWORD="$ZECD_RPC_PASSWORD" ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+  --datadir /data --testnet --server zecrocks --rpcuser "$ZECD_RPC_USER" --rpcbind 0.0.0.0 --rpcport 18232
+docker run -d --name qaqpa-zecd-escrow --restart unless-stopped -p 127.0.0.1:18233:18232 \
+  -v qaqpa-zecd-escrow:/data -e ZECD_RPC_PASSWORD="$ESCROW_ZECD_RPC_PASSWORD" ghcr.io/zecrocks/zecd:0.11.0-rc1 \
+  --datadir /data --testnet --server zecrocks --rpcuser "$ESCROW_ZECD_RPC_USER" --rpcbind 0.0.0.0 --rpcport 18232
+```
+
+With Compose, export `ZECD_UFVK` and `ZECD_BIRTHDAY` the same way, run the two `init` steps through `qdc run` (the shortcut from section 2), then `qdc up -d --build`:
+
+```bash
+qdc run --rm zecd-watch --datadir /data --testnet --server zecrocks init --ufvk "$ZECD_UFVK" --birthday "$ZECD_BIRTHDAY"
+qdc run --rm zecd-escrow --datadir /data --testnet --server zecrocks init
+```
+
+## 4. Ports: what is public
+
+| Port | What | Bind |
+| --- | --- | --- |
+| 3101 | Qaqpa API | `127.0.0.1` only, with pnpm and with Docker |
+| 18232, 18233 | zecd RPC, watch and escrow (pnpm setup) | `127.0.0.1` only; in Compose not published at all |
+| 3100 | Web app (`apps/web`, not in this commit) | Public through a TLS proxy when it lands |
+
+- The bot uses long polling, so Telegram needs no inbound port. While the bot carries the whole pass payment, nothing needs to be public: keep everything on loopback.
+- Outbound traffic: `testnet.zec.rocks:443` (zecd), `api.telegram.org`, `overpay.com`, `nationalbank.kz` and `api.coingecko.com` (rates).
+- Never publish zecd RPC: it is plaintext Basic auth, and the escrow wallet can spend. Use `DEMO_MODE=0` on any shared server, which also turns off `/api/demo/*`. `/api/admin/*` needs `ADMIN_TOKEN`; reaching it only over loopback or an SSH tunnel is safer still.
+- To publish the API for the web pages, put a TLS reverse proxy on the host, keep 3101 on loopback and set `TRUST_PROXY=1` (in `.env` for pnpm, in `infra/docker-compose.yml` for Docker). Without it, every visitor shares the proxy's rate limit; with it, the limit keys on the last `X-Forwarded-For` hop, which Caddy and nginx (`$proxy_add_x_forwarded_for`) set to the client. A minimal Caddyfile (**untested**): `pay.example.com { reverse_proxy 127.0.0.1:3101 }`.
+
+## 5. Backups
+
+- **SQLite** holds passes, deals, the ledger and events, including Telegram ids and payout addresses until `DATA_RETENTION_DAYS` clears them. Retention does not reach copies, so encrypt backups and delete old ones. An online copy, safe while the server runs (checked on a scratch database with Node 22.23):
+
+  ```bash
+  node -e "new (require('node:sqlite').DatabaseSync)(process.argv[1]).exec(\"VACUUM INTO '\" + process.argv[2] + \"'\")" \
+    apps/server/data/qaqpa.db "qaqpa-$(date +%F).db"
+  ```
+
+  In Docker, run the same with `docker compose -f infra/docker-compose.yml exec server node -e "..." /data/qaqpa.db /data/backup.db`, copy it out with `docker compose -f infra/docker-compose.yml cp server:/data/backup.db .`, then delete it from the volume. Or stop the server and copy `qaqpa.db` with its `-wal` and `-shm` files. To restore, stop the server, put the file back and start it.
+- **Watch-only wallet:** nothing to back up beyond the UFVK and birthday; `init` rebuilds it from the chain.
+- **Escrow wallet:** the offline mnemonic is the backup. zecd documents `init --restore` for recovery (**untested** by us).
+
+## 6. What we have not tested
+
+- The Docker path end to end. We checked both Compose files with `docker compose config` and the Dockerfile with `docker buildx build --check`, but did not build the image or start the stack. The Compose zecd services use the same image, flags, password variable and `/data` volume layout as the zecd containers we run live with `docker run`.
+- corepack fetching pnpm 12.18.0 inside `node:22-slim` during the build.
+- A reverse proxy in front with `TRUST_PROXY=1`, and wallet recovery with `init --restore`.

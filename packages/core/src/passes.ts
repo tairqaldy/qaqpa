@@ -163,6 +163,7 @@ export async function createPass(ctx: Ctx, p: { planSlug: string; periods?: numb
 }
 
 export function passByToken(ctx: Ctx, token: string): PassRow | null {
+  if (typeof token !== "string" || token.length < 16 || token.length > 64) return null;
   return one<PassRow>(ctx.db, "SELECT * FROM passes WHERE token = ?", token) ?? null;
 }
 export function passById(ctx: Ctx, id: number): PassRow | null {
@@ -397,7 +398,9 @@ function expire(ctx: Ctx, p: PassRow, now: number): void {
 // ---------------------------------------------------------------- demo
 /** DEMO_MODE: a simulated payment to the pass's index (default: the open quote's amount, or the remaining amount). */
 export function simulatePassPayment(ctx: Ctx, token: string, zec?: string): { txid: string } {
-  if (!ctx.cfg.DEMO_MODE) throw new AppError("not_found", "Not found.");
+  // Same rule as simulateDeal: demo mode AND the in-memory watch wallet. With a real zecd behind DEMO_MODE=1
+  // a simulated receipt would grant a pass nobody paid for.
+  if (!ctx.cfg.DEMO_MODE || !ctx.watch.simulated) throw new AppError("not_found", "Not found.");
   const pass = passByToken(ctx, token);
   if (!pass) throw new AppError("not_found", "Pass not found.");
   const q = latestQuote(ctx, pass.id);

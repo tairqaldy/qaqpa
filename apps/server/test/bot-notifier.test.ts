@@ -133,4 +133,61 @@ describe("deliverOutbox: deals", () => {
     expect(k.tg.sentTo("2002")).toHaveLength(2); // one refused attempt recorded by the fake, one delivered
     expect(outbox()[0]!.sent_at).not.toBeNull();
   });
+
+  // Rows the db.ts migration writes with raw SQL for deals made before invite codes (same shape as enqueue()).
+  const queueRaw = (kind: string, payload: Record<string, unknown>) =>
+    run(k.ctx.db, "INSERT INTO outbox(kind, payload, created_at) VALUES (?, ?, ?)", kind, JSON.stringify(payload), T0);
+
+  it("deal_relinked: only the named side gets its new page link", async () => {
+    seedDeal(); queueRaw("deal_relinked", { dealId: 7, role: "buyer" });
+    expect(await deliverOutbox(k.ctx)).toBe(1);
+    expect(k.tg.sentTo("1001")).toHaveLength(0);
+    const b = k.tg.calls.find((c) => c.op === "send" && c.chatId === "2002");
+    expect(b && b.op === "send" && b.text).toContain("/d/buyer-tok");
+    expect(b && b.op === "send" && JSON.stringify(b)).not.toContain("seller-tok");
+  });
+
+  it("deal_invite: only the creator gets the new share link with the invite, never the other side's token", async () => {
+    seedDeal("service");
+    run(k.ctx.db, "UPDATE deals SET status = 'offered', buyer_tg_id = NULL, invite_code = 'invite-code-7xxxxxxxxx' WHERE id = 7");
+    queueRaw("deal_invite", { dealId: 7 });
+    expect(await deliverOutbox(k.ctx)).toBe(1);
+    const s = k.tg.calls.find((c) => c.op === "send" && c.chatId === "1001");
+    expect(s && s.op === "send" && s.text).toContain("start=d_invite-code-7xxxxxxxxx");
+    expect(s && s.op === "send" && JSON.stringify(s)).not.toContain("buyer-tok");
+    expect(k.tg.calls.filter((c) => c.op === "send")).toHaveLength(1);
+  });
+
+  it("deal_relinked and deal_invite are OutboxMsg kinds: enqueued like any other, both render", async () => {
+    seedDeal("service");
+    run(k.ctx.db, "UPDATE deals SET status = 'offered', invite_code = 'invite-code-7xxxxxxxxx' WHERE id = 7");
+    enqueue(k.ctx, { kind: "deal_relinked", dealId: 7, role: "seller" });
+    enqueue(k.ctx, { kind: "deal_invite", dealId: 7 });
+    // the stored rows match what the migration writes
+    expect(outbox().map((r) => [r.kind, r.payload])).toEqual([["deal_relinked", JSON.stringify({ dealId: 7, role: "seller" })], ["deal_invite", JSON.stringify({ dealId: 7 })]]);
+    expect(await deliverOutbox(k.ctx)).toBe(2);
+    const toSeller = k.tg.sentTo("1001");
+    expect(toSeller).toHaveLength(2);
+    expect(toSeller[0]).toContain("/d/seller-tok"); // relinked: the seller's own new page
+    expect(toSeller[1]).toContain("start=d_invite-code-7xxxxxxxxx"); // invite: the creator's new share link
+    expect(JSON.stringify(k.tg.calls)).not.toContain("buyer-tok");
+    expect(outbox().map((r) => [r.sent_at !== null, r.last_error])).toEqual([[true, null], [true, null]]);
+  });
+
+  it("a row of an unknown kind is closed with 'unknown kind' and sends nothing", async () => {
+    seedDeal(); seedPass();
+    queueRaw("deal_from_the_future", { dealId: 7 }); queueRaw("pass_from_the_future", { passId: 1 }); queueRaw("mystery", {});
+    expect(await deliverOutbox(k.ctx)).toBe(0);
+    expect(k.tg.calls).toHaveLength(0);
+    expect(outbox().map((r) => [r.sent_at !== null, r.last_error])).toEqual([[true, "unknown kind"], [true, "unknown kind"], [true, "unknown kind"]]);
+  });
+
+  it("deal_invite for an offer that is no longer open sends nothing", async () => {
+    seedDeal("service");
+    run(k.ctx.db, "UPDATE deals SET invite_code = 'invite-code-7xxxxxxxxx' WHERE id = 7");
+    queueRaw("deal_invite", { dealId: 7 });
+    expect(await deliverOutbox(k.ctx)).toBe(0);
+    expect(k.tg.calls).toHaveLength(0);
+    expect(outbox()[0]!.sent_at).not.toBeNull();
+  });
 });

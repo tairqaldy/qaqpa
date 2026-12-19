@@ -1,14 +1,19 @@
 // HTTP API (Hono). Exact shapes of docs/spec/api-contract.md; the web app reaches it through its /api/* proxy.
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Ctx } from "@qaqpa/core/ports";
+import type { HealthDTO, PublicHealthDTO } from "@qaqpa/core/dto";
 import { AppError } from "@qaqpa/core/common";
+import { dealsAcceptedWithoutTelegram } from "@qaqpa/core/db";
 import { kztToTiyn } from "@qaqpa/core/money";
 import * as passes from "@qaqpa/core/passes";
 import * as deals from "@qaqpa/core/deals";
 import * as ledger from "@qaqpa/core/ledger";
 import * as esep from "@qaqpa/core/esep";
+import { openDemoDeal } from "../demo.ts";
 
 const fail = (code: ConstructorParameters<typeof AppError>[0], message: string) => new AppError(code, message);
 const err = (code: string, message: string) => ({ error: { code, message } });
@@ -18,6 +23,10 @@ const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM");
 const Range = z.object({ from: Date10, to: Date10 });
 const EsepIn = Range.extend({ regime: z.enum(["self_employed", "simplified", "general"]), lang: z.enum(["ru", "en", "kk"]) });
 const Periods = z.number().int().min(1).max(120);
+const ZecAmount = z.string().regex(/^\d{1,8}(\.\d{1,8})?$/, "Use ZEC like 0.05");
+
+/** Largest request body the API reads; every real body is well under 2 KB. */
+export const MAX_BODY_BYTES = 16 * 1024;
 
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const r = schema.safeParse(data);
@@ -34,17 +43,32 @@ async function body(c: Context, optional = false): Promise<unknown> {
   try { return JSON.parse(text); } catch { throw fail("invalid", "Body is not valid JSON"); }
 }
 
-function clientIp(c: Context): string {
-  const xff = c.req.header("x-forwarded-for");
-  if (xff) { const first = xff.split(",")[0]?.trim(); if (first) return first; }
-  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
-  return env?.incoming?.socket?.remoteAddress ?? "unknown";
+/**
+ * Rate-limit key. By default the TCP peer: X-Forwarded-For is written by the client and would let anyone
+ * pick a fresh key per request. With TRUST_PROXY=1 (the API is reachable only through our own proxy) the key
+ * is the LAST X-Forwarded-For value, the hop that proxy appended; earlier values are still client-supplied.
+ */
+export function clientIp(c: Context, trustProxy: boolean): string {
+  if (trustProxy) {
+    const last = (c.req.header("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean).at(-1);
+    if (last) return last;
+  }
+  try {
+    return getConnInfo(c).remote.address ?? "unknown";
+  } catch {
+    return "unknown"; // no Node socket (app.request in tests)
+  }
 }
 
 /** Fixed-window counter per key, in memory. */
 class Limiter {
   private hits = new Map<string, { start: number; n: number }>();
   constructor(private now: () => number, private max: number, private windowSec = 60) {}
+  /** True when the key has used up its window (max hits counted), without counting a new one. */
+  full(key: string): boolean {
+    const h = this.hits.get(key);
+    return !!h && this.now() - h.start < this.windowSec && h.n >= this.max;
+  }
   /** Count one hit; true while within the limit. */
   hit(key: string): boolean {
     const t = this.now();
@@ -57,6 +81,17 @@ class Limiter {
     h.n++;
     return h.n <= this.max;
   }
+}
+
+/** GET /api/health for anyone: whether each part works, never balances or credit (those are admin-only). */
+export type PublicHealth = PublicHealthDTO;
+export function publicHealth(h: HealthDTO): PublicHealth {
+  return {
+    testnet: h.testnet, demo: h.demo, network: h.network,
+    zecd: { ok: h.zecd.ok, height: h.zecd.height, lag: h.zecd.lag },
+    escrow: h.escrow ? { ok: h.escrow.ok } : null,
+    overpay: { ok: h.overpay.ok },
+  };
 }
 
 function adminOk(ctx: Ctx, header: string | undefined): boolean {
@@ -80,10 +115,12 @@ export function createApp(ctx: Ctx): Hono {
     c.header("Cache-Control", "no-store");
   });
 
-  // Rate limits: POST /api/passes 10/min, every other POST 30/min, per client IP.
+  const ipOf = (c: Context) => clientIp(c, ctx.cfg.TRUST_PROXY);
+
+  // Rate limits: POST /api/passes 10/min, every other POST 30/min (demo routes included), per client IP.
   app.use("/api/*", async (c, next) => {
     if (c.req.method === "POST") {
-      const ip = clientIp(c);
+      const ip = ipOf(c);
       const isPass = c.req.path === "/api/passes";
       const ok = isPass ? passPostLimit.hit(ip) : postLimit.hit(ip);
       if (!ok) return c.json(err("rate_limited", "Too many requests, try again in a minute"), 429);
@@ -91,10 +128,19 @@ export function createApp(ctx: Ctx): Hono {
     await next();
   });
 
+  // Body size: refused with 413 from Content-Length, or while streaming once it passes the limit.
+  app.use("/api/*", bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => c.json(err("too_large", "Request body is too large"), 413),
+  }));
+
+  // The failure limit is checked first: once an address has 30 failed tries in the window, every admin request
+  // from it is refused until the window ends, the right token included, so a guess that lands is not let in.
   app.use("/api/admin/*", async (c, next) => {
-    const ip = clientIp(c);
+    const ip = ipOf(c);
+    if (authFailLimit.full(ip)) return c.json(err("rate_limited", "Too many requests, try again in a minute"), 429);
     if (!adminOk(ctx, c.req.header("authorization"))) {
-      if (!authFailLimit.hit(ip)) return c.json(err("rate_limited", "Too many requests, try again in a minute"), 429);
+      authFailLimit.hit(ip);
       return c.json(err("unauthorized", "Admin token required"), 401);
     }
     await next();
@@ -113,7 +159,14 @@ export function createApp(ctx: Ctx): Hono {
   app.notFound((c) => c.json(err("not_found", "Not found"), 404));
 
   // ------------------------------------------------------------ public: plans, passes, health
-  app.get("/api/health", async (c) => c.json(await ledger.health(ctx)));
+  // Public health: ok flags, network, zecd height and lag. Balances and the Overpay credit are in /api/admin/health.
+  // Cached for 15 s, so a public GET loop cannot keep zecd and Overpay busy.
+  let healthCache: { at: number; v: Promise<PublicHealth> } | null = null;
+  app.get("/api/health", async (c) => {
+    const now = Date.now();
+    if (!healthCache || now - healthCache.at > 15_000) healthCache = { at: now, v: ledger.health(ctx).then(publicHealth) };
+    try { return c.json(await healthCache.v); } catch (e) { healthCache = null; throw e; }
+  });
   app.get("/api/plans", (c) => c.json(passes.listPlans(ctx)));
   app.get("/api/plans/:slug", (c) => {
     const p = passes.getPlan(ctx, c.req.param("slug"));
@@ -172,8 +225,12 @@ export function createApp(ctx: Ctx): Hono {
 
   // ------------------------------------------------------------ demo (DEMO_MODE only)
   app.post("/api/demo/simulate", async (c) => {
-    const b = parse(z.object({ token: z.string().min(1).max(128), zec: z.string().regex(/^\d{1,8}(\.\d{1,8})?$/).optional() }), await body(c));
+    const b = parse(z.object({ token: z.string().min(1).max(128), zec: ZecAmount.optional() }), await body(c));
     return c.json(passes.simulatePassPayment(ctx, b.token, b.zec));
+  });
+  app.post("/api/demo/deals", async (c) => {
+    const b = parse(z.object({ kind: z.string().max(32).optional(), price: ZecAmount.optional() }), await body(c, true));
+    return c.json(await openDemoDeal(ctx, b));
   });
   app.post("/api/demo/deals/:token/simulate", async (c) => {
     const t = c.req.param("token");
@@ -183,6 +240,7 @@ export function createApp(ctx: Ctx): Hono {
   });
 
   // ------------------------------------------------------------ admin (Bearer ADMIN_TOKEN)
+  app.get("/api/admin/health", async (c) => c.json(await ledger.health(ctx)));
   app.get("/api/admin/summary", (c) => {
     const q = parse(z.object({ month: Month }), { month: c.req.query("month") });
     return c.json(ledger.summary(ctx, q.month));
@@ -231,13 +289,18 @@ export function createApp(ctx: Ctx): Hono {
       "Content-Disposition": `attachment; filename="qaqpa-ledger-${r.from}_${r.to}.csv"`,
     });
   });
-  app.get("/api/admin/deals", (c) => c.json(deals.listDealsAdmin(ctx)));
+  // acceptedWithoutTelegram: the invite migration found that side accepted on the web without Telegram (db.ts).
+  const adminDeals = () => {
+    const flagged = new Set(dealsAcceptedWithoutTelegram(ctx.db));
+    return deals.listDealsAdmin(ctx).map((d) => ({ ...d, acceptedWithoutTelegram: flagged.has(d.id) }));
+  };
+  app.get("/api/admin/deals", (c) => c.json(adminDeals()));
   app.post("/api/admin/deals/:id/resolve", async (c) => {
     const id = Number(c.req.param("id"));
     if (!Number.isSafeInteger(id) || id < 1) throw fail("invalid", "id: invalid deal id");
     const b = parse(z.object({ action: z.enum(["release", "refund", "retry_payout"]) }), await body(c));
     deals.resolveDispute(ctx, id, b.action);
-    return c.json(deals.listDealsAdmin(ctx).find((d) => d.id === id) ?? { id });
+    return c.json(adminDeals().find((d) => d.id === id) ?? { id });
   });
 
   return app;

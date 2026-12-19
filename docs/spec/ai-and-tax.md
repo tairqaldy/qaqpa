@@ -1,6 +1,8 @@
 # Esep: AI accountant and Kazakh tax rules
 
-Owner: Dameli (prompts, tax rules, texts), with Tair (Overpay integration). Requirements: F-ESEP-1…8 in [tz.md](tz.md). The sources for the tax facts are in [research/kazakhstan-context.md §4.3](../research/kazakhstan-context.md). **UNVERIFIED** marks what we couldn't confirm.
+> Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
+
+Owner: Dameli (prompts, tax rules, texts), with Tair (Overpay integration). Notes marked *As built* say where the code differs. Requirements: F-ESEP-1…8 in [tz.md](tz.md). The sources for the tax facts are in our Kazakhstan research notes, §4.3 (private); the public sources are linked in the table in §2. **UNVERIFIED** marks what we couldn't confirm.
 
 ## 1. What Esep does and doesn't do
 
@@ -13,7 +15,7 @@ Owner: Dameli (prompts, tax rules, texts), with Tair (Overpay integration). Requ
 
 **Doesn't:**
 - give legal or tax advice. Every output says "draft for your accountant";
-- see addresses, transaction ids, Telegram IDs or memos, unless the creator opts in for memos;
+- see addresses, transaction ids, Telegram IDs or memos (there is no opt-in);
 - compute numbers in the model. The model copies them, and the code checks it did.
 
 ## 2. Tax rules as data (`packages/core/src/tax-kz.ts`)
@@ -65,7 +67,7 @@ The payload is built by `buildEsepPayload(period, regime, lang)`. The dashboard 
 }
 ```
 
-Never in the payload: addresses, txids, address indexes, pass tokens, Telegram IDs or usernames, memos (unless the creator opts in), the server URL, or the creator's name.
+Never in the payload: addresses, txids, address indexes, pass tokens, Telegram IDs or usernames, memos, the server URL, or the creator's name. *As built:* the plan name is the channel's title, so the model can tell which channel the income comes from.
 
 ## 4. Prompt
 
@@ -83,7 +85,7 @@ Rules:
 6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.
 ```
 
-User message: the payload JSON, nothing else. Settings: `max_tokens` 900, `authorizationCents` = `OVERPAY_MAX_CENTS_PER_CALL` (5).
+User message: the payload JSON, nothing else. Settings: `max_tokens` 900, `authorizationCents` = `OVERPAY_MAX_CENTS_PER_CALL` (5). *As built:* `max_tokens` is 4000 for Esep, 3000 for deal terms and 2500 for a dispute summary (`packages/core/src/overpay.ts`), because gpt-5-mini spends part of the cap on hidden reasoning; a live deal-terms call at 1500 returned nothing.
 
 ## 5. Output schema and checks (`packages/core/src/esep.ts`)
 
@@ -100,7 +102,7 @@ const EsepReport = z.object({
 ```
 
 1. Parse the JSON, falling back to the first `{…}` block. Validate with zod.
-2. **Number check:** `tax.base_kzt === computed.income_kzt` and `tax.tax_kzt === computed.tax_kzt`. Also, every number in `highlights` and `summary` that looks like ₸ must appear somewhere in the payload.
+2. **Number check:** `tax.base_kzt === computed.income_kzt` and `tax.tax_kzt === computed.tax_kzt`. Also, every number in `highlights` and `summary` that looks like ₸ must appear somewhere in the payload. *As built* (`checkEsepNumbers`): a tenge amount is a number next to ₸, KZT, тг, тенге or теңге, and the check reads `headline`, `summary`, `highlights` and `tax.explanation`. `flags` and `next_steps` are not checked.
 3. On failure, retry once with: "Your numbers did not match `computed`. Copy them exactly." If it fails again, render the deterministic template (the code's numbers plus fixed text) and label it "AI explanation unavailable".
 4. Store `ai_runs` with `cost_cents = charged_cents`, the payload's SHA-256 and the output.
 
@@ -108,13 +110,15 @@ const EsepReport = z.object({
 
 | Item | Number |
 | --- | --- |
-| gpt-5-mini via Overpay | $0.25 / $2.00 per million input/output tokens, plus 20% markup ([overpay.md §3](../research/overpay.md)) |
+| gpt-5-mini via Overpay | $0.25 / $2.00 per million input/output tokens, plus 20% markup (our Overpay research notes, §3, private) |
 | One Esep report (≈ 2,000 tokens in, 700 out) | ≈ $0.0023 |
 | One "Ask the channel" answer (P1, ≈ 6,000 in, 500 out) | ≈ $0.003 |
 | One 2,000 ₸ pass at today's price | 0.00633 ZEC ≈ $4.30 |
 | AI cost per member per month, with a weekly report plus 100 questions | ≈ $0.31, about **7% of revenue** |
 | AI cost per member per month, with reports only | < 0.1% of revenue |
 | The $50 claimed credits | ≈ 20,000 reports |
+
+*As built:* six live calls on 19 Dec cost 3.39 ¢ in all, failures included: Esep runs cost 0 ¢, 1.33 ¢, 0.64 ¢ and 0.63 ¢, and deal-terms runs 0.45 ¢ and 0.34 ¢ ([../api-examples/overpay-live-runs.json](../api-examples/overpay-live-runs.json)). A passing Esep report costs about 0.64 ¢, nearly three times the estimate above, because of the hidden reasoning tokens.
 
 The dashboard tile "AI spend vs revenue" shows the real `charged_cents` sum against revenue in USD and ₸, so the Overpay judges see the business cover its own costs. P1: a "Top up AI" QR for the Overpay allowance address, so revenue in ZEC flows straight back into credits.
 
@@ -131,7 +135,7 @@ The dashboard tile "AI spend vs revenue" shows the real `charged_cents` sum agai
 - Report disclaimer in RU, EN and KZ. Kazakh is to be written or checked by a native speaker, not machine-translated.
 - Bot messages: the join-request DM, welcome, reminders (3 days, 1 day), the grace notice and the removal notice. RU and EN for P0, KZ for P1.
 - The accountant guide (F-ESEP-6): how to export a UIVK in Zingo, what it shows (all incoming payments of that account, forever, with no revocation) and what it doesn't (spending, payer identity).
-- The checkout FAQ: how to get ZEC in Kazakhstan (buy USDT on a licensed exchange → swap to ZEC in Zodl; [kazakhstan-context.md §2.3](../research/kazakhstan-context.md)); why there's no account; what the creator sees.
+- The checkout FAQ: how to get ZEC in Kazakhstan (buy USDT on a licensed exchange → swap to ZEC in Zodl; our Kazakhstan research notes, §2.3, private); why there's no account; what the creator sees.
 - Deal texts (Kepil): the terms card, the acceptance message, "why we need your refund address", the ownership-transfer steps, the release and refund notices, and the custody warning ("testnet demo; Kepil holds the money until the deal ends").
 
 ## 9. AI in deals (Kepil, [deals.md](deals.md))
@@ -162,7 +166,7 @@ The dashboard tile "AI spend vs revenue" shows the real `charged_cents` sum agai
   - `asset_ref` must match `^@[A-Za-z0-9_]{5,32}$` for the Telegram kinds.
   - The price must be within the caps (F-DEAL-13).
   - If `missing` isn't empty, the bot asks the question and doesn't show Accept.
-- Cost: about 600 tokens in and 150 out, so ≈ $0.0005 with the markup; two calls a deal at most.
+- Cost: about 600 tokens in and 150 out, so ≈ $0.0005 with the markup; two calls a deal at most. *As built:* the passing live call cost 0.34 ¢ (≈ $0.0034), mostly reasoning tokens. Drafts are capped at 3 per conversation and 6 per user per hour, and all deal drafts stop once the AI runs of the last hour reach `AI_MAX_CENTS_PER_HOUR` (100 ¢).
 
 **Dispute summary (P1).** Input: the terms, the timeline (state changes with times, the bot's ownership checks, "delivered" notes) and each side's text, up to 1,000 characters. Output: `{ "facts": [...], "buyer_says": "...", "seller_says": "...", "unclear": [...] }`. There is **no verdict field**: the operator decides. The prompt says to quote, not judge. Cost ≈ $0.002.
 

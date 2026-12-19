@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -13,7 +14,82 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// ---------------------------------------------------------------- migrations
+// CREATE TABLE IF NOT EXISTS never adds a column to a database made by an older schema.sql. These steps run at
+// every start, check before they change anything, only add columns and indexes, and never delete a row.
+function migrate(db: Db): void {
+  const dealCols = all<{ name: string }>(db, "PRAGMA table_info(deals)").map((c) => c.name);
+  if (!dealCols.includes("invite_code")) {
+    try { db.exec("ALTER TABLE deals ADD COLUMN invite_code TEXT"); } catch (e) {
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e; // another process added it first
+    }
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS deals_invite_code ON deals(invite_code)");
+  migrateDealInvites(db);
+}
+
+const FINAL_DEAL_STATUSES = ["cancelled", "expired", "released", "refunded"];
+
+/**
+ * Deals made before invite codes sent the creator the other side's own token as the share link, so the creator
+ * could act for that side over HTTP. Each such row gets an invite code, and the other side gets a new token: the
+ * copy the creator holds stops working. The creator's own token does not change.
+ * - The other side already opened the link (its Telegram id is bound): the old link becomes the invite code, so it
+ *   keeps working for that account only, and that account is sent its new page link if the deal is still running.
+ * - Nobody opened it yet: the old link stops working. While the deal is still an open offer, the creator is sent
+ *   a new link for the other side. A side accepted on the web without Telegram cannot be told apart from the
+ *   creator, so it keeps its address and the timers but loses its page; the event note marks it for the operator.
+ * Idempotent: only rows with no invite code are touched, and each gets one.
+ */
+function migrateDealInvites(db: Db): void {
+  const rows = all<{ id: number; created_by: string; seller_token: string; buyer_token: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; status: string }>(db,
+    "SELECT id, created_by, seller_token, buyer_token, seller_tg_id, buyer_tg_id, seller_accepted, buyer_accepted, status FROM deals WHERE invite_code IS NULL");
+  if (rows.length === 0) return;
+  const newToken = () => randomBytes(16).toString("base64url"); // same strength as common.ts newToken (no import: common.ts imports this file)
+  const now = Math.floor(Date.now() / 1000);
+  const outbox = (kind: string, payload: Record<string, unknown>) =>
+    run(db, "INSERT INTO outbox(kind, payload, created_at) VALUES (?, ?, ?)", kind, JSON.stringify(payload), now);
+  tx(db, () => {
+    for (const r of rows) {
+      const other = r.created_by === "buyer" ? "seller" : "buyer";
+      const claimed = (other === "seller" ? r.seller_tg_id : r.buyer_tg_id) !== null;
+      const otherAccepted = (other === "seller" ? r.seller_accepted : r.buyer_accepted) === 1;
+      const oldToken = other === "seller" ? r.seller_token : r.buyer_token;
+      const changed = run(db, `UPDATE deals SET invite_code = ?, ${other}_token = ? WHERE id = ? AND invite_code IS NULL`,
+        claimed ? oldToken : newToken(), newToken(), r.id).changes === 1;
+      if (!changed) continue;
+      const open = !FINAL_DEAL_STATUSES.includes(r.status);
+      if (claimed && open) outbox("deal_relinked", { dealId: r.id, role: other });
+      else if (!claimed && r.status === "offered" && !otherAccepted) outbox("deal_invite", { dealId: r.id });
+      const note = claimed ? "claimed" : otherAccepted && open ? "accepted_without_telegram" : "unclaimed";
+      run(db, "INSERT INTO events(ts, type, deal_id, data) VALUES (?, 'invite_migrated', ?, ?)", now, r.id, JSON.stringify({ note }));
+    }
+  });
+}
+
+/**
+ * Ids of the deals the invite migration marked "accepted_without_telegram": that side kept its address and the timers
+ * but lost its page link, and only the operator can reach it. `openOnly`: only those not yet in a final status.
+ */
+export function dealsAcceptedWithoutTelegram(db: Db, opts: { openOnly?: boolean } = {}): number[] {
+  const open = opts.openOnly ? ` AND d.status NOT IN (${FINAL_DEAL_STATUSES.map(() => "?").join(",")})` : "";
+  return all<{ id: number }>(db,
+    `SELECT DISTINCT d.id AS id FROM events e JOIN deals d ON d.id = e.deal_id
+     WHERE e.type = 'invite_migrated' AND json_extract(e.data, '$.note') = 'accepted_without_telegram'${open} ORDER BY d.id`,
+    ...(opts.openOnly ? FINAL_DEAL_STATUSES : [])).map((r) => r.id);
+}
+
+/** Startup report for the operator: one warning listing the open deals above, deal ids only (no tokens, no addresses). */
+export function reportDealsAcceptedWithoutTelegram(db: Db, log: { warn(msg: string, data?: Record<string, unknown>): void }): number[] {
+  const ids = dealsAcceptedWithoutTelegram(db, { openOnly: true });
+  if (ids.length > 0) {
+    log.warn("invite migration: these open deals had a side accepted on the web without Telegram; it lost its page link, reach it through the operator", { dealIds: ids });
+  }
+  return ids;
 }
 
 let depth = 0;

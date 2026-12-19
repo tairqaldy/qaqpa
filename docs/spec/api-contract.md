@@ -1,6 +1,8 @@
 # API contract: the types web, worker and core share
 
-Version 1, Sat 19 Dec 2026, 16:30. Owner: Tair. **Change only through an issue labelled `contract`, reviewed by Tair**, because Amina's screens, Dameli's bot and Tair's core all build against it at the same time.
+> Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
+
+Owner: Tair. **Change only through an issue labelled `contract`, reviewed by Tair**, because Amina's screens, Dameli's bot and Tair's core all build against it at the same time. Notes marked *As built* say where the code differs. Real responses from the demo are in [../api-examples](../api-examples).
 
 This is the content of `packages/core/src/dto.ts` in the code repo, plus example responses. Amina builds every screen against these fixtures first (mock first, [plan.md §3](plan.md)), and swaps in the real API when it lands. Endpoints are listed in [architecture.md §7](architecture.md) and [deals.md §9](deals.md).
 
@@ -10,7 +12,7 @@ This is the content of `packages/core/src/dto.ts` in the code repo, plus example
 - **Times** are ISO 8601 strings in UTC (`"2026-12-19T11:30:00Z"`). The UI shows Asia/Almaty time.
 - **Tokens** go in the URL path only (`/p/<token>`, `/d/<token>`), never in a query string.
 - Every response carries `testnet: boolean` and `demo: boolean`, so the UI can show the testnet and demo labels (F-DEMO-1).
-- Errors: HTTP status plus `{ "error": { "code": "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable", "message": string } }`.
+- Errors: HTTP status plus `{ "error": { "code": "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized" | "too_large", "message": string } }`. *As built,* the status for each code: `not_found` 404, `rate_limited` 429, `invalid` 400, `conflict` 409, `unavailable` 503, `unauthorized` 401, `too_large` 413 (body over 16 KB). An unexpected error returns 500 with code `unavailable`.
 
 ## 2. Types (`packages/core/src/dto.ts`)
 
@@ -67,7 +69,7 @@ export interface PassDTO extends Flags {
 export type DealKind = "tg_channel" | "service" | "tg_username";
 export type DealRole = "buyer" | "seller";
 export type DealStatus =
-  | "offered" | "cancelled" | "awaiting_payment" | "expired" | "funded"
+  | "offered" | "cancelled" | "awaiting_payment" | "expired" | "funded"   // as built: "funded" is never set
   | "awaiting_transfer" | "in_progress" | "delivered" | "verified" | "disputed"
   | "releasing" | "released" | "refunding" | "refunded";
 
@@ -145,11 +147,16 @@ export interface HealthDTO extends Flags {
   escrow: { ok: boolean; spendableZec: string; openDealsZec: string } | null;
   overpay: { ok: boolean; creditCents: number | null };
 }
+// As built: this full shape is GET /api/admin/health. The public GET /api/health returns
+// { testnet, demo, network, zecd: { ok, height, lag }, escrow: { ok } | null, overpay: { ok } };
+// lag is always null for now. Examples: docs/api-examples/health.json, admin-health.json.
 
 // The Esep report shape is defined in ai-and-tax.md §5 (EsepReport, validated with zod).
 ```
 
 ## 3. Example responses (copy into `apps/web/mocks/`)
+
+Addresses, links and txids marked `PLACEHOLDER` are examples, not real values.
 
 `GET /api/passes/:token`, waiting for payment:
 

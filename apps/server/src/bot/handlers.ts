@@ -1,34 +1,41 @@
 // Telegram update handlers as plain functions: (ctx, plain input). bot.ts wires grammY to them; tests call them with FakeTelegram.
 // Replies go through ctx.tg. Nothing here logs Telegram ids, addresses or tokens.
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
-import { AppError, links } from "@qaqpa/core/common";
-import { all, one, run } from "@qaqpa/core/db";
+import { AppError, links, sha256 } from "@qaqpa/core/common";
+import { all, kvGet, kvSet, one, run, tx } from "@qaqpa/core/db";
 import { dealFeeZat, tiynToKzt, zatToZec } from "@qaqpa/core/money";
 import { bindTelegram, createPass, getPassDTO, passByToken } from "@qaqpa/core/passes";
-import { acceptDeal, createDeal, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived, markDelivered, openDispute, type DealTerms } from "@qaqpa/core/deals";
+import { acceptDeal, claimInvite, createDeal, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived, markDelivered, openDispute, type DealTerms } from "@qaqpa/core/deals";
 import { draftDealTerms } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 
 const CONV_TTL_SEC = 30 * 60;
+/** New /deal conversations per Telegram user in any hour, kept in kv so a restart does not reset it. */
 const DEAL_LIMIT = 5;
 const DEAL_WINDOW_SEC = 3600;
+const DEAL_STARTS = { prefix: "dealstarts:", tag: "deal-starts:" };
+/** Each message in the "text" step is one paid AI draft: at most this many per /deal conversation… */
+const AI_DRAFTS_PER_CONV = 3;
+/** …and per Telegram user in any hour, kept in kv so a restart does not reset it. */
+const AI_DRAFTS_PER_HOUR = 6;
+const AI_DRAFTS = { prefix: "aidrafts:", tag: "deal-drafts:" };
 
 export interface Input { userId: string; chatId: string; langCode?: string }
 
 type Conv =
   | { step: "role"; at: number }
-  | { step: "text"; role: DealRole; text: string; at: number }
-  | { step: "confirm"; role: DealRole; terms: DealTerms; at: number }
+  | { step: "text"; role: DealRole; text: string; drafts: number; at: number }
+  | { step: "confirm"; role: DealRole; terms: DealTerms; drafts: number; at: number }
   | { step: "address"; role: DealRole; terms: DealTerms; at: number }
   | { step: "accept_address"; token: string; at: number };
 
-interface State { convs: Map<string, Conv>; rate: Map<string, number[]> }
+interface State { convs: Map<string, Conv> }
 const states = new WeakMap<object, State>();
 function state(ctx: Ctx): State {
   let s = states.get(ctx.db);
-  if (!s) { s = { convs: new Map(), rate: new Map() }; states.set(ctx.db, s); }
+  if (!s) { s = { convs: new Map() }; states.set(ctx.db, s); }
   return s;
 }
 
@@ -128,7 +135,7 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
       ]);
       return;
     }
-    if (param.startsWith("d_")) { await showDealOffer(ctx, i, param.slice(2)); return; }
+    if (param.startsWith("d_")) { await openDealLink(ctx, i, param.slice(2)); return; }
 
     const bound = await bindTelegram(ctx, param, { userId: i.userId, chatId: i.chatId });
     const row = one<{ title: string }>(ctx.db, "SELECT plans.title AS title FROM passes JOIN plans ON plans.id = passes.plan_id WHERE passes.id = ?", bound.passId);
@@ -142,15 +149,31 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
 }
 
 // ---------------------------------------------------------------- deals: opening a link
-/** Checks that this Telegram user may act for the side the token belongs to. Throws AppError("unauthorized"). */
-function side(ctx: Ctx, token: string, userId: string, o: { role?: DealRole; mustBeBound?: boolean } = {}) {
+/**
+ * Checks that this Telegram user holds the side the token belongs to. Every side is bound to one account: the
+ * creator's when the deal is made, the other side's when it opens the invite. Throws AppError("unauthorized").
+ */
+function side(ctx: Ctx, token: string, userId: string, role?: DealRole) {
   const r = dealByToken(ctx, token);
   if (!r) throw new AppError("not_found", "Deal not found");
-  if (o.role && r.role !== o.role) throw new AppError("unauthorized", "Wrong side");
+  if (role && r.role !== role) throw new AppError("unauthorized", "Wrong side");
   const mine = r.role === "seller" ? r.deal.seller_tg_id : r.deal.buyer_tg_id;
-  const theirs = r.role === "seller" ? r.deal.buyer_tg_id : r.deal.seller_tg_id;
-  if (mine ? mine !== userId : (o.mustBeBound || theirs === userId)) throw new AppError("unauthorized", "Not your side");
+  if (mine === null || mine !== userId) throw new AppError("unauthorized", "Not your side");
   return r;
+}
+
+/**
+ * "d_<code>" from a share link. The code is the deal's single-use invite: the first account other than the creator
+ * takes the side and is sent its own page and buttons here, in its private chat. The creator, a second account and
+ * a closed offer are refused. A code that is not an invite is treated as the user's own side token.
+ */
+async function openDealLink(ctx: Ctx, i: Input, code: string): Promise<void> {
+  const lang = lg(ctx, i);
+  const c = claimInvite(ctx, code, i.userId);
+  if (!c) { await showDealOffer(ctx, i, code); return; }
+  if ("token" in c) { await showDealOffer(ctx, i, c.token); return; } // claimed now, or already this account's side
+  const key: TextKey = c.status === "own_deal" ? "deal.invite_own" : c.status === "used" ? "deal.invite_used" : "deal.invite_closed";
+  await say(ctx, i.chatId, t(lang, key, { id: c.dealId }));
 }
 
 async function showDealOffer(ctx: Ctx, i: Input, token: string): Promise<void> {
@@ -180,12 +203,8 @@ export async function handleWelcomeCallback(ctx: Ctx, i: Input & { data: string 
 export async function handleDealCommand(ctx: Ctx, i: Input): Promise<void> {
   clearSetup(ctx, i.userId);
   const lang = lg(ctx, i);
-  const s = state(ctx);
-  const now = ctx.clock.now();
-  const recent = (s.rate.get(i.userId) ?? []).filter((x) => x > now - DEAL_WINDOW_SEC);
-  if (recent.length >= DEAL_LIMIT) { s.rate.set(i.userId, recent); await say(ctx, i.chatId, t(lang, "deal.rate_limited")); return; }
-  s.rate.set(i.userId, [...recent, now]);
-  s.convs.set(i.userId, { step: "role", at: now });
+  if (!takeHourlySlot(ctx, DEAL_STARTS, i.userId, DEAL_LIMIT)) { await say(ctx, i.chatId, t(lang, "deal.rate_limited")); return; }
+  state(ctx).convs.set(i.userId, { step: "role", at: ctx.clock.now() });
   await say(ctx, i.chatId, t(lang, "deal.ask_role"), [[btn(t(lang, "btn.seller"), "n:role:seller"), btn(t(lang, "btn.buyer"), "n:role:buyer")]]);
 }
 
@@ -193,6 +212,26 @@ export async function handleCancel(ctx: Ctx, i: Input): Promise<void> {
   state(ctx).convs.delete(i.userId);
   clearSetup(ctx, i.userId);
   await say(ctx, i.chatId, t(lg(ctx, i), "deal.cancel_ok"));
+}
+
+/**
+ * One use for this user if the last hour holds fewer than `limit` (a refused try is not counted). kv value: the
+ * times, oldest first. The key is the prefix plus a hash of the Telegram id (never the id itself), and keys of this
+ * prefix whose newest time is over an hour old are removed. Survives a restart.
+ */
+function takeHourlySlot(ctx: Ctx, kind: { prefix: string; tag: string }, userId: string, limit: number): boolean {
+  const now = ctx.clock.now();
+  const since = now - DEAL_WINDOW_SEC;
+  return tx(ctx.db, () => {
+    // The digits after the last comma are the newest time.
+    run(ctx.db, "DELETE FROM kv WHERE substr(key, 1, ?) = ? AND CAST(substr(value, length(rtrim(value, '0123456789')) + 1) AS INTEGER) <= ?",
+      kind.prefix.length, kind.prefix, since);
+    const key = kind.prefix + sha256(`${kind.tag}${userId}`).slice(0, 32);
+    const recent = (kvGet(ctx.db, key) ?? "").split(",").map(Number).filter((x) => Number.isSafeInteger(x) && x > since);
+    if (recent.length >= limit) return false;
+    kvSet(ctx.db, key, [...recent, now].join(","));
+    return true;
+  });
 }
 
 function liveConv(ctx: Ctx, userId: string): Conv | "expired" | undefined {
@@ -215,17 +254,39 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
     const now = ctx.clock.now();
 
     if (conv.step === "text") {
+      // Every draft is a paid AI call: cap them per conversation and per user per hour, counted before the call.
+      if (conv.drafts >= AI_DRAFTS_PER_CONV) {
+        s.convs.delete(i.userId);
+        await say(ctx, i.chatId, t(lang, "deal.ai_cap_conversation", { n: AI_DRAFTS_PER_CONV }));
+        return;
+      }
+      if (!takeHourlySlot(ctx, AI_DRAFTS, i.userId, AI_DRAFTS_PER_HOUR)) {
+        s.convs.delete(i.userId);
+        await say(ctx, i.chatId, t(lang, "deal.ai_cap_hour"));
+        return;
+      }
+      const drafts = conv.drafts + 1;
+      s.convs.set(i.userId, { ...conv, drafts, at: now });
       const text = (conv.text ? `${conv.text}\n` : "") + i.text.slice(0, 1000);
-      const d = await draftDealTerms(ctx, { text, role: conv.role, lang });
+      let d: Awaited<ReturnType<typeof draftDealTerms>>;
+      try {
+        d = await draftDealTerms(ctx, { text, role: conv.role, lang });
+      } catch (e) {
+        // The server-wide AI budget for this hour is spent: end the conversation, like the per-user cap.
+        if (!(e instanceof AppError && e.code === "rate_limited")) throw e;
+        s.convs.delete(i.userId);
+        await say(ctx, i.chatId, e.message);
+        return;
+      }
       const ready = d.missing.length === 0 && d.kind && d.what && d.priceZat != null && d.deliverBy != null && d.acceptance;
       if (!ready) {
-        s.convs.set(i.userId, { ...conv, text, at: now });
+        s.convs.set(i.userId, { ...conv, text, drafts, at: now });
         const questions = d.missing.length ? d.missing.map((q) => `• ${q}`).join("\n") : "• ?";
         await say(ctx, i.chatId, t(lang, "deal.missing", { questions }));
         return;
       }
       const terms: DealTerms = { kind: d.kind!, assetRef: d.assetRef, what: d.what!, priceZat: d.priceZat!, deliverBy: d.deliverBy!, acceptance: d.acceptance!, lang };
-      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, at: now });
+      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now });
       const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
       await say(ctx, i.chatId,
         t(lang, "deal.terms_card", { what: terms.what, price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
@@ -237,10 +298,10 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       const address = i.text.trim();
       const r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, terms: conv.terms, address });
       s.convs.delete(i.userId);
-      const otherToken = conv.role === "seller" ? r.buyerToken : r.sellerToken;
+      // The share link carries the single-use invite, never the other side's token.
       const ownToken = conv.role === "seller" ? r.sellerToken : r.buyerToken;
       await say(ctx, i.chatId,
-        t(lang, "deal.created_share", { id: r.dealId, shareLink: links.botStart(ctx, `d_${otherToken}`), pageLink: links.deal(ctx, ownToken) }) + `\n\n${t(lang, "deal.custody_warning")}`,
+        t(lang, "deal.created_share", { id: r.dealId, shareLink: links.botStart(ctx, `d_${r.inviteCode}`), pageLink: links.deal(ctx, ownToken) }) + `\n\n${t(lang, "deal.custody_warning")}`,
         [[{ text: t(lang, "btn.deal_page"), url: links.deal(ctx, ownToken) }]]);
       return;
     }
@@ -264,10 +325,10 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
     const now = ctx.clock.now();
     const [, action, arg] = i.data.split(":");
     if (action === "role" && conv.step === "role" && (arg === "buyer" || arg === "seller")) {
-      s.convs.set(i.userId, { step: "text", role: arg, text: "", at: now });
+      s.convs.set(i.userId, { step: "text", role: arg, text: "", drafts: 0, at: now });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "edit" && conv.step === "confirm") {
-      s.convs.set(i.userId, { step: "text", role: conv.role, text: "", at: now });
+      s.convs.set(i.userId, { step: "text", role: conv.role, text: "", drafts: conv.drafts, at: now });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "ok" && conv.step === "confirm") {
       s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now });
@@ -298,19 +359,19 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
         return;
       }
       case "dlv": {
-        side(ctx, token, i.userId, { role: "seller", mustBeBound: true });
+        side(ctx, token, i.userId, "seller");
         markDelivered(ctx, token);
         await say(ctx, i.chatId, t(lang, "deal.delivered_ack"));
         return;
       }
       case "rcv": {
-        side(ctx, token, i.userId, { role: "buyer", mustBeBound: true });
+        side(ctx, token, i.userId, "buyer");
         confirmReceived(ctx, token);
         await say(ctx, i.chatId, t(lang, "deal.thanks"));
         return;
       }
       case "prb": {
-        side(ctx, token, i.userId, { role: "buyer", mustBeBound: true });
+        side(ctx, token, i.userId, "buyer");
         openDispute(ctx, token);
         await say(ctx, i.chatId, t(lang, "deal.problem_ack"));
         return;

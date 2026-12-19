@@ -13,6 +13,9 @@ export const ConfigSchema = z.object({
   PUBLIC_BASE_URL: str("http://localhost:3100"), // the web app: links in bot messages point here
   API_PORT: int(3101),
   API_HOST: str("127.0.0.1"),
+  // 1 only when the API is reachable solely through our own proxy that appends the client to X-Forwarded-For:
+  // rate limits then key on that last hop. Default: the TCP peer address; X-Forwarded-For is ignored.
+  TRUST_PROXY: bool,
   ADMIN_TOKEN: str(""),
   CREATOR_TG_ID: str(""), // optional: only this Telegram id may set up paid channels through the bot
   DATABASE_PATH: str("./data/qaqpa.db"),
@@ -31,6 +34,7 @@ export const ConfigSchema = z.object({
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
   OVERPAY_MODEL: str("openai/gpt-5-mini"),
   OVERPAY_MAX_CENTS_PER_CALL: int(5),
+  AI_MAX_CENTS_PER_HOUR: int(100), // global cap on AI spend (ai_runs.cost_cents) in any hour; deal drafts stop above it
 
   DEFAULT_LANG: z.enum(["ru", "en", "kk"]).default("ru"),
 
@@ -45,7 +49,7 @@ export const ConfigSchema = z.object({
   ESCROW_MAX_OPEN_ZAT: int(300000000),
   ESCROW_PAY_WINDOW_SEC: int(3600),
   ESCROW_ACCEPT_WINDOW_SEC: int(172800),
-  ESCROW_SPEND_CONFS: int(10), // ZIP-315 default; lowered on testnet for the demo
+  ESCROW_SPEND_CONFS: int(10), // ZIP-315; zecd itself will not spend received notes earlier (checked on testnet). 3 only in demo mode with the in-memory wallet
   DATA_RETENTION_DAYS: int(30),
 
   POLL_INTERVAL_SEC: int(10),
@@ -57,6 +61,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const cfg = ConfigSchema.parse(env);
   if (!cfg.DEMO_MODE && cfg.ADMIN_TOKEN.length < 16) {
     throw new Error("ADMIN_TOKEN must be at least 16 characters unless DEMO_MODE=1");
+  }
+  // Kepil holds other people's money (custodial): it runs on testnet only.
+  if (cfg.NETWORK === "mainnet" && cfg.ESCROW_ENABLED) {
+    throw new Error("ESCROW_ENABLED=1 is refused with NETWORK=mainnet: Kepil escrow is custodial and runs on testnet only. Set ESCROW_ENABLED=0 for mainnet.");
   }
   return cfg;
 }

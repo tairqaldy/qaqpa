@@ -1,11 +1,10 @@
 // Writes real API responses from the demo world (fixed rates, fixed clock) to docs/api-examples/,
 // so the web app's mocks match the server exactly. Run: pnpm --filter @qaqpa/server examples
 import { mkdirSync, writeFileSync } from "node:fs";
-import { Hono } from "hono";
 import { makeTestKit } from "@qaqpa/core/testing";
 import { createFakeOverpay } from "@qaqpa/core/overpay";
 import { createApp } from "../src/http/app.ts";
-import { demoRoutes, seedDemo } from "../src/demo.ts";
+import { seedDemo } from "../src/demo.ts";
 import { jobList } from "../src/jobs/scheduler.ts";
 
 const out = new URL("../../../docs/api-examples/", import.meta.url);
@@ -14,9 +13,7 @@ mkdirSync(out, { recursive: true });
 const kit = makeTestKit();
 kit.ctx.ai = createFakeOverpay(); // the demo AI, so Esep shows a real report instead of the fallback
 await seedDemo(kit.ctx);
-const app = new Hono();
-app.route("/", demoRoutes(kit.ctx));
-app.route("/", createApp(kit.ctx));
+const app = createApp(kit.ctx);
 const jobs = jobList(kit.ctx);
 const run = async (n = 1) => { for (let i = 0; i < n; i++) for (const j of jobs) await j.run(); };
 const admin = { authorization: `Bearer ${kit.ctx.cfg.ADMIN_TOKEN}` };
@@ -36,7 +33,8 @@ function save(name: string, data: unknown) {
 }
 
 save("plans.json", await call("GET", "/api/plans"));
-save("health.json", await call("GET", "/api/health"));
+save("health.json", await call("GET", "/api/health")); // public: ok flags only
+save("admin-health.json", await call("GET", "/api/admin/health", undefined, admin)); // balances and Overpay credit
 
 // A pass through every state the checkout page shows.
 const { token } = await call("POST", "/api/passes", { planSlug: "insider" });

@@ -29,7 +29,7 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
   const z = client(ctx, wallet);
   if (!z) return { upserted: 0 };
   const key = `cursor:${wallet}`;
-  const { receipts, lastblock } = await z.listSinceBlock(kvGet(ctx.db, key), 3);
+  const { receipts, lastblock } = await z.listSinceBlock(kvGet(ctx.db, key), LIST_TARGET_CONFS);
   const now = ctx.clock.now();
   let upserted = 0;
   tx(ctx.db, () => {
@@ -67,7 +67,35 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
     }
     kvSet(ctx.db, key, lastblock);
   });
+  upserted += await refreshDeepConfirmations(ctx, wallet, z, receipts);
   return { upserted };
+}
+
+/** listsinceblock returns a transaction until it has this many confirmations; then the cursor is past it. */
+const LIST_TARGET_CONFS = 3;
+
+/**
+ * After LIST_TARGET_CONFS a receipt no longer comes back from listsinceblock, so its count would freeze.
+ * Escrow payouts wait for ESCROW_SPEND_CONFS (10), so those receipts are counted on with gettransaction.
+ * Seen on the live testnet on 19 Dec 2026: a Kepil deposit stayed at 4 confirmations and its payout never left.
+ * Only raises a count; reorgs are still handled by listsinceblock above.
+ */
+async function refreshDeepConfirmations(ctx: Ctx, wallet: Wallet, z: ZecdClient, batch: { txid: string; vout: number }[]): Promise<number> {
+  const need = wallet === "escrow" ? ctx.cfg.ESCROW_SPEND_CONFS : LIST_TARGET_CONFS;
+  if (need <= LIST_TARGET_CONFS) return 0;
+  const inBatch = new Set(batch.map((r) => `${r.txid}:${r.vout}`));
+  const rows = all<{ txid: string; vout: number; confirmations: number }>(ctx.db,
+    "SELECT txid, vout, confirmations FROM receipts WHERE wallet = ? AND simulated = 0 AND confirmations >= 1 AND confirmations < ? ORDER BY seen_at DESC LIMIT 20",
+    wallet, need);
+  let changed = 0;
+  for (const r of rows) {
+    if (inBatch.has(`${r.txid}:${r.vout}`)) continue;
+    const c = await z.txConfirmations(r.txid);
+    if (c === null || c <= r.confirmations) continue;
+    run(ctx.db, "UPDATE receipts SET confirmations = ? WHERE wallet = ? AND txid = ? AND vout = ? AND confirmations = ?", c, wallet, r.txid, r.vout, r.confirmations);
+    changed++;
+  }
+  return changed;
 }
 
 /** DEMO_MODE: insert a simulated receipt (confirmations 0, txid "sim-…", simulated = 1). */
