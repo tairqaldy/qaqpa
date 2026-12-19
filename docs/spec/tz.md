@@ -54,7 +54,7 @@ A creator sells time-limited access to a private Telegram channel. Subscribers p
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | **Passes and checkout** | | |
-| F-PASS-1 | Create a pass for a plan. It gets the next free address index above 1000 (in practice 1000 + the pass id, so the first pass gets 1001), its address, a random token (128-bit) and a 30-minute quote. *As built:* the token is stored as it is, not hashed, so the bot can send the link again. If the wallet was paid above this database's own indexes (a database reset), the next index is 1,001 above the highest paid one | P0 |
+| F-PASS-1 | Create a pass for a plan. It gets the next free address index above 1000 (in practice 1000 + the pass id, so the first pass gets 1001), its address, a random token (128-bit) and a 30-minute quote. *As built:* the token is stored as it is, not hashed, so the bot can send the link again. If a new database finds history in the wallet (a database reset), the next index is 1,001 above the highest paid one, or 1,001 above `ADDRESS_INDEX_OFFSET` if none was paid ([deploy.md](../deploy.md), section 5) | P0 |
 | F-PASS-2 | Checkout page shows the plan, price in ₸ and ZEC, a QR of the ZIP-321 URI, copy buttons for address and amount, an "Open in wallet" link and a live status | P0 |
 | F-PASS-3 | Status updates without a reload: waiting → payment seen (mempool) → confirmed (1 conf) → you're in | P0 |
 | F-PASS-4 | Pass page at a secret link: status, expiry, payments, and the renewal QR (same address, current price) | P0 |

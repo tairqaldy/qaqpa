@@ -22,9 +22,9 @@ Read next: [how it works](docs/how-it-works.md) (flows, money rules, state machi
 
 **How it works.** Three parts, one server.
 
-- **Passes.** A subscriber taps "Request to join" on a private channel. The bot sends them the price in tenge. "Pay right here" shows the exact ZEC amount, held for 30 minutes, and the pass's own shielded address, with copy buttons. The API also returns a ZIP-321 payment link for a web page or QR code; the web app is not in this commit (section 5). When the payment appears unconfirmed, the bot tells the subscriber it has seen it. At 1 confirmation the bot approves the join request. The pass expires, enters a grace period, and the bot removes the member if they do not renew.
+- **Passes.** A subscriber taps "Request to join" on a private channel. The bot sends them the price in tenge. "Pay right here" shows the exact ZEC amount, held for 30 minutes, and the pass's own shielded address, with copy buttons. The other button opens the pass page in the web app (section 5), with the same amount and address as a ZIP-321 QR code. When the payment appears unconfirmed, the bot tells the subscriber it has seen it. At 1 confirmation the bot approves the join request. The pass expires, enters a grace period, and the bot removes the member if they do not renew.
 - **Kepil deals.** Two people agree a deal in the bot (a channel sale or a service). The AI turns free text into a terms card, which the person confirms. The other side joins through a single-use invite link. The buyer pays into the deal's own escrow address and Kepil holds the money. For a channel sale the bot checks that the channel's owner changed to the buyer, then pays the seller the price minus a 1% fee. If the seller misses the deadline, the buyer is refunded. Each deal pays out once. Kepil holds other people's money, so it is testnet only: the server refuses to start with escrow switched on and `NETWORK=mainnet`.
-- **Esep.** The creator picks a month. The server computes totals, tenge values at the National Bank rate and the tax figures in code. Overpay's model (`openai/gpt-5-mini`) only writes the explanation in Kazakh, Russian or English. The server rejects an answer whose tax base or tax differs from the computed ones. It also reads the headline, summary, highlights and tax explanation for numbers that a tenge marker touches: ₸, KZT, tenge, тенге or теңге before or after the number, or тг after it. Each such number must be plain digits, or thousands split by one kind of separator (comma or space), with at most 2 decimals. Its value must be a number in the data the model was given, or that number rounded to whole tenge. The other end of a range joined by "to" or "до" is checked too; after an amount, "до" counts only if the marker came first, so "500 ₸ до 25.01" stays a date. After one retry the server shows a labelled report built from the code's numbers. Numbers without a marker, flags, next steps and the disclaimer are not checked.
+- **Esep.** The creator picks a month. The server computes totals, tenge values at the National Bank rate and the tax figures in code. Overpay's model (`openai/gpt-5-mini`) only writes the explanation in Kazakh, Russian or English. The server rejects an answer whose tax base or tax differs from the computed ones. It also reads the headline, summary, highlights and tax explanation for tenge amounts: a number that a marker touches (₸, KZT, tenge, тенге or теңге before or after it, тг or т. after it), multiplied by a scale word if it has one ("5 млн ₸", "7k KZT"), and both ends of a range or list ("2 000–6 000 ₸", "от 2 000 до 6 000 ₸"). Each must be plain digits, or thousands split by commas or by spaces and apostrophes, with at most 2 decimals. Its value must be a number in the data the model was given, that number rounded or cut to whole tenge, or that number rounded at the scale written ("1,3 млн ₸"). After one retry the server shows a labelled report built from the code's numbers. Numbers without a marker, a bare 1- or 2-digit number at the end of a range, flags, next steps and the disclaimer are not checked ([the full rule](docs/spec/ai-and-tax.md)).
 
 **Why this is new.** Paid Telegram channels already exist. Tribute takes card payments, keeps 10% of each one and asks the creator to pass verification. Telegram's own Stars subscription links have a fixed 30-day period and are paid in Stars bought with a card or through an app store; creators cash out through Fragment into TON, a public chain. Shielded ZEC payments for merchants also exist: CipherPay and Sotto give each invoice its own address from a viewing key. CipherPay has subscriptions but no tenge and no Telegram; Sotto has payment links but no subscriptions. Qaqpa uses the same address-per-payment idea where these creators already sell. The subscriber pays shielded ZEC with no Qaqpa account. The bot lets them into the channel by itself. Each pass has its own address, so the creator sees which pass was paid but not the paying wallet. Kepil escrow for deals between two people and a monthly income report in tenge come on top.
 
@@ -52,7 +52,7 @@ Details and the reasoning: [docs/zcash.md](docs/zcash.md).
 | --- | --- | --- |
 | Anyone on the chain | A shielded transaction and its fee | Sender, receiver, amount, memo |
 | The creator's Qaqpa server | Pass number, amount, time; the subscriber's Telegram ID from the join request until the pass expires (a never-paid pass: until 30 days after its last activity; a partially paid pass: until it is paid in full and then expires, or the operator clears it by hand; no job clears it) | The payer's wallet, address or other transactions |
-| Telegram | Channel membership and the bot's messages: exact ZEC and tenge amounts, the pass address, when a payment was seen, deal prices and payout txids, and any address a user types into the chat | Which wallet sent a payment |
+| Telegram | Channel membership and the bot's messages: exact ZEC and tenge amounts, the pass or deal address, when a payment was seen, deal prices and payout txids, and any address a user types into the chat | Which wallet sent a payment |
 | The AI model (through Overpay) | Payment rows and totals for the month; the text a user types to describe a deal | Addresses, transaction ids, Telegram ids, memos |
 
 Known limits (the server operator sees Telegram IDs, Kepil is custodial, rate APIs see the server's IP) are in [docs/privacy.md](docs/privacy.md). Threats and defences are in [docs/security.md](docs/security.md).
@@ -60,7 +60,7 @@ Known limits (the server operator sees Telegram IDs, Kepil is custodial, rate AP
 ## 4. Installation
 
 - **Prerequisites:** Node.js 22.13 or newer (the server uses the built-in `node:sqlite`), corepack (ships with Node). For the real testnet setup also Docker, a Telegram bot token, a Zcash testnet UFVK and an escrow wallet. The demo needs none of these.
-- **Dependencies:** installed by pnpm: [hono](https://hono.dev), `@hono/node-server`, [grammY](https://grammy.dev), [zod](https://zod.dev), `@overpay/sdk` 0.0.2, `tsx`, `vitest`, TypeScript 5.9.
+- **Dependencies:** installed by pnpm: [hono](https://hono.dev), `@hono/node-server`, [grammY](https://grammy.dev), [zod](https://zod.dev), `@overpay/sdk` 0.0.2, `tsx`, `vitest`, TypeScript 5.9; for the web app, Next.js 16, React 19, Tailwind CSS 4, shadcn/ui (Radix), `motion`, three.js and `qrcode` 1.5.4.
 - **Steps:**
 
 ```bash
@@ -91,16 +91,32 @@ curl -s -X POST localhost:3101/api/demo/deals  # a deal with both sides' links
 
 Real responses are saved in [docs/api-examples](docs/api-examples).
 
-**The web app.** `apps/web` (Next.js) is being built by Amina in a separate pull request and is not in this commit. Until it lands, the bot covers the whole pass payment inside Telegram: "Pay right here" shows the exact amount and the pass's address with copy buttons, and the bot lets the member in at 1 confirmation.
+**The web app.** `apps/web` (Next.js 16) has these pages:
+
+- `/p/<token>`: the pass page: price in tenge and ZEC, a ZIP-321 QR code, copy buttons for the address and amount, "Open in wallet", the live status, and renewal.
+- `/d/<token>`: one side's deal page: the terms, the buyer's payment QR with its memo, and the status timeline with payout txids.
+- `/dashboard`: the creator's pages, after signing in with `ADMIN_TOKEN`: overview, `/dashboard/ledger` (with CSV export), `/dashboard/plans`, `/dashboard/deals` and `/dashboard/esep` (what the AI sees, the report, and a print view at `/dashboard/esep/print`).
+- `/` (landing), `/start` (a first testnet payment, step by step), `/how-it-works`, `/privacy`, `/creators`, `/terms`, `/status`, and `/styleguide` with the demo links for mock mode.
+
+```bash
+pnpm --filter web dev                          # http://127.0.0.1:3100 on sample data
+NEXT_PUBLIC_USE_MOCKS=0 pnpm --filter web dev  # real data: start the server first (pnpm demo)
+```
+
+The browser calls `/api` on the web app's own address, and Next forwards it to the server at `127.0.0.1:3101` (`API_HOST` and `API_PORT` in the environment change it). `next dev` uses the sample data in `apps/web/mocks` unless `NEXT_PUBLIC_USE_MOCKS=0`; a production build (`pnpm --filter web build`, then `pnpm --filter web start`, also on `127.0.0.1:3100`) uses the API unless `NEXT_PUBLIC_USE_MOCKS=1`. Pages on sample data show a banner. The dashboard needs `ADMIN_TOKEN` set in `.env`, demo mode included. The bot links to the pages at `PUBLIC_BASE_URL`; Telegram refuses a button link that is not https on a public host, so on `localhost` the bot sends the link as text.
+
+The bot also covers the whole payment inside Telegram: "Pay right here" shows the exact amount and the address with copy buttons, for a pass and for the buyer of a deal.
 
 ## 6. Testing
 
 ```bash
-pnpm test        # 333 tests in 24 files, no network
+pnpm test        # core and server: about 600 tests, no network
 pnpm typecheck   # core and server
+pnpm --filter web test        # the web app's own tests
+pnpm --filter web typecheck
 ```
 
-**Expected results:** every test passes and both type checks print nothing. The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs the same two commands on every push to `main` and on every pull request.
+**Expected results:** every core and server test passes and both of their type checks print nothing. The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs `pnpm typecheck` and `pnpm test` on every push to `main` and on every pull request; it does not run the web app's commands yet.
 
 **What is verified where.**
 
@@ -116,12 +132,12 @@ A row says "Done" only with a transaction id or a recorded live call.
 
 ## 7. Project Limitations
 
-- **Incomplete:** the web app (`apps/web`) is not in this commit, and the bot does not yet show a deal's payment address in the chat, so a buyer reads it from the API (`payTo` in `GET /api/deals/<token>`); a channel sale, a refund and a deal with both sides in Telegram have not run live (deal №1 was a service deal with the buyer over the API); the AI summary of a dispute (the operator resolves disputes by hand), personal-username deals, an automatic Overpay top-up and "Ask the channel" are not built.
+- **Incomplete:** a channel sale, a refund and a deal with both sides in Telegram have not run live (deal №1 was a service deal with the buyer over the API); no live testnet run through the web pages is recorded (section 6 lists the runs); the AI summary of a dispute (the operator resolves disputes by hand), personal-username deals, an automatic Overpay top-up and "Ask the channel" are not built.
 - **Kepil is custodial.** The escrow wallet holds the buyer's money until release. Holding other people's crypto for a fee is a licensed activity in most places, so deals are testnet only (`loadConfig` refuses `ESCROW_ENABLED=1` with `NETWORK=mainnet`) and a real service would need a licence or a non-custodial design (a 2-of-3 FROST multisig is future work).
 - **Testnet coins have no value.** Tenge figures are shown at the mainnet price for illustration.
 - **One creator per server.** The creator runs their own instance with their own bot token and viewing key.
-- **Telegram sees payment details.** The bot's messages carry amounts, the pass address and payout txids, and bot chats are not end-to-end encrypted ([docs/privacy.md](docs/privacy.md)).
-- **Escrow spends only after 10 confirmations**, so a payout leaves about 4 minutes after the deal is funded at 1 confirmation: 9 more blocks at about 26 s each (we measured 84 testnet blocks in 2,206 s on 19 Dec), or about 4.5 minutes after the buyer sends. This is not only our setting: on 19 Dec zecd refused to spend a 1-confirmation note ("0 zatoshis spendable"), following the ZIP-315 rule for money received from others. Demo mode, with its in-memory wallet, shortens it to 3.
+- **Telegram sees payment details.** The bot's messages carry amounts, the pass or deal address and payout txids, and bot chats are not end-to-end encrypted ([docs/privacy.md](docs/privacy.md)).
+- **Escrow spends only after 10 confirmations.** Once a deal is verified, its payout leaves at the first poll after its funding has 10 confirmations. Our estimate for a deal verified as soon as it is funded (1 confirmation) is about 4 minutes: 9 more blocks at about 25 s each. Observed on testnet on 19 Dec: a deal's funding transaction was mined in block 4,762,462 at 12:58:39 UTC and its payout in block 4,762,522 at 13:23:52 UTC, 60 blocks in 1,513 s (about 25 s a block; that payout waited longer than 10 blocks, so the pair measures block time, not the payout delay). This is not only our setting: on 19 Dec zecd refused to spend a 1-confirmation note ("0 zatoshis spendable"), following the ZIP-315 rule for money received from others. Demo mode, with its in-memory wallet, shortens it to 3.
 - **Zcash tooling is young.** zecd 0.11.0-rc1 is a release candidate. We checked its RPC shapes against a live testnet daemon on 19 Dec (address derivation, `z_sendmany`, operation status, `listsinceblock`, `gettransaction`), but not over a long run. The Telegram username-sale rules are unverified.
 - **Crypto is not recognised as a means of payment in Kazakhstan.** This is a hackathon prototype, not tax or legal advice.
 
@@ -131,7 +147,7 @@ None of this code. The repository was created on Saturday 19 December 2026, the 
 
 **Reused:**
 
-- Open-source libraries: hono, @hono/node-server, grammy, zod, @overpay/sdk, tsx, vitest, TypeScript.
+- Open-source libraries: hono, @hono/node-server, grammy, zod, @overpay/sdk, tsx, vitest, TypeScript; in the web app, Next.js, React, Tailwind CSS, shadcn/ui and Radix, motion, three.js, qrcode, lucide-react, sonner and next-themes.
 - zecd (`ghcr.io/zecrocks/zecd:0.11.0-rc1`) as an external wallet service, not modified.
 - External data: National Bank of Kazakhstan USD/KZT rate, CoinGecko ZEC/USD price, Zcash testnet lightwalletd.
 
@@ -148,7 +164,7 @@ AI tools are named here as tools. The authors are the three people listed under 
 | --- | --- |
 | `packages/core` | Money rules, passes, deals, receipts, rates, zecd client, Overpay, Esep, the SQLite schema, in-memory fakes and the tests |
 | `apps/server` | One process: HTTP API (Hono), Telegram bot (grammY), jobs |
-| `apps/web` | Next.js front end (Amina's separate pull request; not in this commit) |
+| `apps/web` | Next.js web app: pass and deal pages, the creator dashboard with Esep, and the public pages (section 5) |
 | `infra` | Dockerfile, `docker-compose.yml` (the server) and `docker-compose.chain.yml` (the two zecd wallets); see [docs/deploy.md](docs/deploy.md) |
 | `docs/spec` | The planning spec, written before the build |
 | `docs/privacy.md` | Who sees what: passes, deals, the AI, and the known limits |

@@ -10,7 +10,7 @@
 
 Entries: **Category I (Payments, Finance & Commerce)** + **Overpay challenge**. Why this idea won the stress test: our proposal (private).
 
-**What was built.** One server process (`apps/server`: HTTP API on Hono, the grammY bot and the jobs) on Node's built-in `node:sqlite` with hand-written SQL (`packages/core/src/schema.sql`); no separate worker, no ORM. The web app (`apps/web`) is a separate pull request. For the system as built, read [how-it-works.md](../how-it-works.md), [zcash.md](../zcash.md), [privacy.md](../privacy.md), [security.md](../security.md) and [deploy.md](../deploy.md).
+**What was built.** One server process (`apps/server`: HTTP API on Hono, the grammY bot and the jobs) on Node's built-in `node:sqlite` with hand-written SQL (`packages/core/src/schema.sql`); no separate worker, no ORM. The web app (`apps/web`, Next.js 16) has the pass page, the deal page, the creator dashboard with Esep and the public pages ([README](../../README.md), section 5). For the system as built, read [how-it-works.md](../how-it-works.md), [zcash.md](../zcash.md), [privacy.md](../privacy.md), [security.md](../security.md) and [deploy.md](../deploy.md).
 
 | File | Read it when | Owner |
 | --- | --- | --- |

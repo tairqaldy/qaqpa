@@ -2,7 +2,7 @@
 
 > Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-Owner: Amina. Built from her references and Tair's notes. The screens below are for `apps/web`, which is a separate pull request and not in this commit. The full link catalogue, with every component and reference, is in our design reference list (private). This page holds the **decisions**.
+Owner: Amina. Built from her references and Tair's notes. The screens below are for `apps/web`; the README (section 5) lists the pages as built. The full link catalogue, with every component and reference, is in our design reference list (private). This page holds the **decisions**.
 
 ## 1. Direction in one paragraph
 

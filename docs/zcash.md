@@ -12,7 +12,7 @@ For each new pass the server calls zecd:
 z_getaddressforaccount [0, ["orchard"], <index>]
 ```
 
-The index is fixed per pass: the next free number above `ADDRESS_INDEX_OFFSET` (1000), so the first pass is 1001. If the wallet was paid at indexes above this database's own (an earlier database used it), the next index is 1,001 above the highest paid one ([deploy.md](deploy.md), section 5). That number is also the pass number the subscriber sees. The server never calls `getnewaddress`, because an unpredictable index would break the match between a payment and its pass. Deals use the same call on the separate escrow wallet, with their own index sequence.
+The index is fixed per pass: the next free number above `ADDRESS_INDEX_OFFSET` (1000), so the first pass is 1001. If a new database finds history in the wallet (a payment at any index, or a sent note), an earlier database used it: the next index is 1,001 above the highest paid one, or above `ADDRESS_INDEX_OFFSET` if none was paid there, and that floor is kept in `kv`. A wallet with no history starts at 1001 again, so after a reset on such a wallet raise `ADDRESS_INDEX_OFFSET` above the old database's last pass number ([deploy.md](deploy.md), section 5). That number is also the pass number the subscriber sees. The server never calls `getnewaddress`, because an unpredictable index would break the match between a payment and its pass. Deals use the same call on the separate escrow wallet, with their own index sequence.
 
 ## 2. Two zecd instances
 
@@ -33,7 +33,7 @@ The API returns a [ZIP-321](https://zips.z.cash/zip-0321) link for every pass qu
 zcash:<address>?amount=0.00632762&memo=UGFzcyAxMDAx
 ```
 
-The memo is the text `Pass 1001` (deals: `Kepil 7`), base64url encoded as ZIP-321 requires, and at most 512 bytes ([ZIP-302](https://zips.z.cash/zip-0302) memo field). The web pages that would show this link as a QR code are in `apps/web`, which is not in this commit. Until it lands, the bot's "Pay right here" message shows the exact amount and the pass's address with copy buttons, which also works when a `zcash:` link does not open from Telegram.
+The memo is the text `Pass 1001` (deals: `Kepil 7`), base64url encoded as ZIP-321 requires, and at most 512 bytes ([ZIP-302](https://zips.z.cash/zip-0302) memo field). The web app shows this link as a QR code with an "Open in wallet" button, on the pass page (`/p/<token>`) and on the buyer's deal page (`/d/<token>`). The bot's "Pay right here" message shows the exact amount and the address with copy buttons, which also works when a `zcash:` link does not open from Telegram.
 
 ## 4. Matching by diversifier index, not by memo
 
@@ -68,7 +68,7 @@ There is no rollback: access already granted stays, and a pass or deal does not 
 
 ## 7. Testnet
 
-The default network is testnet. Coins come from the Valar faucet (`https://faucet.testnet.valargroup.dev`), wallets are Zingo or Zodl on testnet, and zecd reads blocks from a testnet lightwalletd. Addresses start with `utest1`. Every tenge figure on testnet carries the note that it is valued at the mainnet price for illustration.
+The default network is testnet. Coins come from the Valar faucet (`https://faucet.testnet.valargroup.dev`), testnet wallets include Zingo, Zkool and Vizor's testnet build (Zodl, formerly Zashi, is a mainnet wallet), and zecd reads blocks from a testnet lightwalletd. Addresses start with `utest1`. Every tenge figure on testnet carries the note that it is valued at the mainnet price for illustration.
 
 ## 8. What we checked on the live testnet (19 Dec 2026)
 

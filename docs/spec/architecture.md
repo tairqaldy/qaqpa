@@ -2,7 +2,7 @@
 
 > Planning document written on 19 Dec 2026 before the build; where it differs from the code, the code and README win.
 
-**As built.** One process, `apps/server`: the HTTP API on Hono (`apps/server/src/http/app.ts`), the grammY bot (`apps/server/src/bot/`) and the jobs (`apps/server/src/jobs/scheduler.ts`), on Node's built-in `node:sqlite` with hand-written SQL in `packages/core/src/schema.sql`. There is no `apps/worker`, no Drizzle or better-sqlite3 and no Next.js API; the web app (`apps/web`) is a separate pull request. Compose has no `chain` profile: `infra/docker-compose.yml` runs the server and `infra/docker-compose.chain.yml` adds `zecd-watch` and `zecd-escrow` ([../deploy.md](../deploy.md)). Notes marked *As built* below say where else the code differs. Deals (escrow) have their own spec in [deals.md](deals.md); this file shows where they plug in.
+**As built.** One process, `apps/server`: the HTTP API on Hono (`apps/server/src/http/app.ts`), the grammY bot (`apps/server/src/bot/`) and the jobs (`apps/server/src/jobs/scheduler.ts`), on Node's built-in `node:sqlite` with hand-written SQL in `packages/core/src/schema.sql`. There is no `apps/worker`, no Drizzle or better-sqlite3 and no Next.js API; the web app (`apps/web`, Next.js 16) shows the pages and forwards `/api` to the server. Compose has no `chain` profile: `infra/docker-compose.yml` runs the server and `infra/docker-compose.chain.yml` adds `zecd-watch` and `zecd-escrow` ([../deploy.md](../deploy.md)). Notes marked *As built* below say where else the code differs. Deals (escrow) have their own spec in [deals.md](deals.md); this file shows where they plug in.
 
 How the requirements in [tz.md](tz.md) are built. The facts about zecd, ZIP-321, testnet and Overpay come from our research notes on the Zcash payment stack and on Overpay (private), which hold the sources and the reasons behind each choice. What we later checked against live testnet daemons is in [docs/zcash.md](../zcash.md).
 
@@ -12,7 +12,7 @@ How the requirements in [tz.md](tz.md) are built. The facts about zecd, ZIP-321,
 flowchart LR
   subgraph SUB["Subscriber"]
     TG["Telegram app"]
-    WAL["Zcash wallet: Zingo / Zodl"]
+    WAL["Zcash wallet: Zingo / Zodl (formerly Zashi)"]
     BR["Browser"]
   end
   subgraph SRV["Creator's server: docker compose"]
@@ -48,8 +48,8 @@ flowchart LR
 | Part | Choice | Why |
 | --- | --- | --- |
 | Language | TypeScript, Node 22 | One language for the whole team; Node 22 is on Tair's Mac |
-| Monorepo | pnpm workspaces (`corepack enable`) | *As built:* `apps/server` and `packages/core` share types and DB code; `apps/web` is a separate pull request |
-| Web | Next.js (App Router), Tailwind, shadcn/ui, `motion`, `@react-three/fiber` + `drei` (landing only), `qrcode` 1.5.4 | Fast to build; Amina's components (React Bits, 21st.dev) are React + Tailwind. *As built:* in `apps/web` (separate pull request); the API is Hono in `apps/server` |
+| Monorepo | pnpm workspaces (`corepack enable`) | *As built:* `apps/server` and `packages/core` share types and DB code; `apps/web` keeps its own copy of the API types (`apps/web/lib/dto.ts`) |
+| Web | Next.js (App Router), Tailwind, shadcn/ui, `motion`, `@react-three/fiber` + `drei` (landing only), `qrcode` 1.5.4 | Fast to build; Amina's components (React Bits, 21st.dev) are React + Tailwind. *As built:* `apps/web` uses Next.js 16, Tailwind 4, shadcn/ui (Radix), `motion`, three.js without `@react-three/fiber` (the coin) and `qrcode` 1.5.4; the API is Hono in `apps/server` |
 | Bot | grammY, long polling | No public webhook needed, so it works from the home server |
 | DB | *As built:* SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer), hand-written SQL in `packages/core/src/schema.sql`, WAL mode, one file. The plan was better-sqlite3 with Drizzle | Zero ops; one process |
 | Validation | zod | API input, env, and the AI's JSON output |
@@ -63,7 +63,7 @@ flowchart LR
 qaqpa/
 ├─ apps/
 │  ├─ server/              one process: src/http/app.ts (Hono API), src/bot/ (grammY), src/jobs/scheduler.ts, src/main.ts, scripts/
-│  └─ web/                 Next.js front end (separate pull request, not in this commit)
+│  └─ web/                 Next.js web app: app/ (pages), components/, lib/api.ts (the only API caller), mocks/
 ├─ packages/
 │  └─ core/                src/{schema.sql,db,config,zecd,zip321,rates,money,passes,receipts,deals,terms,retention,ledger,esep,tax-kz,overpay,texts,...}.ts + test/
 ├─ infra/
@@ -258,7 +258,7 @@ Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 
 ### 7.2 Pages
 
-`/` landing · `/d/[token]` deal page (two roles) · `/dashboard/deals` · `/join/[plan]` public plan page (fallback flow) · `/p/[token]` checkout and pass page (one page, two states) · `/dashboard` tiles · `/dashboard/ledger` · `/dashboard/plans` · `/dashboard/esep` · `/dashboard/esep/print` · `/accountant` (P1, static guide).
+`/` landing · `/d/[token]` deal page (two roles) · `/dashboard/deals` · `/join/[plan]` public plan page (fallback flow) · `/p/[token]` checkout and pass page (one page, two states) · `/dashboard` tiles · `/dashboard/ledger` · `/dashboard/plans` · `/dashboard/esep` · `/dashboard/esep/print` · `/accountant` (P1, static guide). *As built* (`apps/web/app`): all of these except `/join/[plan]` and `/accountant`, plus `/start`, `/how-it-works`, `/privacy`, `/creators`, `/terms`, `/status` and `/styleguide`.
 
 ### 7.3 Worker jobs
 
@@ -356,7 +356,7 @@ DATA_RETENTION_DAYS=30
 
 - **Default:** Tair's home server, private over Tailscale.
   - `hs new qaqpa node`, or copy `infra/docker-compose.yml` to `~/projects/qaqpa` and run `docker compose --profile chain up -d`. *As built:* `infra/docker-compose.yml` for the server and `infra/docker-compose.chain.yml` for the two zecd wallets, no profile ([../deploy.md](../deploy.md)).
-  - Web on port 3100. *As built:* the API listens on `127.0.0.1:3101`. The team's phones on Tailscale can open the checkout for the video.
+  - Web on port 3100. *As built:* the web app listens on `127.0.0.1:3100` and the API on `127.0.0.1:3101`. The team's phones on Tailscale can open the checkout for the video.
 - The bot uses long polling, so no inbound port is needed.
 - **Public URL:** only with Tair's OK (`hs publish 3100` or a tunnel). It isn't needed for the video or for judging: judges run DEMO_MODE locally.
 - zecd needs about 1 GB of RAM and a volume. Initial sync from a recent birthday takes minutes on testnet.
