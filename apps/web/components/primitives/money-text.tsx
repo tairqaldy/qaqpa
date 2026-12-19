@@ -2,7 +2,7 @@ import { formatKzt, formatZec } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
- * Money for people: ru-KZ formatting, tabular numerals, mono for ZEC.
+ * Money for people: "2 000 ₸" and "0.05 ZEC", tabular numerals, mono for ZEC.
  * `confirmed` turns it gold — use it ONLY for money that has actually landed (design.md §1).
  */
 export function MoneyText({

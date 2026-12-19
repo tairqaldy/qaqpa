@@ -31,21 +31,21 @@ describe("formatKzt", () => {
 });
 
 describe("formatZec", () => {
-  it("keeps every digit of the string and uses a decimal comma", () => {
-    expect(formatZec("0.00632766")).toBe("0,00632766");
-    expect(plain(formatZec("0.05", { unit: true }))).toBe("0,05 ZEC");
+  it("keeps every digit of the string and uses a decimal dot, like wallets", () => {
+    expect(formatZec("0.00632766")).toBe("0.00632766");
+    expect(plain(formatZec("0.05", { unit: true }))).toBe("0.05 ZEC");
   });
   it("trims trailing zeros but respects minDecimals", () => {
-    expect(formatZec("0.0500")).toBe("0,05");
-    expect(formatZec("1", { minDecimals: 2 })).toBe("1,00");
-    expect(formatZec("0.0495", { minDecimals: 4 })).toBe("0,0495");
+    expect(formatZec("0.0500")).toBe("0.05");
+    expect(formatZec("1", { minDecimals: 2 })).toBe("1.00");
+    expect(formatZec("0.0495", { minDecimals: 4 })).toBe("0.0495");
   });
   it("groups large integer parts", () => {
-    expect(plain(formatZec("12345.5"))).toBe("12 345,5");
+    expect(plain(formatZec("12345.5"))).toBe("12 345.5");
   });
   it("does not go through floats", () => {
-    expect(formatZec("0.30372768")).toBe("0,30372768");
-    expect(formatZec("123456789.12345678").endsWith(",12345678")).toBe(true);
+    expect(formatZec("0.30372768")).toBe("0.30372768");
+    expect(formatZec("123456789.12345678").endsWith(".12345678")).toBe(true);
   });
 });
 

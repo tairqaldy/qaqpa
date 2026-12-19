@@ -1,6 +1,6 @@
 // Display formatting. Money arrives as exact strings (api-contract §1); we only round for display.
-// People see ru-KZ formatting ("2 000 ₸", "0,00632766 ZEC") and Asia/Almaty time.
-// Copy buttons must use the raw dotted string, because wallets expect "0.00632766".
+// People see "2 000 ₸" (ru-KZ grouping) and ZEC with a decimal dot, "0.00632766 ZEC", the way wallets
+// show and expect it (Tair, A0 review, 19 Dec). Times are Asia/Almaty.
 
 const TZ = "Asia/Almaty";
 
@@ -16,7 +16,7 @@ export function formatKzt(kzt: string | number, opts: { tiyn?: boolean } = {}): 
 }
 
 /**
- * "0.00632766" → "0,00632766". Keeps the exact digits of the string instead of going
+ * "0.00632766" → "0.00632766", "12345.5" → "12 345.5". Keeps the exact digits of the string instead of going
  * through a float, then trims trailing zeros down to `minDecimals`.
  */
 export function formatZec(zec: string, opts: { unit?: boolean; minDecimals?: number } = {}): string {
@@ -27,7 +27,7 @@ export function formatZec(zec: string, opts: { unit?: boolean; minDecimals?: num
   let f = frac.replace(/0+$/, "");
   if (f.length < minDecimals) f = f.padEnd(minDecimals, "0");
   const intGrouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  const out = sign + intGrouped + (f ? "," + f : "");
+  const out = sign + intGrouped + (f ? "." + f : "");
   return unit ? out + " ZEC" : out;
 }
 
