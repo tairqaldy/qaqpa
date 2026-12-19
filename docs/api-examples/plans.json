@@ -1,0 +1,38 @@
+[
+  {
+    "slug": "insider",
+    "title": "Insider KZ",
+    "price": {
+      "tiyn": "200000",
+      "kzt": "2000.00"
+    },
+    "periodDays": 30,
+    "graceDays": 2,
+    "maxPeriods": 12,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  {
+    "slug": "forever",
+    "title": "Insider KZ · forever",
+    "price": {
+      "tiyn": "1500000",
+      "kzt": "15000.00"
+    },
+    "periodDays": null,
+    "graceDays": 0,
+    "maxPeriods": 1,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  {
+    "slug": "demo10",
+    "title": "Demo · 10 minutes",
+    "price": {
+      "tiyn": "50000",
+      "kzt": "500.00"
+    },
+    "periodDays": 0.006944444444444444,
+    "graceDays": 0.001388888888888889,
+    "maxPeriods": 3,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  }
+]

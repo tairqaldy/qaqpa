@@ -1,0 +1,110 @@
+{
+  "report": {
+    "headline": "Доход за период: 2158.04 ₸",
+    "summary": "За период получено 2158.04 ₸. Платежей: 2, из них новых подписок: 1, продлений: 0.",
+    "highlights": [
+      "Insider KZ: 2000 ₸",
+      "Kepil fees: 158.04 ₸"
+    ],
+    "tax": {
+      "base_kzt": 2158.04,
+      "tax_kzt": 86.32,
+      "regime_label": "ИП, упрощённая декларация 910 (4%)",
+      "explanation": "Налог по режиму «ИП, упрощённая декларация 910 (4%)»: 86.32 ₸. Это черновик для бухгалтера."
+    },
+    "flags": [
+      {
+        "level": "info",
+        "text": "stale_rate: Проверьте отмеченные ограничения с бухгалтером."
+      },
+      {
+        "level": "info",
+        "text": "Тестовая сеть: суммы в тенге условные."
+      }
+    ],
+    "next_steps": [
+      "Покажите отчёт бухгалтеру."
+    ],
+    "disclaimer": "Черновик для бухгалтера, не налоговая консультация."
+  },
+  "payload": {
+    "lang": "ru",
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "timezone": "Asia/Almaty"
+    },
+    "network": "testnet",
+    "valuation": "ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan, official) on each payment's day",
+    "regime": {
+      "id": "simplified",
+      "label": "ИП, упрощённая декларация 910 (4%)",
+      "rate": 0.04,
+      "monthly_limit_kzt": null,
+      "filing": "form 910.00, twice a year"
+    },
+    "computed": {
+      "income_kzt": 2158.04,
+      "income_zec": "0.0068276",
+      "tax_kzt": 86.32,
+      "payments": 2,
+      "new_passes": 1,
+      "renewals": 0,
+      "active_members_end": 1,
+      "other_income_kzt": 0,
+      "deal_fees_kzt": 158.04,
+      "flags": [
+        "stale_rate",
+        "testnet_valuation"
+      ]
+    },
+    "notes": [
+      "No official guidance exists on recording crypto income for a sole proprietor.",
+      "Unbacked crypto is not recognized as a means of payment (Law on Digital Assets, Art. 12-1(2)).",
+      "Selling ZEC later is property income (form 270.00); Esep does not compute it."
+    ],
+    "by_plan": [
+      {
+        "plan": "Insider KZ",
+        "price_kzt": 2000,
+        "payments": 2,
+        "income_kzt": 2000
+      },
+      {
+        "plan": "Kepil fees",
+        "price_kzt": null,
+        "payments": 1,
+        "income_kzt": 158.04
+      }
+    ],
+    "by_week": [
+      {
+        "week": "2026-W51",
+        "income_kzt": 2158.04
+      }
+    ],
+    "payments": [
+      {
+        "date": "2026-12-19",
+        "plan": "Insider KZ",
+        "zec": "0.003",
+        "kzt": 948.23
+      },
+      {
+        "date": "2026-12-19",
+        "plan": "Insider KZ",
+        "zec": "0.0033276",
+        "kzt": 1051.77
+      },
+      {
+        "date": "2026-12-19",
+        "plan": "deal_fee",
+        "zec": "0.0005",
+        "kzt": 158.04
+      }
+    ]
+  },
+  "costCents": 0,
+  "simulated": true,
+  "fallback": false
+}

@@ -41,6 +41,12 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
           run(ctx.db, "DELETE FROM receipts WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
           run(ctx.db, "INSERT INTO events(ts, type, pass_id, deal_id, data) VALUES (?, 'receipt.dropped', ?, ?, ?)",
             now, existing.pass_id, existing.deal_id, JSON.stringify({ wallet }));
+        } else if (existing && existing.confirmations >= 0) {
+          // Already applied, then reorged out: keep the row for the record, but -1 drops it from every
+          // "confirmations >= 1" sum (deal funding, ledger). Access already granted stays; the operator sees the event.
+          run(ctx.db, "UPDATE receipts SET confirmations = -1 WHERE wallet = ? AND txid = ? AND vout = ?", wallet, r.txid, r.vout);
+          run(ctx.db, "INSERT INTO events(ts, type, pass_id, deal_id, data) VALUES (?, 'receipt.reorged', ?, ?, ?)",
+            now, existing.pass_id, existing.deal_id, JSON.stringify({ wallet }));
         }
         continue;
       }

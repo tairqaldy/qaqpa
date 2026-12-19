@@ -1,0 +1,47 @@
+{
+  "testnet": true,
+  "demo": true,
+  "number": 1001,
+  "status": "active",
+  "plan": {
+    "slug": "insider",
+    "title": "Insider KZ",
+    "price": {
+      "tiyn": "200000",
+      "kzt": "2000.00"
+    },
+    "periodDays": 30,
+    "graceDays": 2,
+    "maxPeriods": 12,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  "lifetime": false,
+  "expiresAt": "2027-01-18T10:00:12Z",
+  "address": "utest1su0ctvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lefwja33yy",
+  "quote": {
+    "zat": "632762",
+    "zec": "0.00632762",
+    "kzt": "2000.00",
+    "periods": 1,
+    "uri": "zcash:utest1su0ctvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lefwja33yy?amount=0.00632762&memo=UGFzcyAxMDAx",
+    "expiresAt": "2026-12-19T10:30:00Z"
+  },
+  "remaining": null,
+  "payments": [
+    {
+      "at": "2026-12-19T10:00:00Z",
+      "zec": "0.003",
+      "kzt": "948.23",
+      "confirmations": 2,
+      "simulated": true
+    },
+    {
+      "at": "2026-12-19T10:00:06Z",
+      "zec": "0.0033276",
+      "kzt": "1051.77",
+      "confirmations": 1,
+      "simulated": true
+    }
+  ],
+  "telegramUrl": "https://t.me/qaqpa_demo_bot?start=rpa__Jf9xR6Evry9ljMPYg"
+}

@@ -91,7 +91,7 @@ type Lang = "ru" | "en" | "kk";
 const T = {
   headline: { ru: (k: string) => `Доход за период: ${k} ₸`, en: (k: string) => `Income for the period: ${k} KZT`, kk: (k: string) => `Кезең табысы: ${k} ₸` },
   summary: {
-    ru: (k: string, n: number, a: number, r: number) => `За период получено ${k} ₸ (${n} платежей: ${a} новых, ${r} продлений).`,
+    ru: (k: string, n: number, a: number, r: number) => `За период получено ${k} ₸. Платежей: ${n}, из них новых подписок: ${a}, продлений: ${r}.`,
     en: (k: string, n: number, a: number, r: number) => `You received ${k} KZT over the period (${n} payments: ${a} new, ${r} renewals).`,
     kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} ₸ алынды (${n} төлем: ${a} жаңа, ${r} жаңарту).`,
   },

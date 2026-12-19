@@ -6,6 +6,8 @@ import { makeTestKit } from "@qaqpa/core/testing";
 import { createApp } from "../src/http/app.ts";
 import { demoRoutes, seedDemo } from "../src/demo.ts";
 import { jobList } from "../src/jobs/scheduler.ts";
+import { handleJoinRequest } from "../src/bot/handlers.ts";
+import { FakeTelegram } from "@qaqpa/core/fake-telegram";
 
 async function world() {
   const kit = makeTestKit();
@@ -87,5 +89,26 @@ describe("demo end to end", () => {
     expect(seller.payout?.txid).toBeTruthy();
     const releases = w.escrow.sent.filter((s) => s.outputs.some((o) => o.memo?.endsWith("release")));
     expect(releases).toHaveLength(1);
+  });
+
+  it("bot: join request → checkout DM → payment → request approved and welcome DM, exactly once", async () => {
+    const w = await world();
+    const tg = w.ctx.tg as FakeTelegram;
+    const chat = w.ctx.cfg.TELEGRAM_CHANNEL_ID || "-1009990001";
+    expect(await handleJoinRequest(w.ctx, { chatId: chat, userId: "555", userChatId: "555", langCode: "ru" })).toBe("checkout");
+    const dm = tg.calls.find((c) => c.op === "send" && c.chatId === "555") as any;
+    const url = dm.buttons[0][0].url as string;
+    const token = url.split("/p/")[1]!;
+    expect(token).toBeTruthy();
+
+    expect((await w.call("POST", "/api/demo/simulate", { token })).status).toBe(200);
+    w.clock.advance(6);
+    await w.runJobs(2);
+
+    const approvals = tg.calls.filter((c) => c.op === "approve");
+    expect(approvals).toEqual([expect.objectContaining({ chatId: chat, userId: "555" })]);
+    expect(tg.sentTo("555").length).toBe(2); // checkout link, then the welcome
+    await w.runJobs(2);
+    expect(tg.calls.filter((c) => c.op === "approve")).toHaveLength(1);
   });
 });

@@ -235,7 +235,7 @@ export function createApp(ctx: Ctx): Hono {
   app.post("/api/admin/deals/:id/resolve", async (c) => {
     const id = Number(c.req.param("id"));
     if (!Number.isSafeInteger(id) || id < 1) throw fail("invalid", "id: invalid deal id");
-    const b = parse(z.object({ action: z.enum(["release", "refund"]) }), await body(c));
+    const b = parse(z.object({ action: z.enum(["release", "refund", "retry_payout"]) }), await body(c));
     deals.resolveDispute(ctx, id, b.action);
     return c.json(deals.listDealsAdmin(ctx).find((d) => d.id === id) ?? { id });
   });

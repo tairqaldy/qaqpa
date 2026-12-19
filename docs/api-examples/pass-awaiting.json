@@ -1,0 +1,32 @@
+{
+  "testnet": true,
+  "demo": true,
+  "number": 1001,
+  "status": "awaiting",
+  "plan": {
+    "slug": "insider",
+    "title": "Insider KZ",
+    "price": {
+      "tiyn": "200000",
+      "kzt": "2000.00"
+    },
+    "periodDays": 30,
+    "graceDays": 2,
+    "maxPeriods": 12,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  "lifetime": false,
+  "expiresAt": null,
+  "address": "utest1su0ctvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lefwja33yy",
+  "quote": {
+    "zat": "632762",
+    "zec": "0.00632762",
+    "kzt": "2000.00",
+    "periods": 1,
+    "uri": "zcash:utest1su0ctvzukd8mwcsgq6lefwja33yy3tcrsu0ctvzukd8mwcsgq6lefwja33yy?amount=0.00632762&memo=UGFzcyAxMDAx",
+    "expiresAt": "2026-12-19T10:30:00Z"
+  },
+  "remaining": null,
+  "payments": [],
+  "telegramUrl": null
+}

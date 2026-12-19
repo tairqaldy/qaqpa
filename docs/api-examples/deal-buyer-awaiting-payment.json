@@ -1,0 +1,59 @@
+{
+  "id": 1,
+  "role": "buyer",
+  "status": "awaiting_payment",
+  "testnet": true,
+  "demo": true,
+  "terms": {
+    "kind": "tg_channel",
+    "assetRef": "@qaqpa_demo_channel",
+    "what": "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer",
+    "deliverBy": "2026-12-19T16:00:12Z",
+    "acceptance": "bot_owner_check",
+    "lang": "ru"
+  },
+  "asset": {
+    "ref": "@qaqpa_demo_channel",
+    "title": "Qaqpa Demo Channel",
+    "members": 1240,
+    "ownerIsSeller": true,
+    "botIsAdmin": true
+  },
+  "price": {
+    "zat": "5000000",
+    "zec": "0.05",
+    "kztInfo": "15803.75"
+  },
+  "fee": {
+    "zat": "50000",
+    "zec": "0.0005"
+  },
+  "sellerGets": {
+    "zat": "4950000",
+    "zec": "0.0495"
+  },
+  "payTo": {
+    "address": "utest139cemsdfwpsyvh88p45pf6ymrtuahqkj39cemsdfwpsyvh88p45pf6ymrtua",
+    "uri": "zcash:utest139cemsdfwpsyvh88p45pf6ymrtuahqkj39cemsdfwpsyvh88p45pf6ymrtua?amount=0.05&memo=S2VwaWwgMQ",
+    "memo": "Kepil 1"
+  },
+  "funded": {
+    "zat": "0",
+    "zec": "0"
+  },
+  "payBy": "2026-12-19T11:00:12Z",
+  "acceptBy": null,
+  "myAddress": "utest1k68arkduq9faqqnv3z24x208mhv0jdn6k68arkduq9faqqnv3z24x208mhv0",
+  "payout": null,
+  "timeline": [
+    {
+      "at": "2026-12-19T10:00:12Z",
+      "type": "offered"
+    },
+    {
+      "at": "2026-12-19T10:00:12Z",
+      "type": "accepted"
+    }
+  ],
+  "spendableInBlocks": null
+}

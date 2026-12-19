@@ -1,0 +1,53 @@
+[
+  {
+    "at": "2026-12-19T10:00:06Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1001,
+    "dealId": null,
+    "zec": "0.003",
+    "kzt": "948.23",
+    "rate": {
+      "zecUsd": "678.87",
+      "usdKzt": "465.59",
+      "date": "2026-12-19",
+      "stale": false
+    },
+    "confirmations": 3,
+    "simulated": true
+  },
+  {
+    "at": "2026-12-19T10:00:12Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1001,
+    "dealId": null,
+    "zec": "0.0033276",
+    "kzt": "1051.77",
+    "rate": {
+      "zecUsd": "678.87",
+      "usdKzt": "465.59",
+      "date": "2026-12-19",
+      "stale": false
+    },
+    "confirmations": 3,
+    "simulated": true
+  },
+  {
+    "at": "2026-12-19T10:00:30Z",
+    "source": "deal_fee",
+    "plan": null,
+    "passNumber": null,
+    "dealId": 1,
+    "zec": "0.0005",
+    "kzt": "158.04",
+    "rate": {
+      "zecUsd": "678.87",
+      "usdKzt": "465.59",
+      "date": "2026-12-19",
+      "stale": true
+    },
+    "confirmations": 1,
+    "simulated": true
+  }
+]

@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS deal_payouts (
   surplus_to_ua TEXT, surplus_zat INTEGER NOT NULL DEFAULT 0,
   memo TEXT NOT NULL,
   opid TEXT, txid TEXT,
-  status TEXT NOT NULL,                  -- pending | sent | confirmed | failed
+  status TEXT NOT NULL,                  -- pending | sending (claimed, send in flight) | sent | confirmed | failed (operator decides)
   error TEXT,
   simulated INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,

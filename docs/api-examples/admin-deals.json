@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "status": "released",
+    "kind": "tg_channel",
+    "priceZec": "0.05",
+    "feeZec": "0.0005",
+    "deliverBy": "2026-12-19T16:00:12Z",
+    "createdAt": "2026-12-19T10:00:12Z",
+    "lateZat": "0"
+  }
+]

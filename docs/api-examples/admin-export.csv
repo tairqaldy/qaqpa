@@ -1,0 +1,4 @@
+date,source,plan,pass_number,deal_id,zec,zec_usd,usd_kzt,rate_date,rate_stale,kzt,confirmations,simulated
+2026-12-19,pass,Insider KZ,1001,,0.003,678.87,465.59,2026-12-19,0,948.23,3,1
+2026-12-19,pass,Insider KZ,1001,,0.0033276,678.87,465.59,2026-12-19,0,1051.77,3,1
+2026-12-19,deal_fee,,,1,0.0005,678.87,465.59,2026-12-19,1,158.04,1,1

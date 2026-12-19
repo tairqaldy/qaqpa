@@ -29,6 +29,7 @@ const PAYOUT_STATES = ["releasing", "released", "refunding", "refunded"] as cons
 const EVENT_TYPES: ReadonlySet<string> = new Set<DealEventType>(["offered", "accepted", "payment_seen", "funded", "owner_checked", "delivered", "buyer_accepted", "auto_accepted", "disputed", "release_sent", "released", "refund_sent", "refunded", "expired", "cancelled"]);
 const CHANNEL_RE = /^@[A-Za-z0-9_]{5,32}$/;
 const LANGS = ["ru", "en", "kk"];
+const simFlag = (ctx: Ctx, dealId: number) => (ctx.escrow?.simulated || fundingReceipts(ctx, dealId).some((r) => r.simulated) ? 1 : 0);
 const memo = (id: number, suffix?: string) => (suffix ? `Kepil ${id} ${suffix}` : `Kepil ${id}`);
 const marks = (n: number) => Array(n).fill("?").join(",");
 
@@ -58,6 +59,8 @@ function validTgId(v: unknown): v is string {
 async function checkAddress(ctx: Ctx, address: unknown): Promise<string> {
   const escrow = requireEscrow(ctx);
   if (typeof address !== "string" || address.length < 20 || address.length > 500 || address !== address.trim()) throw new AppError("invalid", "That is not a valid shielded address");
+  const prefix = ctx.cfg.NETWORK === "testnet" ? "utest1" : "u1";
+  if (!address.startsWith(prefix)) throw new AppError("invalid", `Use a unified address (starts with ${prefix}). Sapling-only addresses can't receive from Kepil.`);
   let ok = false;
   try { ok = await escrow.validateAddress(address); } catch { ok = false; }
   if (!ok) throw new AppError("invalid", "That is not a valid shielded address");
@@ -84,6 +87,7 @@ function validateTerms(ctx: Ctx, t: DealTerms): DealTerms {
   if (!Number.isSafeInteger(t.priceZat) || t.priceZat <= 0) throw bad("The price must be greater than zero");
   if (t.priceZat > ctx.cfg.ESCROW_MAX_DEAL_ZAT) throw bad("The price is above the limit for one deal");
   if (!Number.isSafeInteger(t.deliverBy) || t.deliverBy <= ctx.clock.now()) throw bad("The deadline must be in the future");
+  if (t.deliverBy > ctx.clock.now() + 14 * 86400) throw bad("The deadline is too far away (14 days at most)");
   if (!LANGS.includes(t.lang)) throw bad("Unknown language");
   if (t.kind === "tg_channel") {
     if (typeof t.assetRef !== "string" || !CHANNEL_RE.test(t.assetRef)) throw bad("Give the channel as @username");
@@ -136,8 +140,6 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
     try {
       const id = tx(ctx.db, () => {
         if (one(ctx.db, "SELECT 1 AS x FROM deals WHERE addr_index = ?", idx)) throw new Error("UNIQUE clash");
-        const open = one<{ s: number | null }>(ctx.db, `SELECT SUM(price_zat) AS s FROM deals WHERE status NOT IN (${marks(FINAL.length)})`, ...FINAL)?.s ?? 0;
-        if (open + terms.priceZat > ctx.cfg.ESCROW_MAX_OPEN_ZAT) throw new AppError("invalid", "Too many open deals right now, try later");
         const sellerSide = p.role === "seller" && address !== null;
         const buyerSide = p.role === "buyer" && address !== null;
         const r = run(ctx.db,
@@ -190,7 +192,7 @@ function buildDTO(ctx: Ctx, d: DealRow, role: DealRole): DealDTO {
     timeline.push(ev);
   }
   let spendableInBlocks: number | null = null;
-  if (d.funded_zat > 0 && (!payout || payout.status === "pending") && !["offered", "awaiting_payment", "cancelled", "expired", "released", "refunded"].includes(d.status)) {
+  if (d.funded_zat > 0 && (!payout || payout.status === "pending" || payout.status === "sending") && !["offered", "awaiting_payment", "cancelled", "expired", "released", "refunded"].includes(d.status)) {
     const confs = fundingReceipts(ctx, d.id).map((r) => r.confirmations);
     if (confs.length) spendableInBlocks = Math.max(0, ctx.cfg.ESCROW_SPEND_CONFS - Math.min(...confs));
   }
@@ -207,7 +209,7 @@ function buildDTO(ctx: Ctx, d: DealRow, role: DealRole): DealDTO {
     funded: zecAmount(d.funded_zat),
     payBy: iso(d.pay_by), acceptBy: iso(d.accept_by),
     myAddress: role === "seller" ? d.seller_payout_ua : d.buyer_refund_ua,
-    payout: payout ? { kind: payout.kind as "release" | "refund", status: payout.status as "pending" | "sent" | "confirmed" | "failed", zec: zatToZec(payout.zat), txid: payout.txid } : null,
+    payout: payout ? { kind: payout.kind as "release" | "refund", status: (payout.status === "sending" ? "pending" : payout.status) as "pending" | "sent" | "confirmed" | "failed", zec: zatToZec(payout.zat), txid: payout.txid } : null,
     timeline, spendableInBlocks,
   };
 }
@@ -259,6 +261,9 @@ export async function acceptDeal(ctx: Ctx, token: string, p: { address: string; 
     if (!both) return;
     if (d.kind === "tg_channel" && !chatCheck) throw new AppError("conflict", "Try again");
     const now = ctx.clock.now();
+    // The open cap counts deals past "offered" and is checked when a deal goes live.
+    const open = one<{ s: number | null }>(ctx.db, `SELECT SUM(price_zat) AS s FROM deals WHERE status != 'offered' AND status NOT IN (${marks(FINAL.length)})`, ...FINAL)?.s ?? 0;
+    if (open + d.price_zat > ctx.cfg.ESCROW_MAX_OPEN_ZAT) throw new AppError("conflict", "Kepil is at its limit right now, try later");
     if (run(ctx.db, "UPDATE deals SET status = 'awaiting_payment', pay_by = ?, updated_at = ? WHERE id = ? AND status = 'offered'", now + ctx.cfg.ESCROW_PAY_WINDOW_SEC, now, d.id).changes !== 1) throw new AppError("conflict", "Try again");
     dealEvent(ctx, d.id, "accepted");
     enqueue(ctx, { kind: "deal_accepted", dealId: d.id });
@@ -315,13 +320,13 @@ export function confirmReceived(ctx: Ctx, token: string): void {
   });
 }
 
-/** Buyer, in_progress | delivered | awaiting_transfer → disputed (P1 resolution by the operator). */
+/** Buyer, delivered (service deals) → disputed (P1 resolution by the operator). */
 export function openDispute(ctx: Ctx, token: string, text?: string): void {
   const d0 = roleDeal(ctx, token, "buyer");
   const t = typeof text === "string" ? text.trim().slice(0, 1000) : "";
   tx(ctx.db, () => {
     const now = ctx.clock.now();
-    const r = run(ctx.db, "UPDATE deals SET status = 'disputed', dispute_json = ?, updated_at = ? WHERE id = ? AND status IN ('in_progress','delivered','awaiting_transfer')",
+    const r = run(ctx.db, "UPDATE deals SET status = 'disputed', dispute_json = ?, updated_at = ? WHERE id = ? AND status = 'delivered'",
       JSON.stringify({ buyer: t, at: now }), now, d0.id);
     if (r.changes !== 1) throw new AppError("conflict", "A dispute cannot be opened now");
     dealEvent(ctx, d0.id, "disputed");
@@ -329,12 +334,21 @@ export function openDispute(ctx: Ctx, token: string, text?: string): void {
   });
 }
 
-/** Operator (ADMIN_TOKEN checked by the caller): disputed → release or refund. */
-export function resolveDispute(ctx: Ctx, dealId: number, action: "release" | "refund"): void {
-  if (action !== "release" && action !== "refund") throw new AppError("invalid", "Unknown action");
+/** Operator (ADMIN_TOKEN checked by the caller): disputed → release or refund; or send a failed payout again. */
+export function resolveDispute(ctx: Ctx, dealId: number, action: "release" | "refund" | "retry_payout"): void {
+  if (action !== "release" && action !== "refund" && action !== "retry_payout") throw new AppError("invalid", "Unknown action");
   tx(ctx.db, () => {
     const d = dealById(ctx, dealId);
     if (!d) throw new AppError("not_found", "Deal not found");
+    if (action === "retry_payout") {
+      const r = run(ctx.db, "UPDATE deal_payouts SET status = 'pending', opid = NULL, txid = NULL, error = NULL WHERE deal_id = ? AND status = 'failed'", d.id);
+      if (r.changes !== 1) throw new AppError("conflict", "There is no failed payout to retry");
+      kvSet(ctx.db, `payout:retry:${d.id}`, "0");
+      kvSet(ctx.db, `payout:claim:${d.id}`, "0");
+      kvSet(ctx.db, `payout:unknown:${d.id}`, "0");
+      logEvent(ctx, { type: "payout_retry", dealId: d.id });
+      return;
+    }
     if (d.status !== "disputed") throw new AppError("conflict", "This deal is not disputed");
     if (action === "release") {
       if (d.funded_zat < d.price_zat) throw new AppError("conflict", "The deal is not fully funded");
@@ -370,7 +384,7 @@ function startRefund(ctx: Ctx, d: DealRow): boolean {
   }
   if (!moveStatus(ctx, cur.id, [cur.status], "refunding")) return false;
   run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'refund', ?, ?, 0, ?, 'pending', ?, ?)",
-    cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), fundingReceipts(ctx, cur.id).some((r) => r.simulated) ? 1 : 0, now);
+    cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), simFlag(ctx, cur.id), now);
   return true;
 }
 
@@ -403,33 +417,76 @@ export async function settleDeals(ctx: Ctx): Promise<void> {
       }
     });
   }
+
+  // Money that arrives after a payout row exists is never sent again; the operator sees it.
+  for (const { id } of all<{ id: number }>(ctx.db, `SELECT id FROM deals WHERE status IN (${marks(PAYOUT_STATES.length)}) AND id IN (SELECT deal_id FROM receipts WHERE wallet = 'escrow' AND deal_id IS NOT NULL)`, ...PAYOUT_STATES)) {
+    tx(ctx.db, () => {
+      const d = dealById(ctx, id)!;
+      const sum = fundingReceipts(ctx, id).reduce((x, r) => x + r.zat, 0);
+      const late = Math.max(0, sum - d.funded_zat);
+      if (late > Number(kvGet(ctx.db, `late:${id}`) ?? 0)) {
+        kvSet(ctx.db, `late:${id}`, String(late));
+        logEvent(ctx, { type: "late_payment", dealId: id, data: { zat: late } });
+      }
+    });
+  }
 }
 
 // ---------------------------------------------------------------- ownership check
-/** tg_channel deals in awaiting_transfer: owner == buyer (and @username unchanged) → verified ("owner_checked"). */
+function toDisputed(ctx: Ctx, id: number, note: string): void {
+  tx(ctx.db, () => {
+    const now = ctx.clock.now();
+    const r = run(ctx.db, "UPDATE deals SET status = 'disputed', dispute_json = ?, updated_at = ? WHERE id = ? AND status = 'awaiting_transfer'", JSON.stringify({ system: note, at: now }), now, id);
+    if (r.changes !== 1) return;
+    dealEvent(ctx, id, "disputed", { note });
+    enqueue(ctx, { kind: "deal_disputed", dealId: id });
+  });
+}
+
+/**
+ * tg_channel deals in awaiting_transfer (deadlines never touch them; this decides):
+ * owner == buyer and @username unchanged → verified; owner == buyer but username changed/bot gone → disputed;
+ * past deliver_by: a fresh check, refund only when the seller still owns it and the bot is still admin, else disputed.
+ */
 export async function verifyDeals(ctx: Ctx): Promise<void> {
   const rows = all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_transfer' AND kind = 'tg_channel'");
   for (const d of rows) {
-    let note: string | null = null;
     if (ctx.cfg.DEMO_MODE && kvGet(ctx.db, `demo:transfer:${d.id}`) === "1") {
-      note = "simulated";
-    } else if (d.buyer_tg_id && d.asset_chat_id) {
-      try {
-        const own = await ctx.tg.getChatOwner(d.asset_chat_id);
-        const info = await ctx.tg.getChatInfo(d.asset_chat_id);
-        if (own.botIsAdmin && own.ownerId === d.buyer_tg_id && info && info.username !== null
-          && `@${info.username}`.toLowerCase() === (d.asset_ref ?? "").toLowerCase()) note = "new owner: buyer";
-      } catch (e) {
-        ctx.log.warn("owner check failed", { dealId: d.id, error: String((e as Error).message) });
+      tx(ctx.db, () => {
+        if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) return;
+        dealEvent(ctx, d.id, "owner_checked", { note: "simulated" });
+        enqueue(ctx, { kind: "deal_owner_confirmed", dealId: d.id });
+      });
+      continue;
+    }
+    const pastDeadline = d.deliver_by !== null && d.deliver_by <= ctx.clock.now();
+    let own: { ownerId: string | null; botIsAdmin: boolean } | null = null;
+    let info: { username: string | null } | null = null;
+    try {
+      if (!d.asset_chat_id) throw new Error("no chat");
+      own = await ctx.tg.getChatOwner(d.asset_chat_id);
+      info = await ctx.tg.getChatInfo(d.asset_chat_id);
+    } catch (e) {
+      ctx.log.warn("owner check failed", { dealId: d.id, error: String((e as Error).message) });
+    }
+    const nameOk = info !== null && info.username !== null && `@${info.username}`.toLowerCase() === (d.asset_ref ?? "").toLowerCase();
+    if (own && d.buyer_tg_id && own.ownerId === d.buyer_tg_id) {
+      if (own.botIsAdmin && nameOk) {
+        tx(ctx.db, () => {
+          if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) return;
+          dealEvent(ctx, d.id, "owner_checked", { note: "new owner: buyer" });
+          enqueue(ctx, { kind: "deal_owner_confirmed", dealId: d.id });
+        });
+      } else {
+        toDisputed(ctx, d.id, nameOk ? "bot removed" : "username changed");
+      }
+    } else if (pastDeadline) {
+      if (own && own.botIsAdmin && d.seller_tg_id && own.ownerId === d.seller_tg_id && info !== null) {
+        tx(ctx.db, () => { startRefund(ctx, dealById(ctx, d.id)!); });
+      } else {
+        toDisputed(ctx, d.id, "ownership unclear at the deadline");
       }
     }
-    if (note === null) continue;
-    const n = note;
-    tx(ctx.db, () => {
-      if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) return;
-      dealEvent(ctx, d.id, "owner_checked", { note: n });
-      enqueue(ctx, { kind: "deal_owner_confirmed", dealId: d.id });
-    });
   }
 }
 
@@ -445,6 +502,9 @@ export function dealDeadlines(ctx: Ctx): void {
       }
     }
     for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_payment' AND pay_by IS NOT NULL AND pay_by <= ?", now)) {
+      // Money still in the mempool: wait (up to 2 h) so a payment sent in time is not lost to the clock.
+      const unconfirmed = one(ctx.db, "SELECT 1 AS x FROM receipts WHERE wallet = 'escrow' AND deal_id = ? AND confirmations = 0", d.id);
+      if (unconfirmed && now < d.pay_by! + 7200) continue;
       if (d.funded_zat > 0) {
         startRefund(ctx, d);
       } else if (moveStatus(ctx, d.id, ["awaiting_payment"], "expired")) {
@@ -452,7 +512,7 @@ export function dealDeadlines(ctx: Ctx): void {
         enqueue(ctx, { kind: "deal_expired", dealId: d.id });
       }
     }
-    for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status IN ('awaiting_transfer','in_progress') AND deliver_by IS NOT NULL AND deliver_by <= ?", now)) {
+    for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE (status = 'in_progress' OR (status = 'awaiting_transfer' AND kind != 'tg_channel')) AND deliver_by IS NOT NULL AND deliver_by <= ?", now)) {
       startRefund(ctx, d);
     }
     for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'delivered' AND accept_by IS NOT NULL AND accept_by <= ?", now)) {
@@ -463,6 +523,7 @@ export function dealDeadlines(ctx: Ctx): void {
 
 // ---------------------------------------------------------------- payouts
 const RETRY_DELAY_SEC = 120;
+const UNKNOWN_AFTER_SEC = 600;
 
 /**
  * Payouts (deals.md §7 rule 5): verified deals get a release row; pending rows are sent once
@@ -486,7 +547,7 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       if (!moveStatus(ctx, cur.id, ["verified"], "releasing")) return;
       run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_to_ua, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'release', ?, ?, ?, ?, ?, 'pending', ?, ?)",
         cur.id, cur.seller_payout_ua, cur.price_zat - cur.fee_zat, surplus > 0 ? cur.buyer_refund_ua : null, surplus > 0 ? surplus : 0, memo(cur.id, "release"),
-        fundingReceipts(ctx, cur.id).some((r) => r.simulated) ? 1 : 0, ctx.clock.now());
+        simFlag(ctx, cur.id), ctx.clock.now());
     });
   }
   for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'refunding' AND id NOT IN (SELECT deal_id FROM deal_payouts)")) {
@@ -496,18 +557,31 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       const amount = cur.funded_zat - ctx.cfg.ESCROW_NETWORK_FEE_ZAT;
       if (!cur.buyer_refund_ua || amount <= 0) { ctx.log.error("refunding deal has nothing to send", { dealId: cur.id }); return; }
       run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'refund', ?, ?, 0, ?, 'pending', ?, ?)",
-        cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), fundingReceipts(ctx, cur.id).some((r) => r.simulated) ? 1 : 0, ctx.clock.now());
+        cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), simFlag(ctx, cur.id), ctx.clock.now());
     });
   }
 
-  // (b) send pending rows that have no opid yet
+  // (b) rows claimed ("sending") by a run that died before storing an opid: never resend, only look for the tx
+  const now0 = ctx.clock.now();
+  for (const r of all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE status = 'sending' AND opid IS NULL AND txid IS NULL")) {
+    try {
+      const found = await escrow.sentTxWithMemo(r.memo);
+      if (found) { markSent(ctx, r, found); continue; }
+      const claimed = Number(kvGet(ctx.db, `payout:claim:${r.deal_id}`) ?? 0);
+      if (claimed === 0) { kvSet(ctx.db, `payout:claim:${r.deal_id}`, String(now0)); continue; }
+      if (now0 - claimed >= UNKNOWN_AFTER_SEC) failUnknown(ctx, r.deal_id);
+    } catch (e) {
+      ctx.log.error("recovering a sending payout failed", { dealId: r.deal_id, error: String((e as Error).message) });
+    }
+  }
+
+  // (b2) send pending rows that have no opid yet
   let spentThisRun = 0;
   let spendable: number | null = null;
   const unsent = all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE status = 'pending' AND opid IS NULL AND txid IS NULL ORDER BY created_at, deal_id");
   for (const r of unsent) {
     try {
-      const retryAt = Number(kvGet(ctx.db, `payout:retry:${r.deal_id}`) ?? 0);
-      if (retryAt > ctx.clock.now()) continue;
+      if (Number(kvGet(ctx.db, `payout:retry:${r.deal_id}`) ?? 0) > ctx.clock.now()) continue;
       // Crash safety: the wallet may already hold the transaction.
       const already = await escrow.sentTxWithMemo(r.memo);
       if (already) { markSent(ctx, r, already); continue; }
@@ -516,37 +590,58 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       const total = r.zat + r.surplus_zat;
       if (spendable === null) spendable = await escrow.spendableZat();
       if (spendable - spentThisRun < total) { ctx.log.warn("escrow wallet cannot cover payout yet", { dealId: r.deal_id }); continue; }
+      // Claim before sending: exactly one caller can move pending → sending.
+      const claimed = tx(ctx.db, () => {
+        const c = run(ctx.db, "UPDATE deal_payouts SET status = 'sending' WHERE deal_id = ? AND status = 'pending' AND opid IS NULL AND txid IS NULL", r.deal_id).changes === 1;
+        if (c) kvSet(ctx.db, `payout:claim:${r.deal_id}`, String(ctx.clock.now()));
+        return c;
+      });
+      if (!claimed) continue;
+      const again = await escrow.sentTxWithMemo(r.memo);
+      if (again) { markSent(ctx, r, again); continue; }
       const outputs = [{ address: r.to_ua, zat: r.zat, memo: r.memo }];
       if (r.surplus_zat > 0 && r.surplus_to_ua) outputs.push({ address: r.surplus_to_ua, zat: r.surplus_zat, memo: memo(r.deal_id, "surplus") });
-      // The row is pending and owned by this call; re-check it in one more read just before sending.
-      const fresh = one<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE deal_id = ?", r.deal_id);
-      if (!fresh || fresh.status !== "pending" || fresh.opid !== null || fresh.txid !== null) continue;
       let opid: string;
       try {
         opid = (await escrow.sendMany(outputs)).opid;
       } catch (e) {
-        // Ambiguous: the wallet may have queued it. Wait before looking again (sentTxWithMemo runs first next time).
-        run(ctx.db, "UPDATE deal_payouts SET error = ? WHERE deal_id = ? AND status = 'pending' AND opid IS NULL", String((e as Error).message).slice(0, 200), r.deal_id);
-        kvSet(ctx.db, `payout:retry:${r.deal_id}`, String(ctx.clock.now() + RETRY_DELAY_SEC));
-        ctx.log.warn("sendMany failed", { dealId: r.deal_id });
+        const msg = String((e as Error).message);
+        const rejected = /^zecd z_sendmany (-?\d+:|unreachable)/.test(msg) || (escrow.simulated && !/^zecd /.test(msg));
+        if (rejected) {
+          // Definitely not sent: release the claim and try again later.
+          run(ctx.db, "UPDATE deal_payouts SET status = 'pending', error = ? WHERE deal_id = ? AND status = 'sending' AND opid IS NULL", msg.slice(0, 200), r.deal_id);
+          kvSet(ctx.db, `payout:retry:${r.deal_id}`, String(ctx.clock.now() + RETRY_DELAY_SEC));
+          ctx.log.warn("sendMany rejected", { dealId: r.deal_id });
+        } else {
+          failUnknown(ctx, r.deal_id);
+        }
         continue;
       }
       spentThisRun += total;
-      run(ctx.db, "UPDATE deal_payouts SET opid = ?, error = NULL WHERE deal_id = ? AND status = 'pending' AND opid IS NULL", opid, r.deal_id);
+      run(ctx.db, "UPDATE deal_payouts SET opid = ?, error = NULL WHERE deal_id = ? AND status = 'sending' AND opid IS NULL", opid, r.deal_id);
     } catch (e) {
       ctx.log.error("payout step failed", { dealId: r.deal_id, error: String((e as Error).message) });
     }
   }
 
   // (c) opid → txid
-  for (const r of all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE status = 'pending' AND opid IS NOT NULL AND txid IS NULL")) {
+  for (const r of all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE status IN ('pending','sending') AND opid IS NOT NULL AND txid IS NULL")) {
     try {
       const res = await escrow.operationResult(r.opid!);
       if (res.status === "success" && res.txid) {
         markSent(ctx, r, res.txid);
+      } else if (res.status === "failed" && /^unknown (operation|opid)/.test(res.error ?? "")) {
+        // zecd forgot the operation (restart): the tx may still exist.
+        const found = await escrow.sentTxWithMemo(r.memo);
+        if (found) { markSent(ctx, r, found); continue; }
+        const first = Number(kvGet(ctx.db, `payout:unknown:${r.deal_id}`) ?? 0);
+        if (first === 0) kvSet(ctx.db, `payout:unknown:${r.deal_id}`, String(ctx.clock.now()));
+        else if (ctx.clock.now() - first >= UNKNOWN_AFTER_SEC) failUnknown(ctx, r.deal_id);
       } else if (res.status === "failed") {
         tx(ctx.db, () => {
-          run(ctx.db, "UPDATE deal_payouts SET status = 'failed', error = ? WHERE deal_id = ? AND status = 'pending' AND txid IS NULL", (res.error ?? "failed").slice(0, 200), r.deal_id);
+          if (run(ctx.db, "UPDATE deal_payouts SET status = 'failed', error = ? WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", (res.error ?? "failed").slice(0, 200), r.deal_id).changes === 1) {
+            logEvent(ctx, { type: "payout_failed", dealId: r.deal_id });
+          }
         });
         ctx.log.error("payout failed, operator action needed", { dealId: r.deal_id });
       }
@@ -576,22 +671,29 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
 
 function markSent(ctx: Ctx, r: PayoutRow, txid: string): void {
   tx(ctx.db, () => {
-    if (run(ctx.db, "UPDATE deal_payouts SET txid = ?, status = 'sent', error = NULL WHERE deal_id = ? AND status = 'pending' AND txid IS NULL", txid, r.deal_id).changes !== 1) return;
+    if (run(ctx.db, "UPDATE deal_payouts SET txid = ?, status = 'sent', error = NULL WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", txid, r.deal_id).changes !== 1) return;
     dealEvent(ctx, r.deal_id, r.kind === "release" ? "release_sent" : "refund_sent", { txid });
   });
+}
+
+/** The send may or may not have happened: stop, tell the operator, never resend on our own. */
+function failUnknown(ctx: Ctx, dealId: number): void {
+  tx(ctx.db, () => {
+    const r = run(ctx.db, "UPDATE deal_payouts SET status = 'failed', error = 'send outcome unknown: check the wallet before retrying' WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", dealId);
+    if (r.changes === 1) logEvent(ctx, { type: "payout_failed", dealId, data: { note: "outcome unknown" } });
+  });
+  ctx.log.error("payout outcome unknown, operator action needed", { dealId });
 }
 
 // ---------------------------------------------------------------- demo and admin
 /** DEMO_MODE: "payment" = a simulated receipt for the price; "transfer" = the fake Telegram owner becomes the buyer. */
 export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "transfer"): Promise<void> {
-  if (!ctx.cfg.DEMO_MODE) throw new AppError("not_found", "Not found");
+  // Simulated steps exist only in demo mode with the in-memory wallet: they must never move real money.
+  if (!ctx.cfg.DEMO_MODE || !ctx.escrow || !ctx.escrow.simulated) throw new AppError("not_found", "Not found");
   const f = dealByToken(ctx, token);
   if (!f) throw new AppError("not_found", "Deal not found");
-  const escrow = requireEscrow(ctx);
   const d = f.deal;
   if (step === "payment") {
-    // A simulated receipt must never make a real wallet pay out money it does not hold.
-    if (!escrow.simulated) throw new AppError("unavailable", "Simulated payments need the simulated wallet");
     tx(ctx.db, () => {
       const cur = dealById(ctx, d.id)!;
       if (cur.status !== "awaiting_payment") throw new AppError("conflict", "The deal is not waiting for payment");
@@ -608,9 +710,9 @@ export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "t
   }
 }
 
-export function listDealsAdmin(ctx: Ctx): { id: number; status: string; kind: string; priceZec: string; feeZec: string; deliverBy: string | null; createdAt: string }[] {
+export function listDealsAdmin(ctx: Ctx): { id: number; status: string; kind: string; priceZec: string; feeZec: string; deliverBy: string | null; createdAt: string; lateZat: string }[] {
   return all<DealRow>(ctx.db, "SELECT * FROM deals ORDER BY id DESC").map((d) => ({
     id: d.id, status: d.status, kind: d.kind, priceZec: zatToZec(d.price_zat), feeZec: zatToZec(d.fee_zat),
-    deliverBy: iso(d.deliver_by), createdAt: iso(d.created_at),
+    deliverBy: iso(d.deliver_by), createdAt: iso(d.created_at), lateZat: kvGet(ctx.db, `late:${d.id}`) ?? "0",
   }));
 }

@@ -1,0 +1,19 @@
+{
+  "testnet": true,
+  "demo": true,
+  "network": "testnet",
+  "zecd": {
+    "ok": true,
+    "height": 3200000,
+    "lag": null
+  },
+  "escrow": {
+    "ok": true,
+    "spendableZec": "10",
+    "openDealsZec": "0"
+  },
+  "overpay": {
+    "ok": true,
+    "creditCents": 5000
+  }
+}

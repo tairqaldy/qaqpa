@@ -1,0 +1,63 @@
+{
+  "id": 1,
+  "role": "seller",
+  "status": "awaiting_transfer",
+  "testnet": true,
+  "demo": true,
+  "terms": {
+    "kind": "tg_channel",
+    "assetRef": "@qaqpa_demo_channel",
+    "what": "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer",
+    "deliverBy": "2026-12-19T16:00:12Z",
+    "acceptance": "bot_owner_check",
+    "lang": "ru"
+  },
+  "asset": {
+    "ref": "@qaqpa_demo_channel",
+    "title": "Qaqpa Demo Channel",
+    "members": 1240,
+    "ownerIsSeller": true,
+    "botIsAdmin": true
+  },
+  "price": {
+    "zat": "5000000",
+    "zec": "0.05",
+    "kztInfo": "15803.75"
+  },
+  "fee": {
+    "zat": "50000",
+    "zec": "0.0005"
+  },
+  "sellerGets": {
+    "zat": "4950000",
+    "zec": "0.0495"
+  },
+  "payTo": null,
+  "funded": {
+    "zat": "5000000",
+    "zec": "0.05"
+  },
+  "payBy": "2026-12-19T11:00:12Z",
+  "acceptBy": null,
+  "myAddress": "utest1js2wx00x5g7wjr9asdqtmqwjetkyhg9jjs2wx00x5g7wjr9asdqtmqwjetky",
+  "payout": null,
+  "timeline": [
+    {
+      "at": "2026-12-19T10:00:12Z",
+      "type": "offered"
+    },
+    {
+      "at": "2026-12-19T10:00:12Z",
+      "type": "accepted"
+    },
+    {
+      "at": "2026-12-19T10:00:18Z",
+      "type": "payment_seen"
+    },
+    {
+      "at": "2026-12-19T10:00:18Z",
+      "type": "funded"
+    }
+  ],
+  "spendableInBlocks": 0
+}

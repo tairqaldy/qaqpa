@@ -138,7 +138,7 @@ function dealMessages(ctx: Ctx, kind: string, d: DealRow, p: Record<string, unkn
     case "deal_owner_confirmed": return both("deal.owner_confirmed");
     case "deal_disputed": return both("deal.disputed");
     case "deal_released": return both("deal.released");
-    case "deal_refunded": return both("deal.refunded");
+    case "deal_refunded": return both(v.txid ? "deal.refunded" : "deal.refunded_dust");
     case "deal_expired": return both("deal.expired");
     case "deal_funded": {
       const sellerKey: TextKey = d.kind === "service" ? "deal.funded_seller_service" : "deal.funded_seller_channel";

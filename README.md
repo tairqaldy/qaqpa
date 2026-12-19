@@ -38,6 +38,8 @@ The web app (`apps/web`) runs on port 3100 and proxies `/api/*` to the server.
 | `apps/web` | Next.js front end |
 | `infra` | Dockerfile and compose (server; zecd wallets under the `chain` profile) |
 | `docs/spec` | The specification we build against |
+| `docs/privacy.md` | Who sees what: passes, deals, the AI, and the known limits |
+| `docs/api-examples` | Real API responses from the demo (`pnpm --filter @qaqpa/server examples`), for the web mocks |
 
 ## Checks
 

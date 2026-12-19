@@ -29,11 +29,11 @@ export function jobList(ctx: Ctx): Job[] {
           if (demo && ctx.escrow instanceof MemZecd) ctx.escrow.mine(1); // the in-memory chain grows, so payouts confirm
           await pollWallet(ctx, "escrow");
           await settleDeals(ctx);
+          await verifyDeals(ctx); // before deadlines: a transfer just before deliver_by must count, not be refunded
           dealDeadlines(ctx);
           await runPayouts(ctx);
         },
       },
-      { name: "deal_verify", everySec: demo ? 5 : 30, run: () => verifyDeals(ctx) },
     );
   }
   return jobs;
