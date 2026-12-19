@@ -142,63 +142,160 @@ function extractJson(text: string): unknown {
   try { return JSON.parse(text.slice(a, b + 1)); } catch { return null; }
 }
 
-function collectNumbers(v: unknown, into: Set<number>): void {
-  if (typeof v === "number") { into.add(v); into.add(Math.round(v)); }
+function collectNumbers(v: unknown, into: number[]): void {
+  if (typeof v === "number") { if (Number.isFinite(v)) into.push(v); }
   else if (Array.isArray(v)) v.forEach((x) => collectNumbers(x, into));
   else if (v && typeof v === "object") Object.values(v).forEach((x) => collectNumbers(x, into));
 }
 
-// A number in the text: digit runs joined by "." or ",", and by a space, NBSP, thin space or narrow NBSP only as a
-// thousands group (1–3 digits, then groups of exactly 3), so "2026 500 ₸" is 2026 and 500. A number glued to a letter
-// or "×#№" ("W49", "×3") is a label and takes no space groups: "2026-W49 500 ₸" is 49 and 500.
-const NUM_RE = new RegExp(
-  String.raw`(?<=[\p{L}×#№])(?<!kzt|tenge|тенге|теңге)\d+(?:[.,]\d+)*` +
-  String.raw`|(?:\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3}(?!\d))+|\d+)(?:[.,]\d+)*`,
-  "giu");
-// A number is a tenge amount when a currency marker touches it: "₸", "KZT", "tenge", "тенге" or "теңге" before it
-// (spaces, ":" or "):" between, as in "KZT: 2,000" or "Income (KZT): 2,000"), or "₸", "KZT", "тг", "тенге", "теңге",
-// "tenge" after it (the words may take a suffix such as "теңгеден"). Any case. A marker between two numbers belongs
-// to the one before it. Numbers with no marker (percentages, years, dates, counts) are not checked.
-const PRE_RE = /(?:₸|(?<![\p{L}\p{N}])(?:kzt|tenge|тенге|теңге)(?!\p{L}))\)?[\s:]*$/iu;
-const SUF_RE = /\s*(?:₸|kzt(?!\p{L})|тг(?!\p{L})|тенге|теңге|tenge)/iuy;
-// The far end of a range is an amount too: "KZT 2,000 to 6,000", "2,000 KZT to 6,000", "от 2 000 до 6 000 ₸".
-// Not "6 000 ₸ до 25.01": after an amount "до" is read as a deadline unless the marker came first.
-const RANGE_RE = /^\s+(to|до)\s+$/iu;
-// The amounts this check can read: 1–3 digits then 3-digit groups split by one kind of separator (comma or a space),
-// or plain digits, with a 1–2 digit decimal part after "." or ",". Payload tenge values never have more decimals, so
-// anything else next to a currency ("9.999.999 ₸", "999.999 KZT", "12,500.567 KZT") fails closed, not skipped.
-const AMOUNT_RE = /^(?:\d{1,3}([ ,\u00a0\u202f\u2009])\d{3}(?:\1\d{3})*|\d+)(?:[.,]\d{1,2})?$/u;
+const SCALES = [1e3, 1e6, 1e9, 1e12] as const;
 
-/** The numbers in `t` that a currency marker makes tenge amounts, as written. */
-function tengeAmounts(t: string): string[] {
-  const toks: { num: string; s: number; e: number; pre: boolean; cur: boolean }[] = [];
-  let prevEnd = 0;   // a marker already taken as the previous number's suffix is not this one's prefix
-  for (const m of t.matchAll(NUM_RE)) {
-    const s = m.index!, p = PRE_RE.exec(t.slice(0, s));
-    const pre = p !== null && p.index >= prevEnd;
-    SUF_RE.lastIndex = s + m[0].length;
-    const suf = SUF_RE.exec(t) !== null;
-    const e = suf ? SUF_RE.lastIndex : s + m[0].length;
-    toks.push({ num: m[0], s: pre ? p!.index : s, e, pre, cur: pre || suf });
-    prevEnd = e;
+/** What a payload number may be written as. `exact`: the number itself, rounded, floored or truncated ("12 500 ₸" and
+ * "12 501 ₸" for 12 500,5). `scaled`: the number in thousands, millions or billions, rounded, floored or truncated to
+ * 0–2 decimals, as "scale:decimals:digits" keys ("13 тыс." or "12,5 тыс." for 12 500,5), only where it is at least one
+ * unit of that scale, so 500 is never "1 тыс.". */
+function knownNumbers(values: number[]): { exact: Set<number>; scaled: Set<string> } {
+  const exact = new Set<number>(), scaled = new Set<string>();
+  for (const v of values) {
+    for (const x of [v, Math.round(v), Math.floor(v), Math.trunc(v)]) exact.add(x);
+    const cents = Math.round(v * 100);   // integer steps: 0.29 × 100 / 1 is 29, not 28.999…
+    for (const s of SCALES) {
+      if (Math.abs(cents) < s * 100) continue;
+      for (let d = 0; d <= 2; d++) {
+        const q = (cents * 10 ** d) / (s * 100);
+        for (const k of [Math.round(q), Math.floor(q), Math.trunc(q)]) scaled.add(`${s}:${d}:${k}`);
+      }
+    }
   }
-  const link = (a: (typeof toks)[number], b: (typeof toks)[number]) => RANGE_RE.exec(t.slice(a.e, b.s))?.[1]!.toLowerCase();
-  for (let i = 1; i < toks.length; i++) {
-    const a = toks[i - 1]!, b = toks[i]!, w = link(a, b);
-    if (a.cur && !b.cur && w && (a.pre || w === "to")) b.cur = true;
-  }
-  for (let i = toks.length - 1; i > 0; i--) {
-    const a = toks[i - 1]!, b = toks[i]!;
-    if (b.cur && !a.cur && link(a, b)) a.cur = true;
-  }
-  return toks.filter((x) => x.cur).map((x) => x.num);
+  return { exact, scaled };
 }
 
-/** "12 500,50" → 12500.5, "2,000" → 2000, "2,5" → 2.5 (the shape is already checked by AMOUNT_RE). */
-function parseAmount(s: string): number {
+// A number in the text: digit runs joined by "." or ",", and by any space (\p{Zs}: space, NBSP, thin, narrow NBSP …)
+// or an apostrophe ("999’500") only as a thousands group (1–3 digits, then groups of exactly 3), so "2026 500 ₸" is
+// 2026 and 500. A number glued to a letter or "×#№" ("W49", "×3") is a label and takes no space groups: "2026-W49 500 ₸"
+// is 49 and 500. So is the month or day of a date after "-" or "/" ("2026-12", "25-01", "2026-12-05"): "2026-12 500 ₸"
+// is 2026, 12 and 500.
+const NUM_RE = new RegExp(
+  String.raw`(?<label>(?<=[\p{L}×#№])(?<!kzt|tenge|тенге|теңге)\d+(?:[.,]\d+)*)` +
+  String.raw`|(?<date>(?<=(?<![\d.,])(?:(?:19|20)\d{2}|0[1-9]|[12]\d|3[01])[-/])(?:0[1-9]|[12]\d|3[01])(?!\d|[.,]\d))` +
+  String.raw`|(?:\d{1,3}(?:[\p{Zs}'’]\d{3}(?!\d))+|\d+)(?:[.,]\d+)*`,
+  "giu");
+// A number is a tenge amount when a currency marker touches it: "₸", "KZT", "tenge", "тенге" or "теңге" before it
+// (spaces, ":", "=", a dash or ")" between, as in "KZT: 2,000", "KZT = 2,000", "KZT — 2,000" or "Income (KZT): 2,000"),
+// or "₸", "KZT", "тг", "т.", "тенге", "теңге", "tenge" after it, maybe after "Kazakhstani", "казахстанских",
+// "қазақстандық" or "астам" ("more than"), maybe in brackets with "in" or "в": "77 777 (in KZT)". The words may take a
+// suffix such as "теңгеден"; "т.е.", "т.к." are not markers. Any case. A marker between two numbers belongs to the one
+// before it. Numbers with no marker (percentages, years, dates, counts) are not checked. A minus glued to an amount
+// ("−6,000 KZT", "KZT -6,000") makes it negative, and the payload has no negative amounts.
+const PRE_RE = /(?:₸|(?<![\p{L}\p{N}])(?:kzt|tenge|тенге|теңге)(?!\p{L}))\s*[)\]]?[\s:=–—-]*$/iu;
+const MINUS_RE = /(?:(?:^|[\s(\[:=₸])-|(?<!\p{N})−)$/u;
+// After the number: an optional scale word ("5 млн", "7 тыс.", "7 тыс.тенге", "9 мың", "5 million", "5mn", "5MM",
+// "7k", "2 bn", "2B", "5 трлн"; the Cyrillic "к" glued to the number or right before a marker, so "500 к оплате" is not
+// 500 000, and "m" not before "-o-m"), then an optional marker, maybe in brackets: "77 777 (KZT)". A scale word
+// multiplies the amount: "5 млн ₸" is checked as 5 000 000.
+const SCALE_SRC = String.raw`\s*(?:тыс\p{L}*\.?|мың\p{L}*|thousand\p{L}*|млн\.?|миллиард\p{L}*|миллион\p{L}*|million\p{L}*|mln\.?|mn|млрд\.?|billion\p{L}*|bln\.?|bn|трлн\.?|триллион\p{L}*|trillion\p{L}*|k|mm|m|b)|к`;
+const MARK_SRC = String.raw`₸|kzt(?!\p{L})|тг(?!\p{L})|т\.(?!\s?\p{L}\.)|тенге|теңге|tenge`;
+const ADJ_SRC = String.raw`kazakhstani?|kazakh|казахстанск\p{L}*|қазақстандық|қазақ|астам|артық`;
+const TAIL_RE = new RegExp(
+  String.raw`(?<scale>\s*(?:тыс|млн|mln|млрд|bln|трлн)\.|(?:${SCALE_SRC})(?![\p{L}\p{N}]|-\p{L})` +
+  String.raw`|\s+к(?=\s*[(\[]?\s*(?:${MARK_SRC})))?` +
+  String.raw`(?<suf>\s*(?:[(\[]\s*(?:(?:in|в)\s+)?)?(?:(?:${ADJ_SRC})\s+)?(?:${MARK_SRC})[)\]]?)?`,
+  "iuy");
+const scaleOf = (w: string): number => {
+  const x = w.trim().toLowerCase();
+  return /^(?:тыс|мың|thousand|k$|к$)/u.test(x) ? 1e3
+    : /^(?:млрд|миллиард|billion|bln|bn$|b$)/u.test(x) ? 1e9
+    : /^(?:трлн|триллион|trillion)/u.test(x) ? 1e12 : 1e6;
+};
+// Ranges and lists: the other end is an amount too. Words: "KZT 2,000 to 6,000", "2,000 KZT to 6,000", "от 2 000 до
+// 6 000 ₸", "2 000-нан 6 000 теңгеге дейін", "between 9,999 and 6,000 KZT", "99 999 и 6 000 ₸", "9 999 бен 12 500
+// теңге". After an amount "до" and "and" reach the next number only when the marker came first ("₸ 2 000 до 6 000"),
+// so "6 000 ₸ до 25.01" is a deadline. Dashes: "9 999–12 500 ₸", "9 999 - 12 500 ₸", "₸ 2 000–6 000". A near end with
+// no scale takes the far end's when it is not larger: "5–7 млн ₸" is 5 000 000 to 7 000 000, "от 2 000 до 6 тыс. ₸" is
+// 2 000 to 6 000.
+const WORD_LINK_RE = /^\s+(to|до|and|or|и|или|және|немесе|мен|бен|пен)\s+$/iu;
+const KK_FROM_RE = /^-[ндт][ае]н\s+$/iu;
+const DASH_LINK_RE = /^(\s*)[-‐‑‒–—−](\s*)$/u;
+// The end a marker would reach is not an amount when it has no scale and is a bare 1–2 digit number (a week, a day, a
+// count: "Week 49 — 12 500 ₸", "Week 49–12 500 ₸", "KZT 6,000 – 4 payments", "₸ 500,02 до 25 января"), or, after a word
+// or a spaced dash, a year or a date ("Декабрь 2026 — 12 500 ₸", "25.01 — 500 ₸", "за 12.2026 — 12 500 ₸"). So at most
+// 99 ₸ next to a range goes unchecked.
+const YEAR_RE = /^(?:19|20)\d{2}$/;
+const DDMM_RE = /^(?:(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?:\.\d{2,4})?|(?:0?[1-9]|1[0-2])\.(?:19|20)\d{2})$/;
+const SHORT_RE = /^\d{1,2}$/;
+// The amounts this check can read: 1–3 digits (no leading zero) then 3-digit groups split by commas or by spaces (any
+// \p{Zs}) or apostrophes, or plain digits, with a 1–2 digit decimal part after "." or ",". Payload tenge values never
+// have more decimals, so anything else next to a currency ("9.999.999 ₸", "999.999 KZT", "12,500.567 KZT", the "000"
+// left of "10-20 000 ₸" after "20" is read as a date) fails closed, not skipped.
+const AMOUNT_RE = /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?:[\p{Zs}'’]\d{3})+|0|[1-9]\d*)(?:[.,]\d{1,2})?$/u;
+
+type Tok = {
+  num: string; kind: "label" | "date" | "num"; ns: number; ne: number; // the digits and where they are
+  s: number; e: number;                                                 // with a marker before, scale and marker after
+  pre: boolean; cur: boolean; scale: number; neg: boolean;
+};
+type Link = "to" | "до" | "and" | "from" | "tight" | "spaced";
+
+/** The numbers in `t` that a currency marker makes tenge amounts, as written, with the scale word's multiplier and
+ * whether a minus is glued to them. */
+function tengeAmounts(t: string): { num: string; scale: number; neg: boolean }[] {
+  const toks: Tok[] = [];
+  let prevEnd = 0;   // a marker already taken as the previous number's suffix is not this one's prefix
+  for (const m of t.matchAll(NUM_RE)) {
+    const ns = m.index!, ne = ns + m[0].length, p = PRE_RE.exec(t.slice(0, ns));
+    const pre = p !== null && p.index >= prevEnd;
+    TAIL_RE.lastIndex = ne;
+    const g = TAIL_RE.exec(t)?.groups ?? {};   // both parts are optional: an empty match leaves lastIndex at ne
+    const e = Math.max(ne, TAIL_RE.lastIndex);
+    toks.push({ num: m[0], kind: m.groups?.label ? "label" : m.groups?.date ? "date" : "num", ns, ne,
+      s: pre ? p!.index : ns, e, pre, cur: pre || g.suf !== undefined, scale: g.scale ? scaleOf(g.scale) : 1,
+      neg: MINUS_RE.test(t.slice(0, ns)) });
+    prevEnd = e;
+  }
+
+  // Whether x can be a range's near (a) or far (b) end: not a label, not part of a date. A date part with its own
+  // scale or marker ("10-12 тыс. ₸") is an amount.
+  const rangeEnd = (x: Tok, near: boolean): boolean =>
+    x.kind !== "label" && !(x.kind === "date" && x.e === x.ne) && !/^0\d/.test(x.num)
+    && !(near ? /\d[-./]$/.test(t.slice(0, x.ns)) : /^[-./]\d/.test(t.slice(x.ne)));
+  // How a and b are joined, if they are; `x` is the end the marker would reach, `scale` the scale it would get.
+  const link = (a: Tok, b: Tok, x: Tok, scale: number): Link | null => {
+    if (/^\s*%/.test(t.slice(b.ne))) return null;   // "KZT 500.02 – 4% of income": a percentage is not an amount
+    const gap = t.slice(a.e, b.s), w = WORD_LINK_RE.exec(gap), d = DASH_LINK_RE.exec(gap);
+    const k: Link | null = w ? (/^(?:to|до)$/iu.test(w[1]!) ? w[1]!.toLowerCase() as Link : "and")
+      : KK_FROM_RE.test(gap) ? "from" : d ? (d[1] !== "" || d[2] !== "" ? "spaced" : "tight") : null;
+    if (!k || !rangeEnd(a, true) || !rangeEnd(b, false)) return null;
+    if (scale === 1 && (SHORT_RE.test(x.num) || (k !== "tight" && (YEAR_RE.test(x.num) || DDMM_RE.test(x.num))))) return null;
+    return k;
+  };
+  for (let i = 1; i < toks.length; i++) {          // a marker on the near end reaches the far end
+    const a = toks[i - 1]!, b = toks[i]!;
+    if (!a.cur || b.cur) continue;
+    const k = link(a, b, b, b.scale);
+    if (k && (a.pre || k === "to" || k === "tight")) b.cur = true;
+  }
+  for (let i = toks.length - 1; i > 0; i--) {      // a marker on the far end reaches the near end, with its scale
+    const a = toks[i - 1]!, b = toks[i]!;
+    if (!b.cur || a.cur) continue;
+    const scale = a.scale === 1 && parseAmount(a.num) <= parseAmount(b.num) ? b.scale : a.scale;
+    if (!link(a, b, a, scale)) continue;
+    a.cur = true;
+    a.scale = scale;
+  }
+  return toks.filter((x) => x.cur).map((x) => ({ num: x.num, scale: x.scale, neg: x.neg }));
+}
+
+/** The digits of an amount the shape of AMOUNT_RE, and how many of them are decimals: "12 500,50" → 1250050, 2. */
+function amountDigits(s: string): { k: number; d: number } {
   const dec = /[.,](\d{1,2})$/.exec(s);
   const int = (dec ? s.slice(0, dec.index) : s).replace(/\D/g, "");
-  return Number(dec ? `${int}.${dec[1]}` : int);
+  return { k: Number(int + (dec?.[1] ?? "")), d: dec?.[1]?.length ?? 0 };
+}
+
+/** "12 500,50" → 12500.5, "2,000" → 2000, "2,5" → 2.5; ("12,5", 1000) → 12500 exactly, in integer steps. */
+function parseAmount(s: string, scale = 1): number {
+  const { k, d } = amountDigits(s);
+  return (k * scale) / 10 ** d;
 }
 
 /** Null when the report's numbers match the payload; else a reason. */
@@ -206,14 +303,22 @@ export function checkEsepNumbers(report: EsepReportT, payload: Record<string, un
   const c = payload.computed as { income_kzt: number; tax_kzt: number };
   if (report.tax.base_kzt !== c.income_kzt) return "base_kzt differs";
   if (report.tax.tax_kzt !== c.tax_kzt) return "tax_kzt differs";
-  const known = new Set<number>();
-  collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, known);
+  const values: number[] = [];
+  collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, values);
+  const known = knownNumbers(values);
   const texts = [report.summary, report.headline, report.tax.explanation, ...report.highlights];
-  for (const t of texts) {
-    for (const a of tengeAmounts(t)) {
-      if (!AMOUNT_RE.test(a)) return `unparseable amount "${a}"`;
-      const n = parseAmount(a);
-      if (!known.has(n)) return `number ${n} not in payload`;
+  for (const raw of texts) {
+    const t = raw.replace(/\p{Cf}/gu, "");   // zero-width and other format characters: "999\u200b500 ₸" is 999 500
+    const odd = /(?![0-9])\p{Nd}/u.exec(t);   // fullwidth or other-script digits ("９９９ ₸") are never read, so fail
+    if (odd) return `unparseable digit "${odd[0]}"`;
+    for (const { num, scale, neg } of tengeAmounts(t)) {
+      if (!AMOUNT_RE.test(num)) return `unparseable amount "${num}"`;
+      const n = (neg ? -1 : 1) * parseAmount(num, scale);
+      if (known.exact.has(n)) continue;
+      // "1,3 млн ₸" for 1 297 500: a rounded figure at the scale written, with at least two significant digits.
+      const { k, d } = amountDigits(num);
+      if (!neg && scale > 1 && k >= 10 && known.scaled.has(`${scale}:${d}:${k}`)) continue;
+      return `number ${n} not in payload`;
     }
   }
   return null;
