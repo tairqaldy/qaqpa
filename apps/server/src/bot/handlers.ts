@@ -9,6 +9,7 @@ import { acceptDeal, createDeal, dealByToken, dealsForTelegramUser, declineDeal,
 import { draftDealTerms } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
+import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 
 const CONV_TTL_SEC = 30 * 60;
 const DEAL_LIMIT = 5;
@@ -93,7 +94,14 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
     const param = (i.param ?? "").trim();
-    if (!/^[A-Za-z0-9_-]{8,64}$/.test(param)) { await say(ctx, i.chatId, t(lang, "start.help")); return; }
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(param)) {
+      await say(ctx, i.chatId, t(lang, "welcome.text"), [
+        [btn(t(lang, "btn.monetize"), "w:setup")],
+        [btn(t(lang, "btn.make_deal"), "w:deal")],
+        [btn(t(lang, "btn.how"), "w:how")],
+      ]);
+      return;
+    }
     if (param.startsWith("d_")) { await showDealOffer(ctx, i, param.slice(2)); return; }
 
     const bound = await bindTelegram(ctx, param, { userId: i.userId, chatId: i.chatId });
@@ -135,7 +143,16 @@ async function showDealOffer(ctx: Ctx, i: Input, token: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------- deals: /deal conversation
+/** Welcome buttons: "w:setup", "w:deal", "w:how". */
+export async function handleWelcomeCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
+  const action = i.data.split(":")[1];
+  if (action === "setup") await handleSetupStart(ctx, i);
+  else if (action === "deal") await handleDealCommand(ctx, i);
+  else if (action === "how") await say(ctx, i.chatId, t(lg(ctx, i), "how.text"));
+}
+
 export async function handleDealCommand(ctx: Ctx, i: Input): Promise<void> {
+  clearSetup(ctx, i.userId);
   const lang = lg(ctx, i);
   const s = state(ctx);
   const now = ctx.clock.now();
@@ -148,6 +165,7 @@ export async function handleDealCommand(ctx: Ctx, i: Input): Promise<void> {
 
 export async function handleCancel(ctx: Ctx, i: Input): Promise<void> {
   state(ctx).convs.delete(i.userId);
+  clearSetup(ctx, i.userId);
   await say(ctx, i.chatId, t(lg(ctx, i), "deal.cancel_ok"));
 }
 
@@ -161,6 +179,7 @@ function liveConv(ctx: Ctx, userId: string): Conv | "expired" | undefined {
 
 /** Any non-command text message in a private chat. */
 export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise<void> {
+  if (await handleSetupText(ctx, i).catch(() => false)) return;
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
     const s = state(ctx);

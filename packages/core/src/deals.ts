@@ -637,6 +637,12 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
         const first = Number(kvGet(ctx.db, `payout:unknown:${r.deal_id}`) ?? 0);
         if (first === 0) kvSet(ctx.db, `payout:unknown:${r.deal_id}`, String(ctx.clock.now()));
         else if (ctx.clock.now() - first >= UNKNOWN_AFTER_SEC) failUnknown(ctx, r.deal_id);
+      } else if (res.status === "failed" && /insufficient funds/i.test(res.error ?? "")) {
+        // zecd built no transaction: the notes are not spendable yet (its own ZIP-315 rule wants about
+        // 10 confirmations for money received from others). Nothing moved, so release the claim and retry.
+        run(ctx.db, "UPDATE deal_payouts SET status = 'pending', opid = NULL, error = ? WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", (res.error ?? "").slice(0, 200), r.deal_id);
+        kvSet(ctx.db, `payout:retry:${r.deal_id}`, String(ctx.clock.now() + RETRY_DELAY_SEC));
+        ctx.log.warn("payout not spendable yet, will retry", { dealId: r.deal_id });
       } else if (res.status === "failed") {
         tx(ctx.db, () => {
           if (run(ctx.db, "UPDATE deal_payouts SET status = 'failed', error = ? WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", (res.error ?? "failed").slice(0, 200), r.deal_id).changes === 1) {

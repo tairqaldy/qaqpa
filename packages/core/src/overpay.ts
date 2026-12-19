@@ -13,7 +13,9 @@ export interface OverpayClientLike {
   wallet(): { coreBalanceCents(): Promise<number> };
 }
 
-const MAX_TOKENS: Record<string, number> = { esep: 900, deal_terms: 400, dispute_summary: 700 };
+// gpt-5-mini spends part of max_tokens on hidden reasoning (128 of 186 tokens for a one-word reply on
+// 2026-12-19), so the caps leave room for it; at ~0.05 ¢ per short call this stays far under the per-call cap.
+const MAX_TOKENS: Record<string, number> = { esep: 4000, deal_terms: 1500, dispute_summary: 2500 };
 
 export function createOverpay(opts: { baseUrl: string; token: string; model: string; maxCentsPerCall: number; client?: OverpayClientLike }): OverpayPort {
   const client: OverpayClientLike = opts.client ?? (new Client({ baseUrl: opts.baseUrl, token: opts.token }) as unknown as OverpayClientLike);
@@ -30,7 +32,8 @@ export function createOverpay(opts: { baseUrl: string; token: string; model: str
     });
     const done = await client.stream(paid.orderId, () => {});
     if (done.order.fulfillment_status !== "delivered") throw new AppError("unavailable", "AI request did not complete");
-    // UNVERIFIED: delivered_content is JSON { description, model, charged_cents } or { error, reason_code, required_authorization_cents } (overpay.md §5, not run).
+    // Checked live 2026-12-19: delivered_content is JSON { description, model, tool_calls, usage, charged_cents },
+    // charged_cents fractional (0.0457). UNVERIFIED: the error form { error, reason_code, required_authorization_cents }.
     let result: Record<string, unknown> | null = null;
     try { result = JSON.parse(done.order.delivered_content ?? "{}") as Record<string, unknown>; } catch { result = null; }
     return { result, hold: paid.amountRedeemedCents ?? null };
@@ -50,11 +53,11 @@ export function createOverpay(opts: { baseUrl: string; token: string; model: str
           }
         }
         if (!result || result.error || typeof result.description !== "string") throw new AppError("unavailable", "AI request was refused");
-        // UNVERIFIED: charged_cents in the delivered JSON; falls back to the redeemed hold, then to the cap.
+        // charged_cents is fractional; keep 4 decimals so tiny calls don't round to 0.
         const charged = Number(result.charged_cents ?? hold ?? cap);
         return {
           text: result.description,
-          chargedCents: Number.isFinite(charged) ? Math.max(0, Math.round(charged)) : cap,
+          chargedCents: Number.isFinite(charged) ? Math.max(0, Math.round(charged * 10000) / 10000) : cap,
           model: typeof result.model === "string" ? result.model : opts.model,
           simulated: false,
         };

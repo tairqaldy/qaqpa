@@ -110,11 +110,30 @@ const SYSTEM = `You are Esep, a careful bookkeeping assistant for a creator in K
 You receive JSON. Income is already converted to tenge and tax is already computed by code.
 Rules:
 1. Never compute, round or change a number. Copy numbers exactly from "computed", "by_plan" and "by_week".
-2. Write in the language given by "lang": ru = Russian, kk = Kazakh, en = English. Plain words, short sentences, no jargon.
+2. Write in the language given by "lang": ru = Russian, kk = Kazakh, en = English. Plain words, short sentences, no jargon. Never mention JSON keys or field names (such as computed.income_kzt or by_plan): talk about money, plans and people.
 3. Say what was earned, from which plan, how many new subscribers versus renewals, and what the chosen regime means in practice.
 4. Explain every flag in "computed.flags". You may add observations about the rows (for example one payment far above the plan price, or renewals falling week to week), phrased as questions for the creator, not conclusions.
 5. Do not give legal certainty. Do not tell the user to hide income. If "network" is "testnet", say the tenge values are illustrative.
-6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.`;
+6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.
+7. Limits: headline ≤ 120 characters; summary ≤ 800; at most 5 highlights and 4 next_steps, each ≤ 180; tax.explanation ≤ 500; at most 6 flags, level "info" or "warn", text ≤ 280; disclaimer ≤ 280. tax.base_kzt and tax.tax_kzt are numbers, not strings.`;
+
+/** Trims over-long strings and arrays and maps unknown flag levels to "warn", so a report that is right but
+ * wordy is kept. Numbers are never touched: checkEsepNumbers still compares them with the payload. */
+function normalizeEsep(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const r = raw as Record<string, unknown>;
+  const cut = (v: unknown, n: number) => (typeof v === "string" && v.length > n ? v.slice(0, n - 1) + "…" : v);
+  const list = (v: unknown, k: number, n: number) => (Array.isArray(v) ? v.slice(0, k).map((x) => cut(x, n)) : v);
+  const tax = r.tax && typeof r.tax === "object" ? { ...(r.tax as Record<string, unknown>) } : r.tax;
+  if (tax && typeof tax === "object") (tax as Record<string, unknown>).explanation = cut((tax as Record<string, unknown>).explanation, 600);
+  const flags = Array.isArray(r.flags)
+    ? r.flags.slice(0, 6).map((f) => (f && typeof f === "object"
+      ? { level: (f as { level?: unknown }).level === "info" ? "info" : "warn", text: cut((f as { text?: unknown }).text, 300) }
+      : f))
+    : r.flags;
+  return { ...r, headline: cut(r.headline, 140), summary: cut(r.summary, 900), highlights: list(r.highlights, 5, 200),
+    next_steps: list(r.next_steps, 4, 200), disclaimer: cut(r.disclaimer, 300), tax, flags };
+}
 
 function extractJson(text: string): unknown {
   try { return JSON.parse(text); } catch { /* fall through to the first {…} block */ }
@@ -183,8 +202,8 @@ export async function runEsepReport(ctx: Ctx, p: Params): Promise<{ report: unkn
     try {
       const out = await ctx.ai.complete({ kind: "esep", system: SYSTEM, user, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL });
       cost += out.chargedCents; simulated = out.simulated; model = out.model;
-      const parsed = EsepReport.safeParse(extractJson(out.text));
-      if (!parsed.success) { lastProblem = "invalid JSON shape"; continue; }
+      const parsed = EsepReport.safeParse(normalizeEsep(extractJson(out.text)));
+      if (!parsed.success) { lastProblem = "invalid JSON shape: " + parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".") || "root"} ${i.message}`).join("; "); continue; }
       const bad = checkEsepNumbers(parsed.data, payload);
       if (bad) { lastProblem = bad; continue; }
       report = parsed.data;
@@ -195,6 +214,7 @@ export async function runEsepReport(ctx: Ctx, p: Params): Promise<{ report: unkn
   }
 
   const fallback = report === null;
+  if (fallback) ctx.log.warn("esep.fallback", { problem: lastProblem, simulated });
   const final = report ?? fallbackReport(payload, p.lang);
   run(ctx.db,
     "INSERT INTO ai_runs(kind, period_from, period_to, lang, regime, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('esep',?,?,?,?,?,?,?,?,?,?,?)",

@@ -174,6 +174,22 @@ describe("payout safety (fixes 2, 3, 4)", () => {
     expect(k.escrow.sent).toHaveLength(1);
   });
 
+  it("2: an operation that fails with 'Insufficient funds' moved nothing: back to pending, retried later", async () => {
+    const k = makeTestKit();
+    const d = await verified(k);
+    k.escrow.failNextOperation = "Insufficient funds: 0 zatoshis spendable, 1010000 required (including fee)";
+    await runPayouts(k.ctx); // send → opid
+    await runPayouts(k.ctx); // opid → failed operation → pending again
+    expect(payout(k, d.dealId)).toMatchObject({ status: "pending" });
+    expect(k.escrow.sent).toHaveLength(0);
+    await runPayouts(k.ctx);
+    expect(k.escrow.sent).toHaveLength(0); // still inside the retry delay
+    k.clock.advance(121);
+    await runPayouts(k.ctx); await runPayouts(k.ctx);
+    expect(k.escrow.sent).toHaveLength(1);
+    expect(payout(k, d.dealId)).toMatchObject({ status: "sent", txid: k.escrow.sent[0]!.txid });
+  });
+
   it("2: a row left in 'sending' by a crash is never resent; it fails after 10 minutes", async () => {
     const k = makeTestKit();
     const d = await verified(k);

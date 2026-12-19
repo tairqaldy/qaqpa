@@ -10,3 +10,4 @@ dist/
 .loop/
 .DS_Store
 coverage/
+.secrets/

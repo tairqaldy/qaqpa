@@ -1,7 +1,8 @@
 // grammY wiring: long polling, updates → handlers. The herder calls createBot(ctx, token) and start()/stop().
 import { Bot } from "grammy";
 import type { Ctx } from "@qaqpa/core/ports";
-import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handleText } from "./handlers.ts";
+import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handleText, handleWelcomeCallback } from "./handlers.ts";
+import { handleBotAdded, handleSetupCallback } from "./setup.ts";
 
 export const ALLOWED_UPDATES = ["chat_join_request", "chat_member", "my_chat_member", "message", "callback_query"] as const;
 
@@ -43,9 +44,32 @@ export function createBot(ctx: Ctx, token: string): { bot: Bot; start(): Promise
     const data = c.callbackQuery.data;
     if (data.startsWith("n:")) await handleConvCallback(ctx, { ...i, data });
     else if (data.startsWith("d:")) await handleDealCallback(ctx, { ...i, data });
+    else if (data.startsWith("w:")) await handleWelcomeCallback(ctx, { ...i, data });
+    else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
   });
 
-  // chat_member and my_chat_member are delivered (allowed_updates) but P0 needs no action: approvals come from the outbox.
+  // The bot became an admin of a channel: the person who added it is the candidate creator.
+  bot.on("my_chat_member", async (c) => {
+    try {
+      const u = c.myChatMember;
+      const now = u.new_chat_member;
+      if (now.status !== "administrator" || (u.chat.type !== "channel" && u.chat.type !== "supergroup")) return;
+      const wasAdmin = u.old_chat_member.status === "administrator";
+      if (u.old_chat_member.status === "administrator" && u.old_chat_member.can_invite_users === now.can_invite_users
+        && u.old_chat_member.can_restrict_members === now.can_restrict_members) return;
+      await handleBotAdded(ctx, {
+        channelId: String(u.chat.id),
+        title: u.chat.title ?? "",
+        fromId: String(u.from.id),
+        langCode: u.from.language_code,
+        canInviteUsers: now.can_invite_users === true,
+        canRestrictMembers: now.can_restrict_members === true,
+        wasAdmin,
+      });
+    } catch (e) { fail(e); }
+  });
+
+  // chat_member is delivered (allowed_updates) but needs no action: approvals come from the outbox.
   bot.catch((e) => fail(e.error));
 
   return {

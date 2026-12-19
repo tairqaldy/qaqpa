@@ -1,8 +1,7 @@
 // Real zecd JSON-RPC client (watch-only or spending wallet). Owner: W-ZECD.
 // Spec: research/zcash-payment-stack.md §3 and raw/ecosystem/zecd.txt in the context repo.
-// The local docs only confirm: z_getaddressforaccount, listsinceblock, getblockcount, gettransaction,
-// listtransactions, getbalance, z_sendmany + the operation trio, z_validateaddress exist. Everything
-// marked `UNVERIFIED:` follows zcashd/Bitcoin Core conventions and must be checked on the first testnet run.
+// Every call shape below was checked against zecd 0.11.0-rc1 on testnet on 19 Dec 2026 (receive, send from the
+// escrow, operation status, memo lookup); see docs/zcash.md §8 for the transactions.
 import { rpcAmountToZat, zatToZec } from "./money.ts";
 import { looksLikeAddress } from "./mem-zecd.ts";
 import type { ZecdClient, ZecdReceive, ZecdSendOutput } from "./ports.ts";
@@ -47,10 +46,14 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
     return body.result as T;
   }
 
+  const SEND_FROM_INDEX = 1;
   let fromAddr: Promise<string> | null = null;
-  // UNVERIFIED: z_sendmany's "from" argument. zecd has one account per wallet; we pass the account's
-  // index-0 Orchard UA, which zcashd treats as "spend from that account".
-  const sendFrom = () => (fromAddr ??= rpc<{ address: string }>("z_getaddressforaccount", [opts.account, ["orchard"], 0]).then((r) => r.address));
+  // Checked on testnet (zecd 0.11.0-rc1, 2026-12-19): index 0 already exists with other receiver types
+  // (error -4), so the send-from address is the Orchard-only UA at index 1. Pass and deal addresses start
+  // at ADDRESS_INDEX_OFFSET + 1 (1001), so index 1 never collides. A UA "from" spends from the whole
+  // account: checked for notes received at index 1 and for change; notes received at deal addresses (1001+)
+  // are being checked with a note sent to index 900 (tx 553a3862…, docs/zcash.md §8).
+  const sendFrom = () => (fromAddr ??= rpc<{ address: string }>("z_getaddressforaccount", [opts.account, ["orchard"], SEND_FROM_INDEX]).then((r) => r.address));
 
   return {
     simulated: false,
@@ -67,7 +70,7 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
         if (e.category !== "receive" || typeof e.txid !== "string" || typeof e.amount !== "number") continue;
         receipts.push({
           txid: e.txid,
-          vout: e.vout ?? 0, // UNVERIFIED: output-index field is `vout` (as in Bitcoin Core); default 0
+          vout: e.vout ?? 0, // checked on testnet: receive entries carry `vout`, `diversifier_index`, `memoStr`, `pool`
           zat: rpcAmountToZat(e.amount),
           confirmations: e.confirmations ?? 0,
           addrIndex: typeof e.diversifier_index === "number" ? e.diversifier_index : null,
@@ -82,7 +85,7 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
 
     async validateAddress(address) {
       try {
-        // UNVERIFIED: result shape { isvalid: boolean } (zcashd z_validateaddress)
+        // Checked on testnet: { isvalid, address, address_type, ismine, receivers }; garbage -> { isvalid: false }
         const r = await rpc<{ isvalid?: boolean }>("z_validateaddress", [address]);
         return r.isvalid === true;
       } catch (e) {
@@ -95,17 +98,17 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
       const amounts = outputs.map((o) => ({
         address: o.address,
         amount: Number(zatToZec(o.zat)),
-        // UNVERIFIED: memo is hex of the UTF-8 text (zcashd convention); omitted when empty
+        // Checked on testnet: memo is hex of the UTF-8 text; the receiver sees it as memoStr. Omitted when empty
         ...(o.memo ? { memo: Buffer.from(o.memo, "utf8").toString("hex") } : {}),
       }));
-      // UNVERIFIED: positional [from, amounts, minconf, fee, privacyPolicy]. zecd rejects explicit fees (-8),
+      // Checked on testnet: positional [from, amounts, minconf, fee, privacyPolicy] returns an opid; zecd rejects explicit fees (-8),
       // so fee is null; minconf 1 (the caller enforces ESCROW_SPEND_CONFS); "FullPrivacy" = shielded only.
       const opid = await rpc<string>("z_sendmany", [await sendFrom(), amounts, 1, null, "FullPrivacy"]);
       return { opid };
     },
 
     async operationResult(opid) {
-      // UNVERIFIED: z_getoperationstatus [[opid]] -> [{ id, status, result?: { txid }, error?: { code, message } }]
+      // Checked on testnet: unknown opid -> []; failed -> { status: "failed", error: { code, message } }; success -> { status: "success", result: { txid } }
       const r = await rpc<{ status?: string; result?: { txid?: string }; error?: { message?: string } }[]>("z_getoperationstatus", [[opid]]);
       const op = r[0];
       if (!op) return { status: "failed" as const, txid: null, error: "unknown operation" };
@@ -122,20 +125,20 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
         const r = await rpc<{ confirmations?: number }>("gettransaction", [txid]);
         return typeof r.confirmations === "number" ? r.confirmations : null;
       } catch (e) {
-        // UNVERIFIED: unknown txid -> error -5 (Bitcoin Core)
+        // Checked on testnet: unknown txid -> error -5 "Invalid or non-wallet transaction id"
         if (e instanceof ZecdRpcError && e.code === RPC_INVALID_ADDRESS_OR_KEY) return null;
         throw e;
       }
     },
 
     async sentTxWithMemo(memo) {
-      // UNVERIFIED: listsinceblock "send" entries carry memoStr for our own outgoing notes.
+      // Checked on testnet: listsinceblock "send" entries carry memoStr for our own outgoing notes.
       const r = await rpc<{ transactions: ListEntry[] }>("listsinceblock", ["", 1]);
       return r.transactions.find((e) => e.category === "send" && e.memoStr === memo && typeof e.txid === "string")?.txid ?? null;
     },
 
     async spendableZat() {
-      // UNVERIFIED: getbalance (no params) = spendable ZEC for the account under the [spend] confirmation rules
+      // Checked on testnet: getbalance = spendable ZEC under zecd's own rule (10 confirmations for money from other wallets)
       return rpcAmountToZat(await rpc<number>("getbalance"));
     },
   };

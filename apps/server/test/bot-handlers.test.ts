@@ -39,9 +39,9 @@ describe("join requests", () => {
 });
 
 describe("/start", () => {
-  it("shows help without a parameter", async () => {
+  it("shows the welcome without a parameter", async () => {
     await handleStart(k.ctx, { ...U, param: "" });
-    expect(sent("777")[0]).toContain("/deal");
+    expect(sent("777")[0]).toContain("testnet");
   });
 
   it("[core] binds a pass token", async () => {

@@ -20,6 +20,10 @@ export class MemZecd implements ZecdClient {
   balanceZat = 10 * 100_000_000;
   /** Set to make sendMany fail (tests). */
   failNextSend: string | null = null;
+  /** The next send returns an opid whose operation then fails with this error and moves no money
+   * (what zecd does when notes are not yet spendable: "Insufficient funds: 0 zatoshis spendable…"). */
+  failNextOperation: string | null = null;
+  private failedOps = new Map<string, string>();
 
   constructor(private seed: string, private network: "testnet" | "mainnet" = "testnet") {}
 
@@ -40,6 +44,11 @@ export class MemZecd implements ZecdClient {
 
   async sendMany(outputs: ZecdSendOutput[]) {
     if (this.failNextSend) { const e = this.failNextSend; this.failNextSend = null; throw new Error(e); }
+    if (this.failNextOperation) {
+      const opid = `opid-${randomBytes(6).toString("hex")}`;
+      this.failedOps.set(opid, this.failNextOperation); this.failNextOperation = null;
+      return { opid };
+    }
     const total = outputs.reduce((s, o) => s + o.zat, 0);
     if (total > this.balanceZat) throw new Error("insufficient funds");
     this.balanceZat -= total;
@@ -50,6 +59,8 @@ export class MemZecd implements ZecdClient {
   }
 
   async operationResult(opid: string) {
+    const failed = this.failedOps.get(opid);
+    if (failed) return { status: "failed" as const, txid: null, error: failed };
     const s = this.sent.find((x) => x.opid === opid);
     return s ? { status: "success" as const, txid: s.txid, error: null } : { status: "failed" as const, txid: null, error: "unknown opid" };
   }

@@ -14,6 +14,7 @@ export const ConfigSchema = z.object({
   API_PORT: int(3101),
   API_HOST: str("127.0.0.1"),
   ADMIN_TOKEN: str(""),
+  CREATOR_TG_ID: str(""), // optional: only this Telegram id may set up paid channels through the bot
   DATABASE_PATH: str("./data/qaqpa.db"),
 
   ZECD_URL: str(""), // empty = in-memory MemZecd (demo, tests)
