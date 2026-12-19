@@ -30,10 +30,102 @@
     ],
     "disclaimer": "Это черновик для вашего бухгалтера, а не налоговая декларация."
   },
-  "ai": {
-    "model": "openai/gpt-5-mini",
-    "costCents": 2,
-    "at": "2026-12-19T12:40:00Z",
-    "fallback": false
-  }
+  "payload": {
+    "lang": "ru",
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "timezone": "Asia/Almaty"
+    },
+    "network": "testnet",
+    "valuation": "ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan, official) on each payment's day",
+    "regime": {
+      "id": "self_employed",
+      "rate": 0.04,
+      "monthly_limit_kzt": 1297500,
+      "filing": "self-employed regime"
+    },
+    "computed": {
+      "income_kzt": 96000,
+      "income_zec": "0.30372768",
+      "tax_kzt": 3840,
+      "payments": 20,
+      "new_passes": 11,
+      "renewals": 9,
+      "active_members_end": 48,
+      "other_income_kzt": 0,
+      "flags": [
+        "testnet_valuation",
+        "stale_rate"
+      ]
+    },
+    "by_plan": [
+      {
+        "plan": "Insider KZ",
+        "price_kzt": 2000,
+        "payments": 19,
+        "income_kzt": 66000
+      },
+      {
+        "plan": "Insider KZ · Forever",
+        "price_kzt": 30000,
+        "payments": 1,
+        "income_kzt": 30000
+      }
+    ],
+    "by_week": [
+      {
+        "week": "2026-W49",
+        "income_kzt": 4000
+      },
+      {
+        "week": "2026-W50",
+        "income_kzt": 18000
+      },
+      {
+        "week": "2026-W51",
+        "income_kzt": 74000
+      }
+    ],
+    "payments": [
+      {
+        "date": "2026-12-03",
+        "plan": "Insider KZ",
+        "zec": "0.00645161",
+        "kzt": 2000,
+        "renewal": true
+      },
+      {
+        "date": "2026-12-08",
+        "plan": "Insider KZ",
+        "zec": "0.00641026",
+        "kzt": 2000,
+        "renewal": false
+      },
+      {
+        "date": "2026-12-12",
+        "plan": "Insider KZ",
+        "zec": "0.01923077",
+        "kzt": 6000,
+        "renewal": true
+      },
+      {
+        "date": "2026-12-18",
+        "plan": "Insider KZ · Forever",
+        "zec": "0.0949149",
+        "kzt": 30000,
+        "renewal": false
+      },
+      {
+        "date": "2026-12-19",
+        "plan": "Insider KZ",
+        "zec": "0.00632766",
+        "kzt": 2000,
+        "renewal": false
+      }
+    ]
+  },
+  "costCents": 2,
+  "simulated": false,
+  "fallback": false
 }
