@@ -6,8 +6,8 @@ export interface EsepParams { from: string; to: string; regime: EsepRegimeId; la
 
 export const REGIMES: { id: EsepRegimeId; label: string; hint: string }[] = [
   { id: "self_employed", label: "Self-employed, 4%", hint: "No ИП; limit 1 297 500 ₸ a month" },
-  { id: "ip_910", label: "ИП, simplified (910.00)", hint: "4% by default; 2–6% by local council" },
-  { id: "ledger_only", label: "Ledger only", hint: "No tax estimate" },
+  { id: "simplified", label: "ИП, simplified (910.00)", hint: "4% by default; 2–6% by local council" },
+  { id: "general", label: "Ledger only", hint: "No tax estimate" },
 ];
 
 export const LANGS: { id: EsepLang; label: string }[] = [

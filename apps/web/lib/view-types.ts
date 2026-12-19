@@ -1,11 +1,11 @@
-// Shapes the web uses that are NOT in spec/api-contract.md yet.
-// - EsepPayload and EsepReport follow spec/ai-and-tax.md §3 and §5 (the zod schema lives in core/esep.ts).
-// - AdminDealRow is PROVISIONAL: deals.md §9 lists GET /api/admin/deals but no response type.
-//   It is raised with Tair in the PR; until it's agreed, only the mocks produce it.
+// Response shapes the web uses that are NOT in packages/core/src/dto.ts.
+// They mirror what apps/server actually returns (see docs/api-examples and the core functions named
+// below). If the server adds them to dto.ts, import them from there instead.
 
 import type { DealKind, DealStatus } from "./dto";
 
-export type EsepRegimeId = "self_employed" | "ip_910" | "ledger_only";
+/** core/tax-kz.ts RegimeId: "simplified" = ИП 910, "general" = ledger only (no tax). */
+export type EsepRegimeId = "self_employed" | "simplified" | "general";
 export type EsepLang = "ru" | "kk" | "en";
 
 export interface EsepPayload {
@@ -40,21 +40,23 @@ export interface EsepReport {
   disclaimer: string;
 }
 
-/** What POST /api/admin/esep/report returns to the page (report + the AI run record, F-ESEP-7). PROVISIONAL. */
+/** POST /api/admin/esep/report (core/esep.ts runEsepReport). */
 export interface EsepRun {
   report: EsepReport;
-  ai: { model: string; costCents: number; at: string; fallback: boolean };
+  payload: EsepPayload;
+  costCents: number;
+  simulated: boolean;
+  fallback: boolean;
 }
 
-/** PROVISIONAL row for /dashboard/deals. */
+/** GET /api/admin/deals (core/deals.ts listDealsAdmin). */
 export interface AdminDealRow {
   id: number;
-  kind: DealKind;
   status: DealStatus;
-  what: string;
+  kind: DealKind;
   priceZec: string;
   feeZec: string;
-  deliverBy: string;
+  deliverBy: string | null;
   createdAt: string;
-  disputed: boolean;
+  lateZat: string;
 }

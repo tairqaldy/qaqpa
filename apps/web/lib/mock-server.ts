@@ -221,25 +221,25 @@ export function getEsepPayload(params: { from: string; to: string; regime: strin
   const p = clone(esepPayload as EsepPayload);
   p.period = { ...p.period, from: params.from, to: params.to };
   p.lang = params.lang as EsepPayload["lang"];
-  const rate = params.regime === "ledger_only" ? 0 : 0.04;
+  const rate = params.regime === "general" ? 0 : 0.04;
   p.regime = {
     id: params.regime as EsepPayload["regime"]["id"],
     rate,
     ...(params.regime === "self_employed" ? { monthly_limit_kzt: 1297500 } : {}),
-    filing: params.regime === "ip_910" ? "ФНО 910.00" : params.regime === "self_employed" ? "self-employed regime" : "none",
+    filing: params.regime === "simplified" ? "ФНО 910.00" : params.regime === "self_employed" ? "self-employed regime" : "none",
   };
   p.computed.tax_kzt = Math.round(p.computed.income_kzt * rate);
   return p;
 }
 
-export function getEsepRun(params: { regime: string }): EsepRun {
-  const r = clone(esepReport as EsepRun);
-  r.ai.at = nowIso();
-  if (params.regime === "ledger_only") {
+export function getEsepRun(params: { from: string; to: string; regime: string; lang: string }): EsepRun {
+  const r = clone(esepReport as unknown as EsepRun);
+  r.payload = getEsepPayload(params);
+  if (params.regime === "general") {
     r.report.tax = { ...r.report.tax, tax_kzt: 0, regime_label: "Только учёт", explanation: "Налог не считается: выбран режим «только учёт»." };
     r.report.headline = "Декабрь: 96 000 ₸ дохода";
-  } else if (params.regime === "ip_910") {
-    r.report.tax = { ...r.report.tax, regime_label: "ИП, упрощённая декларация (910.00), 4%", explanation: "ИП на упрощённой декларации: 4% по умолчанию, маслихат может установить от 2 до 6%. Декларация 910.00 подаётся раз в полугодие." };
+  } else if (params.regime === "simplified") {
+    r.report.tax = { ...r.report.tax, regime_label: "ИП, упрощённая декларация 910 (4%)", explanation: "ИП на упрощённой декларации: 4% по умолчанию, маслихат может установить от 2 до 6%. Декларация 910.00 подаётся раз в полугодие." };
   }
   return r;
 }

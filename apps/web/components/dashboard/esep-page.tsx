@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { EsepRun } from "@/lib/view-types";
 import { FIXED_NOTES, LANGS, PRINT_KEY, REGIMES, periodOptions, type EsepParams } from "@/lib/esep";
-import { formatDateTime, formatKzt } from "@/lib/format";
+import { formatKzt } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PageHead } from "@/components/shell/dashboard-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
@@ -156,12 +156,12 @@ export function EsepPage() {
 }
 
 export function ReportCard({ run, paper = false }: { run: EsepRun; paper?: boolean }) {
-  const { report: r, ai } = run;
+  const { report: r } = run;
   const muted = paper ? "text-neutral-600" : "text-ink-2";
   const body = (
     <>
       <div className="grid gap-2">
-        {ai.fallback && <p className="text-xs text-warn">AI explanation unavailable: showing the numbers with fixed text.</p>}
+        {run.fallback && <p className="text-xs text-warn">AI explanation unavailable: showing the numbers with fixed text.</p>}
         <h2 className="font-serif text-[32px] leading-[1.05]">{r.headline}</h2>
         <p className={cn("text-[15px] leading-relaxed", muted)}>{r.summary}</p>
       </div>
@@ -214,7 +214,9 @@ export function ReportCard({ run, paper = false }: { run: EsepRun; paper?: boole
         <p className="font-medium">{r.disclaimer}</p>
         {FIXED_NOTES.map((n) => <p key={n}>{n}</p>)}
         <p>
-          Written by {ai.model} on {formatDateTime(ai.at)} · cost ${(ai.costCents / 100).toFixed(2)}, paid in ZEC through Overpay
+          {run.simulated
+            ? "Written by a simulated AI (no Overpay key set): no credits were spent."
+            : `Written through Overpay · cost $${(run.costCents / 100).toFixed(2)}, paid in ZEC`}
         </p>
       </div>
     </>
