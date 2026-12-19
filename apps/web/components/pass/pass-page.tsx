@@ -1,430 +1,348 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { toast } from "sonner";
-import { RotateCcw, Send, Trash2, Wallet } from "lucide-react";
-import type { PassDTO, PassStatus } from "@/lib/dto";
+// The pass page, its data half (flow spec §3.1, D14, §7.1, §7.3, §7.4; job P8). It fetches, polls and posts;
+// components/pass/pass-screen.tsx draws (props in, UI out).
+//
+// Data (§3.1):
+//   GET /api/passes/:token   the route hands over the server's first read (`initial`); without it the shell asks.
+//                            Then every 3 s while the screen says so (onPollChange: awaiting, seen, partial, money
+//                            at 0 confirmations, or a renewal in flight). Never while the tab is hidden; at once
+//                            when it shows again. After 15 min of polling with no change, every 10 s.
+//   backoff                  a failed read keeps the last DTO, the WatchLine says offline, and the next try waits
+//                            3, 6, 12, 30, 30 … s; a success goes back to 3 s. After 3 failures in a row the
+//                            inline LoadError line shows over the dimmed page (§7.4).
+//   POST …/quote {periods}   a period pick, the price hold at 0:00 (RateHold) and the renew tray: the answer
+//                            replaces pass.quote. A read already in flight never puts an older quote back.
+//   POST …/forget            204: the device memory goes (DeleteMyData does that) and polling stops for good.
+//   POST /api/demo/simulate  demo mode only (`pass.demo`, README "Judge quick start"): the Demo controls card's
+//                            "Simulate payment"; then the pass is read at once (seen, then active within ~15 s).
+//   device memory (D14)      after every successful read: `before = readPassMemory(n)`, then writePassMemory(pass),
+//                            and the screen gets `before`, the memory as it was before the latest write. On the
+//                            first read that is what this device saw on an earlier visit, so the reload after the
+//                            wallet hand-off still plays You're in.
+//   404                      the route flags a bad shape (no request) or the API's 404 as `missing`, and PassPage calls
+//                            notFound() in render: the segment's not-found.tsx. A 404 on a later read (the pass was
+//                            deleted on another device while this page was open) shows the same pass 404 in place.
+//
+// Before the first data: the pass skeleton (§7.1). On the server and before hydration it is CSS-delayed by
+// 200 ms, so a quick page never flashes it; on a client read it follows Delayed's 200 ms delay and 400 ms minimum.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { notFound } from "next/navigation";
+import { NotFoundView } from "@/components/content/not-found-view";
+import { LOAD_ERROR_AFTER, LoadError } from "@/components/flow/load-error";
+import { PassSkeleton } from "@/components/flow/skeletons";
+import { useDelayed } from "@/components/primitives/delayed";
+import { useNetwork } from "@/components/primitives/network";
+import { PublicShell } from "@/components/shell/public-shell";
 import { api, ApiError } from "@/lib/api";
 import { USE_MOCKS } from "@/lib/config";
-import { usePoll } from "@/lib/use-poll";
-import { formatDate, formatDateTime, formatKzt, formatZec, periodLabel, periodOptions } from "@/lib/format";
-import { cn } from "@/lib/utils";
-import { PublicShell } from "@/components/shell/public-shell";
-import { GlassCard } from "@/components/primitives/glass-card";
-import { MoneyText } from "@/components/primitives/money-text";
-import { Stepper, StatusDot } from "@/components/primitives/stepper";
-import { QrCode } from "@/components/primitives/qr-code";
-import { CopyField } from "@/components/primitives/copy-field";
-import { Countdown } from "@/components/primitives/countdown";
-import { Pill } from "@/components/primitives/logo";
-import { ErrorCard, PageSkeleton } from "@/components/primitives/page-skeleton";
-import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Gate } from "./gate";
-import { PassCard } from "./pass-card";
+import type { PassDTO, QuoteDTO } from "@/lib/dto";
+import { readPassMemory, writePassMemory, type PassMemory } from "@/lib/flow/pass-memory";
+import { defineDict, useT } from "@/lib/i18n";
+import { PassScreen } from "./pass-screen";
 
-/** While the status can still change, the page polls every 3 s (api-contract §4). */
-const PAYING: ReadonlySet<PassStatus> = new Set(["awaiting", "seen", "partial"]);
+/** §3.1: 3 s while the status can change; 10 s once 15 min of polling brought no change. */
+const POLL_MS = 3_000;
+const SLOW_POLL_MS = 10_000;
+const SLOW_AFTER_MS = 15 * 60_000;
+/** §3.1 backoff after a failed read: 3, 6, 12, then 30 s each time. */
+const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
+/** The clock words and the price hold tick once a second. */
+const TICK_MS = 1_000;
+/**
+ * A device clock further than this from the server's is corrected for (`serverNow`): a phone running 30 min fast
+ * would otherwise see every fresh quote as already expired and re-quote in a loop. Under it, the gap is just the
+ * time between the server render and hydration, and the device clock is used as it is.
+ */
+const SKEW_MS = 60_000;
+/** A second POST quote for the same periods within this window reuses the answer (no request loop). */
+const REQUOTE_GAP_MS = 15_000;
 
-export function PassPage({ token }: { token: string }) {
-  const load = useCallback(() => api.getPass(token), [token]);
-  const { data: pass, error, loading, refresh, replace } = usePoll(load, (p) => PAYING.has(p.status));
+/** How long to wait before the next read. */
+function nextPollDelay(failures: number, quietForMs: number): number {
+  if (failures > 0) return BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
+  return quietForMs >= SLOW_AFTER_MS ? SLOW_POLL_MS : POLL_MS;
+}
 
-  // "You're in" shows when this visit saw the payment go through, not on a later visit.
-  const [prevStatus, setPrevStatus] = useState<PassStatus | null>(null);
-  const [justIn, setJustIn] = useState(false);
-  if (pass && pass.status !== prevStatus) {
-    setPrevStatus(pass.status);
-    if (pass.status === "active" && prevStatus && PAYING.has(prevStatus)) setJustIn(true);
-  }
+/** What counts as a change for the 15-minute slow-down: the status, the expiry, the money and what is left. */
+function changeSig(p: PassDTO): string {
+  return JSON.stringify([p.status, p.expiresAt, p.remaining?.zec ?? null, p.payments.map((x) => [x.at, x.zec, x.confirmations])]);
+}
 
-  if (loading && !pass) return <PageSkeleton />;
-  if (!pass) {
-    return error?.code === "not_found" ? (
-      <ErrorCard title="This link doesn't work" body="Check that you copied the whole link from the bot, or ask the bot for a new one." />
-    ) : (
-      <ErrorCard
-        title="Can't load your pass"
-        body={error?.message ?? "Please try again."}
-        action={<Button variant="outline" onClick={() => void refresh()} className="justify-self-center"><RotateCcw aria-hidden /> Try again</Button>}
-      />
+const later = (a: QuoteDTO, b: QuoteDTO) => Date.parse(a.expiresAt) > Date.parse(b.expiresAt);
+
+/** The fetched pass, keeping our quote if it is newer (a POST quote landed while this read was in flight). */
+function mergeQuote(current: PassDTO | undefined, fetched: PassDTO): PassDTO {
+  if (!current || current.number !== fetched.number || !later(current.quote, fetched.quote)) return fetched;
+  return { ...fetched, quote: current.quote };
+}
+
+const sameMemory = (a: PassMemory | null, b: PassMemory | null) =>
+  a === b || (a !== null && b !== null && a.last === b.last && a.exp === b.exp && a.gate === b.gate);
+
+/**
+ * The practice plan is Qaqpa's own (slug "practice", /start and /join/practice); the server stores its title in
+ * English. Shown in the reader's language while it still has that title. A creator's plan title is theirs and is
+ * shown as written.
+ */
+const PRACTICE = { slug: "practice", title: "Practice pass" } as const;
+const practice = defineDict({
+  en: { title: "Practice pass" },
+  ru: { title: "Учебный пропуск" },
+  kk: { title: "Оқу рұқсатнамасы" },
+});
+
+interface Loaded {
+  pass: PassDTO;
+  /** The device memory as it was before the latest write (D14). */
+  memory: PassMemory | null;
+}
+
+interface PassPageProps {
+  token: string;
+  /**
+   * The route found no such pass (a bad shape, with no request, or the API's 404): notFound() in render, so this
+   * segment's not-found.tsx (the pass 404) renders with noindex.
+   */
+  missing?: boolean;
+  /** The route's server-side read (null: the client reads). */
+  initial?: PassDTO | null;
+  /** ?from (start: the coach marks). */
+  from?: string | null;
+  /** Date.now() on the server when the API answered, for the clock-skew check. */
+  serverNow?: number | null;
+}
+
+export function PassPage({ missing = false, ...props }: PassPageProps) {
+  if (missing) notFound();
+  return <PassShell {...props} />;
+}
+
+function PassShell({ token, initial = null, from = null, serverNow = null }: Omit<PassPageProps, "missing">) {
+  const net = useNetwork();
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [failures, setFailures] = useState(0);
+  const [gone, setGone] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const [poll, setPoll] = useState(false);
+  /** Bumped after every read, so the scheduler sets the next timer. */
+  const [beat, setBeat] = useState(0);
+  const [now, setNow] = useState(0);
+
+  // Refs the timers and listeners read, so they never act on an old render.
+  const seq = useRef(0);
+  const inflight = useRef(false);
+  const ended = useRef(false); // deleted on this device, or gone: no more reads
+  const quietSince = useRef(0);
+  const lastSig = useRef<string | null>(null);
+  const started = useRef(false);
+  const skew = useRef(0);
+  const lastQuote = useRef<{ periods: number; at: number } | null>(null);
+
+  /** A successful read: remember what the device saw before, write the new status, hand both to the screen. */
+  const accept = useCallback((fetched: PassDTO) => {
+    const before = readPassMemory(fetched.number);
+    writePassMemory(fetched);
+    const sig = changeSig(fetched);
+    if (sig !== lastSig.current) {
+      lastSig.current = sig;
+      quietSince.current = Date.now();
+    }
+    setLoaded((cur) => {
+      const pass = mergeQuote(cur?.pass, fetched);
+      const memory = cur && sameMemory(cur.memory, before) ? cur.memory : before;
+      return cur && cur.pass === pass && cur.memory === memory ? cur : { pass, memory };
+    });
+    setError(null);
+    setFailures(0);
+  }, []);
+
+  const read = useCallback(async () => {
+    if (ended.current || inflight.current) return;
+    const id = ++seq.current;
+    inflight.current = true;
+    try {
+      const fetched = await api.getPass(token);
+      if (id !== seq.current || ended.current) return;
+      accept(fetched);
+    } catch (e) {
+      if (id !== seq.current || ended.current) return;
+      const err = e instanceof ApiError ? e : new ApiError("unavailable", "Something went wrong.", 0);
+      if (err.code === "not_found") {
+        ended.current = true;
+        setGone(true);
+        return;
+      }
+      setError(err);
+      setFailures((f) => f + 1);
+    } finally {
+      if (id === seq.current) inflight.current = false;
+      setBeat((b) => b + 1);
+    }
+  }, [token, accept]);
+
+  // First data: the route's read, else ask. Once per mount, StrictMode's second run included, because the
+  // memory read must see what an earlier visit stored, not what this one just wrote.
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (serverNow !== null) {
+      const off = serverNow - Date.now();
+      skew.current = Math.abs(off) > SKEW_MS ? off : 0;
+    }
+    // The first data reaches the screen only here, on the client: the device memory lives in localStorage, and a
+    // server render that guessed it would replay the wrong card on hydration.
+    setNow(Date.now() + skew.current);
+    if (initial) {
+      accept(initial);
+      setBeat((b) => b + 1);
+    } else void read();
+  }, [initial, serverNow, accept, read]);
+
+  // The clock the screen computes with: once a second while the tab is visible, at once when it shows again.
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now() + skew.current);
+    };
+    const id = setInterval(tick, TICK_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  // Polling starts fresh: the 15-minute quiet window counts from here.
+  const pollWas = useRef(false);
+  useEffect(() => {
+    if (poll && !pollWas.current) quietSince.current = Date.now();
+    pollWas.current = poll;
+  }, [poll]);
+
+  // The next read: while the screen polls, while reads fail (backoff) or before any data. A timer that fires
+  // while the tab is hidden does nothing; the visibility listener reads when the tab shows again.
+  const wanted = !gone && !deleted && (poll || failures > 0 || loaded === null);
+  useEffect(() => {
+    if (!wanted || beat === 0 || inflight.current) return;
+    const delay = nextPollDelay(failures, Date.now() - quietSince.current);
+    const id = setTimeout(() => {
+      if (!document.hidden) void read();
+    }, delay);
+    return () => clearTimeout(id);
+  }, [wanted, beat, failures, read]);
+
+  // Back on the tab: read at once (the pass may have moved on while it was hidden; a page left open on an active
+  // pass catches its expiry this way too).
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden && !ended.current && started.current) void read();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [read]);
+
+  // POST quote: the answer replaces pass.quote. Rejects with the ApiError so the screen keeps the old one.
+  const onQuote = useCallback(
+    async (periods: number) => {
+      const last = lastQuote.current;
+      if (last && last.periods === periods && Date.now() - last.at < REQUOTE_GAP_MS) return;
+      try {
+        const quote = await api.requestQuote(token, periods);
+        lastQuote.current = { periods, at: Date.now() };
+        setLoaded((cur) => (cur ? { ...cur, pass: { ...cur.pass, quote } } : cur));
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "not_found" && !ended.current) {
+          ended.current = true;
+          setGone(true);
+        }
+        throw e;
+      }
+    },
+    [token],
+  );
+
+  // POST forget: from the 204 on nothing is read again (the token is gone; a read would only answer 404).
+  const onForget = useCallback(async () => {
+    await api.forgetPass(token);
+    ended.current = true;
+    seq.current++;
+  }, [token]);
+  const onDeleted = useCallback(() => setDeleted(true), []);
+
+  // Demo mode only: the server pays from its in-memory wallet, then the page reads the pass at once (the poll timer
+  // restarts from that read). The fraction reaches the mock server only; lib/api.ts sends a real one no amount.
+  const onSimulate = useCallback(
+    async (fraction: number) => {
+      await api.simulatePayment(token, fraction);
+      if (ended.current) return;
+      seq.current++;
+      inflight.current = false;
+      await read();
+    },
+    [token, read],
+  );
+
+  // The moment ended (markGatePlayed has run): the screen gets the memory it just marked.
+  const onGatePlayed = useCallback(() => {
+    setLoaded((cur) => {
+      if (!cur) return cur;
+      const memory = readPassMemory(cur.pass.number);
+      return sameMemory(cur.memory, memory) ? cur : { ...cur, memory };
+    });
+  }, []);
+
+  const retry = useCallback(async () => {
+    if (ended.current) return;
+    // A manual try ignores the backoff timer: cancel any read still in flight and ask now.
+    seq.current++;
+    inflight.current = false;
+    await read();
+  }, [read]);
+
+  const skeleton = useDelayed(loaded === null && !gone);
+  const tp = useT(practice);
+  const shown = useMemo(() => {
+    const p = loaded?.pass;
+    if (!p || p.plan.slug !== PRACTICE.slug || p.plan.title !== PRACTICE.title) return p;
+    return { ...p, plan: { ...p.plan, title: tp("title") } };
+  }, [loaded, tp]);
+
+  if (gone) {
+    return (
+      <PublicShell width="wide">
+        <NotFoundView kind="pass" />
+      </PublicShell>
     );
   }
 
   return (
-    <PublicShell flags={pass} right={<Pill>{pass.testnet ? "Testnet" : "Mainnet"}</Pill>}>
-      {error && <p role="status" className="rounded-xl border border-dashed border-warn/50 px-3 py-2 text-xs text-warn">Connection lost. Retrying…</p>}
-      {PAYING.has(pass.status) ? (
-        <Checkout token={token} pass={pass} replace={replace} refresh={refresh} />
-      ) : justIn ? (
-        <YoureIn pass={pass} />
+    <PublicShell flags={shown ? { testnet: shown.testnet, demo: shown.demo } : undefined}>
+      {loaded && shown && !skeleton ? (
+        <LoadError error={failures >= LOAD_ERROR_AFTER ? error : null} retry={retry}>
+          <PassScreen
+            pass={shown}
+            memory={loaded.memory}
+            now={now}
+            from={from}
+            height={net.health?.zecd?.height ?? null}
+            offline={failures > 0}
+            onQuote={onQuote}
+            onForget={onForget}
+            onDeleted={onDeleted}
+            onPollChange={setPoll}
+            onGatePlayed={onGatePlayed}
+            onSimulate={onSimulate}
+            demo={shown.demo || USE_MOCKS}
+            demoUnderpay={USE_MOCKS}
+          />
+        </LoadError>
+      ) : !loaded && failures > 0 ? (
+        <LoadError error={error} retry={retry} className="pt-6 md:px-2 md:pt-12" />
       ) : (
-        <PassView token={token} pass={pass} replace={replace} refresh={refresh} />
+        <PassSkeleton delay />
       )}
     </PublicShell>
-  );
-}
-
-type Mutators = { token: string; pass: PassDTO; replace: (p: PassDTO) => void; refresh: () => Promise<void> };
-
-// ------------------------------------------------------------------ checkout
-
-function Checkout({ token, pass, replace, refresh }: Mutators) {
-  const owed = pass.remaining ?? pass.quote;
-  const uri = pass.remaining?.uri ?? pass.quote.uri;
-  const canPick = pass.status === "awaiting";
-  const requote = useRequote(token, pass, replace);
-
-  return (
-    <>
-      <GlassCard className="grid gap-3.5 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="eyebrow">Pass {pass.number} · {pass.plan.title}</p>
-            <h1 className="mt-1.5 font-serif text-[28px] leading-[1.05]">{pass.status === "partial" ? "Almost there" : "Join the channel"}</h1>
-          </div>
-          {pass.status === "awaiting" && <Countdown until={pass.quote.expiresAt} onExpire={() => requote(pass.quote.periods, true)} />}
-        </div>
-
-        {canPick && <PeriodPicker pass={pass} onPick={(p) => requote(p)} />}
-
-        <div className="h-px bg-stroke" />
-        <div className="grid gap-0.5">
-          <span className="text-[12.5px] text-ink-3">{pass.status === "partial" ? "Send the rest" : "Send exactly"}</span>
-          <span className="font-mono text-[30px] leading-tight font-medium tracking-tight num">
-            {formatZec(owed.zec)}
-            <small className="ml-1 text-[15px] text-ink-2">ZEC</small>
-          </span>
-          <span className="text-sm text-ink-2 num">
-            {pass.status === "partial"
-              ? `of ${formatZec(pass.quote.zec)} ZEC for ${periodLabel(pass.quote.periods, pass.plan.periodDays).toLowerCase()}`
-              : `${formatKzt(pass.quote.kzt)}${pass.plan.periodDays === null ? ", once, never expires" : " at today's rate (NBK + CoinGecko)"}`}
-          </span>
-        </div>
-      </GlassCard>
-
-      <PayPanel address={pass.address} zec={owed.zec} uri={uri} testnet={pass.testnet} />
-
-      <PaymentStatus pass={pass} />
-
-      <DemoControls token={token} pass={pass} refresh={refresh} />
-
-      <Accordion type="single" collapsible className="border-t border-stroke">
-        <AccordionItem value="zec" className="border-b-0">
-          <AccordionTrigger className="text-ink-2">How do I get ZEC?</AccordionTrigger>
-          <AccordionContent className="grid gap-2 text-[13px] text-ink-3">
-            {pass.testnet && <p>This is testnet: get free test coins (TAZ) from the faucet at faucet.testnet.valargroup.dev, in a testnet wallet such as Zingo, Zkool or Vizor. They have no value.</p>}
-            <p>For real ZEC on mainnet: Qaqpa doesn&apos;t sell or exchange coins; you need ZEC in your own shielded wallet, and we found no licensed platform in Kazakhstan that lists ZEC: check your local rules.</p>
-            <p>Qaqpa never asks for a card, a name or an email.</p>
-          </AccordionContent>
-        </AccordionItem>
-        <AccordionItem value="late" className="border-b-0">
-          <AccordionTrigger className="text-ink-2">What if the timer runs out?</AccordionTrigger>
-          <AccordionContent className="text-[13px] text-ink-3">
-            Nothing is lost. A payment after the timer is valued at the rate of the day it arrives, and the page shows a fresh amount.
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
-      <p className="text-center text-[11.5px] text-ink-3">When you pay from a shielded balance, Qaqpa sees that pass {pass.number} was paid, not which wallet paid it.</p>
-    </>
-  );
-}
-
-function useRequote(token: string, pass: PassDTO, replace: (p: PassDTO) => void) {
-  return useCallback(
-    async (periods: number, silent = false) => {
-      try {
-        const quote = await api.requestQuote(token, periods);
-        replace({ ...pass, quote });
-        if (silent) toast.info("New amount for today's rate.");
-      } catch {
-        toast.error("Couldn't get a new amount. Try again.");
-      }
-    },
-    [token, pass, replace],
-  );
-}
-
-function PeriodPicker({ pass, onPick }: { pass: PassDTO; onPick: (periods: number) => void }) {
-  const opts = pass.plan.periodDays === null ? [1] : periodOptions(pass.plan.maxPeriods);
-  if (opts.length < 2) return null;
-  return (
-    <ToggleGroup
-      type="single"
-      value={String(pass.quote.periods)}
-      onValueChange={(v) => v && onPick(Number(v))}
-      aria-label="How long"
-      className="grid w-full grid-cols-3 gap-1.5"
-      spacing={1}
-    >
-      {opts.map((p) => (
-        <ToggleGroupItem
-          key={p}
-          value={String(p)}
-          className="h-auto flex-col gap-0.5 rounded-xl border border-stroke px-1 py-2 data-[state=on]:border-stroke-strong data-[state=on]:bg-glass-strong"
-        >
-          <b className="text-[13px] font-medium">{periodLabel(p, pass.plan.periodDays)}</b>
-          <span className="text-[12px] text-ink-2 num">{formatKzt(Number(pass.plan.price.kzt) * p)}</span>
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
-/** QR + copyable address and amount + wallet deep link (design.md §7: every QR has copyable text). */
-function PayPanel({ address, zec, uri, title, testnet }: { address: string; zec: string; uri: string; title?: string; testnet: boolean }) {
-  return (
-    <GlassCard className="grid gap-3 p-4" spotlight={false}>
-      {title && <p className="font-medium">{title}</p>}
-      <div className="grid grid-cols-[132px_1fr] items-center gap-3.5 max-[360px]:grid-cols-1 max-[360px]:justify-items-center">
-        <QrCode value={uri} label={`QR code: pay ${zec} ZEC`} className="w-[132px] p-2" />
-        <div className="grid gap-1.5">
-          <span className="text-[13px] text-ink-2">{testnet ? "Pay from a testnet wallet: Zingo, Zkool or Vizor" : "Pay from the shielded balance of a Zcash wallet"}</span>
-          <span className="text-xs text-ink-3">The code holds the address, the amount and the memo. The same details are below as text.</span>
-        </div>
-      </div>
-      <CopyField label="Address (shielded)" value={address} />
-      <CopyField label="Amount" value={zec} display={`${zec} ZEC`} />
-      <Button asChild size="xl" className="w-full">
-        <a href={uri}>
-          <Wallet aria-hidden /> Open in wallet
-        </a>
-      </Button>
-    </GlassCard>
-  );
-}
-
-function PaymentStatus({ pass }: { pass: PassDTO }) {
-  const step = pass.status === "seen" ? 1 : 0;
-  const latest = pass.payments[0];
-  const text =
-    pass.status === "seen"
-      ? "Payment seen. Waiting for the first block, usually under two minutes."
-      : pass.status === "partial"
-        ? `Received ${formatZec(pass.payments.reduce((a, p) => a + Number(p.zec), 0).toFixed(8))} ZEC. Send the rest to the same address.`
-        : "Waiting for your payment. This page updates by itself.";
-  return (
-    <GlassCard className="grid gap-3 p-4" spotlight={false} aria-live="polite">
-      <Stepper steps={["Waiting", "Seen", "Confirmed", "You're in"]} current={step} />
-      <p className="flex items-center gap-2 text-[13.5px] text-ink-2">
-        <StatusDot tone={pass.status === "partial" ? "warn" : "live"} />
-        {text}
-      </p>
-      {latest?.simulated && <p className="text-xs text-warn">Simulated payment (demo).</p>}
-    </GlassCard>
-  );
-}
-
-function DemoControls({ token, pass, refresh }: { token: string; pass: PassDTO; refresh: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  if (!pass.demo && !USE_MOCKS) return null;
-  // Once a payment is in the mempool, another simulated one would only overpay.
-  if (pass.status === "seen") return null;
-  const run = async (fraction: number) => {
-    setBusy(true);
-    try {
-      await api.simulatePayment(token, fraction);
-      await refresh();
-    } catch {
-      toast.error("Simulation failed.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stroke-strong p-3">
-      <span className="w-full text-xs text-ink-3">Demo only: no real payment is made.</span>
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => run(1)}>Simulate payment</Button>
-      {USE_MOCKS && pass.status === "awaiting" && (
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(0.5)}>Simulate underpayment</Button>
-      )}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ you're in
-
-function YoureIn({ pass }: { pass: PassDTO }) {
-  const [replay, setReplay] = useState(0);
-  return (
-    <>
-      <Gate replayKey={replay} />
-      <div className="grid gap-1.5 text-center">
-        <h1 className="font-serif text-[40px] leading-none">You&apos;re in</h1>
-        <p className="text-sm text-ink-2">The bot approved your join request to {pass.plan.title}.</p>
-      </div>
-      <OpenTelegram url={pass.telegramUrl} />
-      <PassCard pass={pass} />
-      <Note>Bookmark this page: it is your pass. To renew, pay the same address again from here. Qaqpa keeps your Telegram account linked to the pass while the pass gives access; it doesn&apos;t store your name or wallet.</Note>
-      <button type="button" onClick={() => setReplay((r) => r + 1)} className="justify-self-center text-[13px] text-ink-2 underline underline-offset-4">
-        Replay the gate
-      </button>
-    </>
-  );
-}
-
-function OpenTelegram({ url }: { url: string | null }) {
-  if (!url) return null;
-  return (
-    <Button asChild size="xl" className="w-full">
-      <a href={url} target="_blank" rel="noreferrer">
-        <Send aria-hidden /> Open Telegram
-      </a>
-    </Button>
-  );
-}
-
-function Note({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-stroke-strong px-3 py-2.5 text-xs text-ink-2">{children}</p>;
-}
-
-// ------------------------------------------------------------------ pass page (active, grace, expired)
-
-function PassView({ token, pass, replace, refresh }: Mutators) {
-  const renew = pass.lifetime ? null : <Renew token={token} pass={pass} replace={replace} refresh={refresh} />;
-  return (
-    <>
-      {pass.status === "expired" && (
-        <div className="grid gap-1 text-center">
-          <h1 className="font-serif text-4xl leading-none">Your pass has ended</h1>
-          <p className="text-sm text-ink-2">Pay again below and the bot lets you back in.</p>
-        </div>
-      )}
-      {pass.status === "expired" && renew}
-
-      <PassCard pass={pass} />
-      {pass.status === "grace" && (
-        <p className="rounded-xl border border-warn/50 bg-warn/10 px-3 py-2.5 text-[13px] text-warn">
-          Your pass ended on {pass.expiresAt ? formatDate(pass.expiresAt) : "—"}. You keep access for {pass.plan.graceDays} more days: renew to stay in.
-        </p>
-      )}
-      {pass.status !== "expired" && <OpenTelegram url={pass.telegramUrl} />}
-
-      {!pass.lifetime && pass.expiresAt && pass.status !== "expired" && (
-        <GlassCard className="grid gap-1.5 p-4" spotlight={false}>
-          <span className="text-xs text-ink-3">Valid until</span>
-          <SplitFlap text={formatDate(pass.expiresAt)} />
-        </GlassCard>
-      )}
-
-      {pass.status !== "expired" && renew}
-
-      <GlassCard className="grid gap-1 p-4" spotlight={false}>
-        <p className="font-medium">Payments</p>
-        {pass.payments.length === 0 ? (
-          <p className="text-sm text-ink-3">No payments yet.</p>
-        ) : (
-          <ul className="divide-y divide-stroke">
-            {pass.payments.map((p, i) => (
-              <li key={`${p.at}-${i}`} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 py-2.5 text-[13.5px]">
-                <span>{formatDateTime(p.at)}</span>
-                <MoneyText kzt={p.kzt} confirmed={p.confirmations > 0} className="text-right font-mono" />
-                <span className="text-xs text-ink-3">
-                  {p.confirmations === 0 ? "In mempool" : `${p.confirmations.toLocaleString("ru-KZ")} confirmations`}
-                  {p.simulated && " · simulated"}
-                </span>
-                <span className="text-right font-mono text-xs text-ink-3">{formatZec(p.zec)} ZEC</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="pt-1 text-xs text-ink-3">Amounts and dates only. No addresses.</p>
-      </GlassCard>
-
-      <ForgetMe token={token} />
-    </>
-  );
-}
-
-function Renew({ token, pass, replace, refresh }: Mutators) {
-  const requote = useRequote(token, pass, replace);
-  const adds = periodLabel(pass.quote.periods, pass.plan.periodDays).toLowerCase();
-  return (
-    <GlassCard className="grid gap-3 p-4" spotlight={false}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-medium">Renew</span>
-        <span className="text-xs text-ink-3">Same address, adds {adds}</span>
-      </div>
-      <PeriodPicker pass={pass} onPick={(p) => requote(p)} />
-      <div className="grid grid-cols-[132px_1fr] items-center gap-3.5 max-[360px]:grid-cols-1">
-        <QrCode value={pass.quote.uri} label={`QR code: renew for ${pass.quote.zec} ZEC`} className="w-[132px] p-2" />
-        <div className="grid gap-0.5">
-          <span className="text-xs text-ink-3">{periodLabel(pass.quote.periods, pass.plan.periodDays)}</span>
-          <span className="font-mono text-[22px] font-medium num">{formatZec(pass.quote.zec)}<small className="ml-1 text-[13px] text-ink-2">ZEC</small></span>
-          <span className="text-sm text-ink-2 num">{formatKzt(pass.quote.kzt)}</span>
-        </div>
-      </div>
-      <CopyField label="Address (shielded)" value={pass.address} />
-      <CopyField label="Amount" value={pass.quote.zec} display={`${pass.quote.zec} ZEC`} />
-      <Button asChild variant="outline" size="xl" className="w-full">
-        <a href={pass.quote.uri}><Wallet aria-hidden /> Renew in wallet</a>
-      </Button>
-      <DemoControls token={token} pass={pass} refresh={refresh} />
-    </GlassCard>
-  );
-}
-
-/** Split-flap board for the expiry date (React Bits Split-Flap Text comes in the polish pass). */
-function SplitFlap({ text }: { text: string }) {
-  return (
-    <span className="inline-flex gap-[3px]" aria-label={text}>
-      {[...text].map((ch, i) =>
-        /\d/.test(ch) ? (
-          <span
-            key={i}
-            aria-hidden
-            className="relative grid h-[34px] min-w-[24px] place-items-center rounded-[5px] border border-stroke bg-bg-2 px-1 font-mono text-lg after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-stroke"
-          >
-            {ch}
-          </span>
-        ) : (
-          <span key={i} aria-hidden className="grid min-w-[6px] place-items-center text-ink-3">{ch}</span>
-        ),
-      )}
-    </span>
-  );
-}
-
-/** F-PASS-8 (P1): forget the Telegram id and the token; payments stay for the creator's books. */
-function ForgetMe({ token }: { token: string }) {
-  const [done, setDone] = useState(false);
-  if (done) return <p className="text-center text-xs text-ink-3">Your data is forgotten. This link will stop working.</p>;
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <button type="button" className={cn("justify-self-center text-[13px] text-danger underline underline-offset-4")}>
-          Delete my data
-        </button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete your data?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Qaqpa forgets your Telegram account, this link and your payment memos. The creator keeps the amounts, dates and transaction IDs for their books, with no name attached. The bot&apos;s messages already in your chat stay. This works once the pass gives no access; while it is active or in grace, Qaqpa needs your Telegram account to remove you when it ends (a lifetime pass keeps it while it is active).
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={async () => {
-              try {
-                await api.forgetPass(token);
-                setDone(true);
-              } catch (e) {
-                toast.error(e instanceof ApiError && e.code === "conflict" ? e.message : "Couldn't delete right now. Try again later.");
-              }
-            }}
-          >
-            <Trash2 aria-hidden /> Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

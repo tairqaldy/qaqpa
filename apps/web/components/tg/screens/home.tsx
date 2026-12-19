@@ -1,0 +1,206 @@
+"use client";
+
+// Home (.loop/web/miniapp-spec.md §1.2 `home`, §1.3): "Hi, {name}", the creator's card, My passes, My deals and
+// Esep for hire. No MainButton. A deal row names what the deal is about; the deals that need you come first and
+// carry a dot on their mark. The creator sees no empty "My passes" card. A list still loading shows skeleton rows
+// inside its own card; an account with nothing linked (and not the creator) gets the "not linked yet" state.
+// Pure: props in, UI out.
+
+import { ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Link2, Settings, ShieldCheck } from "lucide-react";
+import { EmptyState } from "@/components/primitives/empty-state";
+import { Money } from "@/components/primitives/money";
+import { StatusChip } from "@/components/primitives/status-chip";
+import { Button } from "@/components/ui/button";
+import { clockDate } from "@/lib/flow/time";
+import { useT } from "@/lib/i18n";
+import { tg } from "@/lib/i18n/tg";
+import type { TgDealItem, TgMeDTO, TgPassItem } from "@/lib/tg/types";
+import { cn } from "@/lib/utils";
+import { LinkCard, ListGroup, ListRow, RowMark } from "../parts/list-row";
+
+export interface HomeScreenProps {
+  me: TgMeDTO;
+  passes: TgPassItem[] | null;
+  deals: TgDealItem[] | null;
+  now: number;
+  onPass: (number: number) => void;
+  onDeal: (id: number) => void;
+  onCreator: () => void;
+  onEsep: () => void;
+  onBot: () => void;
+  /** Clients without Telegram's SettingsButton (before 7.0) get a gear here. */
+  onSettings?: () => void;
+}
+
+function SkeletonRows({ n }: { n: number }) {
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => (
+        <li key={i} aria-hidden className="flex h-16 items-center gap-3 px-4">
+          <span className="block size-9 rounded-full bg-surface-3" />
+          <span className="grid flex-1 gap-2">
+            <span className="block h-3.5 w-2/5 rounded-chip bg-surface-3" />
+            <span className="block h-2.5 w-3/5 rounded-chip bg-surface-3" />
+          </span>
+        </li>
+      ))}
+    </>
+  );
+}
+
+function EmptyLine({ children }: { children: React.ReactNode }) {
+  return <li className="px-4 py-4 text-small text-pretty text-ink-2">{children}</li>;
+}
+
+export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, onEsep, onBot, onSettings }: HomeScreenProps) {
+  const t = useT(tg);
+  const notLinked = !me.isCreator && me.counts.passes + me.counts.deals === 0 && (passes?.length ?? 0) === 0 && (deals?.length ?? 0) === 0;
+  // The creator runs the channel: an empty "My passes" card above her deals says nothing.
+  const showPasses = !(me.isCreator && passes !== null && passes.length === 0);
+  // Deals that need the viewer first; otherwise the API's order (newest first).
+  const sortedDeals = deals ? [...deals].sort((a, b) => Number(b.needsYou) - Number(a.needsYou)) : null;
+
+  const passSub = (p: TgPassItem) => {
+    if (p.lifetime && (p.status === "active" || p.status === "grace")) return t("home.lifetime");
+    if (p.status === "grace" && p.graceEndsAt) return t("home.graceUntil", { date: clockDate(p.graceEndsAt, t.lang, now) });
+    if (p.expiresAt && p.status === "active") return t("home.until", { date: clockDate(p.expiresAt, t.lang, now) });
+    return null;
+  };
+
+  const gear = onSettings ? (
+    <Button variant="ghost" size="icon" className="-mt-1 -mr-2 rounded-full" aria-label={t("a11y.settings")} onClick={onSettings}>
+      <Settings aria-hidden />
+    </Button>
+  ) : null;
+
+  return (
+    <div className="grid min-w-0 gap-6">
+      <header className="flex min-w-0 items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h1 className="text-h2 text-ink">{t("home.hi", { name: me.user.firstName })}</h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-small text-ink-2">
+            {t("home.lead")}
+            {me.testnet && (
+              <span className="inline-flex h-5 items-center rounded-full border border-stroke-strong px-2 text-[0.6875rem] font-medium text-ink-2">
+                {t("home.testnet")}
+              </span>
+            )}
+          </p>
+        </div>
+        {gear}
+      </header>
+
+      {me.isCreator && (
+        <LinkCard onClick={onCreator} icon={<BarChart3 strokeWidth={1.75} />} title={t("home.creatorTitle")} body={t("home.creatorBody")} />
+      )}
+
+      {notLinked ? (
+        <EmptyState
+          icon={Link2}
+          level={2}
+          title={t("home.notLinkedTitle")}
+          body={t("home.notLinkedBody")}
+          className="min-h-0 py-7"
+          action={
+            <Button variant="secondary" size="lg" onClick={onBot}>
+              {t("home.notLinkedCta")}
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          {showPasses && (
+            <ListGroup id="tg-passes" label={t("home.passes")} footer={passes && passes.length > 0 ? t("home.expiredNote") : undefined}>
+              {passes === null ? (
+                <SkeletonRows n={2} />
+              ) : passes.length === 0 ? (
+                <EmptyLine>{t("home.passesEmpty")}</EmptyLine>
+              ) : (
+                passes.map((p) => (
+                  <ListRow
+                    key={p.number}
+                    onClick={() => onPass(p.number)}
+                    leading={
+                      <RowMark>
+                        <KeyRound strokeWidth={1.75} />
+                      </RowMark>
+                    }
+                    title={
+                      <>
+                        {t("home.passTitle", { number: p.number })}
+                        <span className="font-normal text-ink-2"> · {p.planTitle}</span>
+                      </>
+                    }
+                    subtitle={
+                      <>
+                        <StatusChip kind="pass" status={p.status} className="h-6 px-2" />
+                        {passSub(p) && <span className="min-w-0 truncate">{passSub(p)}</span>}
+                      </>
+                    }
+                  />
+                ))
+              )}
+            </ListGroup>
+          )}
+
+          <ListGroup id="tg-deals" label={t("home.deals")}>
+            {sortedDeals === null ? (
+              <SkeletonRows n={2} />
+            ) : sortedDeals.length === 0 ? (
+              <EmptyLine>{t("home.dealsEmpty")}</EmptyLine>
+            ) : (
+              sortedDeals.map((d) => (
+                <ListRow
+                  key={d.id}
+                  onClick={() => onDeal(d.id)}
+                  leading={
+                    <span className="relative">
+                      <RowMark className={cn(d.needsYou && "border-ink/40")}>
+                        <ShieldCheck strokeWidth={1.75} />
+                      </RowMark>
+                      {d.needsYou && (
+                        <span aria-hidden className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-surface-1 bg-ink" />
+                      )}
+                    </span>
+                  }
+                  title={
+                    // its own nowrap: text-body's text-wrap: pretty would undo the row's truncate
+                    <span className="block truncate">
+                      {d.what}
+                      {d.needsYou && <span className="sr-only">. {t("home.needsYou")}</span>}
+                    </span>
+                  }
+                  trailing={<Money zec={d.price.zec} size="sm" className="text-ink" />}
+                  subtitle={
+                    <>
+                      <StatusChip kind="deal" status={d.status} role={d.role} className="h-5 shrink-0 px-1.5 text-[0.6875rem] [&_svg]:size-3" />
+                      <span className="min-w-0 truncate">
+                        {t("home.dealTitle", { id: d.id })} · {t(d.role === "seller" ? "deal.sell" : "deal.buy")}
+                      </span>
+                    </>
+                  }
+                />
+              ))
+            )}
+          </ListGroup>
+        </>
+      )}
+
+      <LinkCard
+        onClick={onEsep}
+        icon={<FileSpreadsheet strokeWidth={1.75} />}
+        title={t("home.esepTitle")}
+        body={
+          <>
+            {t("home.esepBody")}
+            <span className="mt-1.5 flex items-center gap-1 font-medium text-ink">
+              {t("home.esepCta")}
+              <ArrowUpRight aria-hidden className="size-3.5" />
+            </span>
+          </>
+        }
+        trailing={<span aria-hidden />}
+      />
+    </div>
+  );
+}

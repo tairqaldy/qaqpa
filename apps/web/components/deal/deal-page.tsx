@@ -1,470 +1,364 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { toast } from "sonner";
-import { Check, Info, RotateCcw, Wallet } from "lucide-react";
-import type { DealDTO, DealEventDTO, DealStatus } from "@/lib/dto";
-import { api } from "@/lib/api";
-import { USE_MOCKS } from "@/lib/config";
-import { usePoll } from "@/lib/use-poll";
-import { formatDateTime, formatKzt, formatTime, formatZec, shortAddress } from "@/lib/format";
-import { cn } from "@/lib/utils";
+// The Kepil deal page, its data half (flow spec §4.1, §4.15, §7.1, §7.3, §7.4, D11; job D10). It fetches, polls and,
+// in demo mode only, posts; components/deal/deal-screen.tsx draws (props in, UI out).
+//
+// Data (§4.1):
+//   GET /api/deals/:token    the route hands over the server's first read (`initial`); without it the shell asks.
+//                            Then on the screen's poll group (onPollChange, lib/flow/deal-view.ts DEAL_POLL_MS):
+//                            3 s while money moves (awaiting_payment, verified, releasing, refunding), 10 s while the
+//                            other side or the bot acts (offered, awaiting_transfer, in_progress, delivered, disputed),
+//                            60 s for expired and cancelled (a late payment moves them to refunding), none for
+//                            released and refunded. Never while the tab is hidden; at once when it shows again.
+//   backoff                  as §3.1: a failed read keeps the last DTO, the WatchLine says offline, and the next try
+//                            waits 3, 6, 12, 30, 30 … s; a success goes back to the poll group. After 3 failures in a
+//                            row the inline LoadError line shows over the dimmed page (§7.4).
+//   device memory (§4.1)     after every successful read: `before = readDealMemory(id, role)`, then writeDealMemory,
+//                            and the screen gets `before`, the memory as it was before the latest write. On the first
+//                            read that is what this device saw on an earlier visit, so the reload after the wallet
+//                            hand-off still plays the vault. Where storage is blocked, the status of this page's own
+//                            previous read stands in, so a change watched live still plays.
+//   POST …/accept|decline|delivered|confirm|dispute
+//                            only when deal.demo (D11: on a live server every action happens in the bot, and the
+//                            page sends none). The answer is the new DealDTO: it replaces the state and restarts the
+//                            poll timer. A 409 refetches, then DemoActions shows its line. A 401 (this side belongs to
+//                            a Telegram account) hides DemoActions once its line has been read; the BotStep stays and
+//                            says, truthfully for this side, that actions happen in the bot. lib/api.ts has no deal
+//                            actions, so the POST is made here with the same error shape (ApiError).
+//   POST /api/demo/deals/:token/simulate {step}
+//                            demo mode too (README "Judge quick start"): "Simulate payment" at awaiting_payment and
+//                            "Simulate ownership transfer" at awaiting_transfer, through api.simulateDeal; then the
+//                            deal is read at once.
+//   404                      the route flags a bad shape (no request) or the API's 404 as `missing`, and DealPage calls
+//                            notFound() in render: the segment's not-found.tsx (the deal 404). A 404 on a later read
+//                            shows the same deal 404 in place.
+//
+// Before the first data: the deal skeleton (§7.1). On the server and before hydration it is CSS-delayed by 200 ms, so a
+// quick page never flashes it; on a client read it follows Delayed's 200 ms delay and 400 ms minimum.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { notFound } from "next/navigation";
+import { NotFoundView } from "@/components/content/not-found-view";
+import { LOAD_ERROR_AFTER, LoadError } from "@/components/flow/load-error";
+import { DealSkeleton } from "@/components/flow/skeletons";
+import { useDelayed } from "@/components/primitives/delayed";
+import { useNetwork } from "@/components/primitives/network";
 import { PublicShell } from "@/components/shell/public-shell";
-import { GlassCard } from "@/components/primitives/glass-card";
-import { CountUpZec } from "@/components/primitives/count-up";
-import { QrCode } from "@/components/primitives/qr-code";
-import { CopyField } from "@/components/primitives/copy-field";
-import { StatusDot } from "@/components/primitives/stepper";
-import { Logo, Pill } from "@/components/primitives/logo";
-import { ErrorCard, PageSkeleton } from "@/components/primitives/page-skeleton";
-import { Button } from "@/components/ui/button";
-import { DealMoment } from "./deal-moment";
+import { api, ApiError, type ApiErrorCode } from "@/lib/api";
+import { USE_MOCKS } from "@/lib/config";
+import type { DealDTO, DealStatus } from "@/lib/dto";
+import { readDealMemory, writeDealMemory, type DealMemory } from "@/lib/flow/deal-memory";
+import type { DemoAction } from "@/lib/flow/deal-view";
+import { DealScreen } from "./deal-screen";
 
-/** api-contract §4 (+ `verified` and `in_progress`, which also move on by themselves). */
-const LIVE: ReadonlySet<DealStatus> = new Set([
-  "awaiting_payment", "funded", "awaiting_transfer", "verified", "releasing", "refunding", "in_progress",
-]);
+/** §3.1 backoff after a failed read: 3, 6, 12, then 30 s each time. */
+const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
+/** The clock words (pay by, auto-release) tick once a second. */
+const TICK_MS = 1_000;
+/** A device clock further than this from the server's is corrected for (`serverNow`), as on the pass page. */
+const SKEW_MS = 60_000;
+/** A 401 on a demo action: DemoActions shows its line ("… Use the bot.") this long, then the card goes. */
+const UNAUTHORIZED_HOLD_MS = 3_000;
 
-export function DealPage({ token }: { token: string }) {
-  const load = useCallback(() => api.getDeal(token), [token]);
-  const { data: deal, error, loading, refresh } = usePoll(load, (d) => LIVE.has(d.status));
+/** How long to wait before the next read: the backoff after failures, else the screen's poll group. */
+function nextPollDelay(failures: number, pollMs: number | null): number {
+  if (failures > 0) return BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
+  return pollMs ?? BACKOFF_MS[0];
+}
 
-  if (loading && !deal) return <PageSkeleton />;
-  if (!deal) {
-    return error?.code === "not_found" ? (
-      <ErrorCard title="This deal link doesn't work" body="Each side gets its own link from the bot. Open /deals in the bot to find yours." />
-    ) : (
-      <ErrorCard
-        title="Can't load the deal"
-        body={error?.message ?? "Please try again."}
-        action={<Button variant="outline" onClick={() => void refresh()} className="justify-self-center"><RotateCcw aria-hidden /> Try again</Button>}
-      />
-    );
+/** The ApiError code for an HTTP status, as lib/api.ts reads it (409 and 400 named, for DemoActions' rows). */
+function codeOf(status: number): ApiErrorCode {
+  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 404) return "not_found";
+  if (status === 409) return "conflict";
+  if (status === 400) return "invalid";
+  if (status === 429) return "rate_limited";
+  if (status === 413) return "too_large";
+  return "unavailable";
+}
+
+/**
+ * Demo mode only (§4.15): POST /api/deals/:token/<action>. Every route answers the fresh DealDTO
+ * (apps/server/src/http/app.ts). Errors throw an ApiError with the server's code and message, as lib/api.ts does.
+ */
+async function postDealAction(token: string, action: DemoAction, input?: { address: string }): Promise<DealDTO> {
+  // The mocks have no deal actions (lib/mock-server.ts); a demo flag there would be a fixture, not a server.
+  if (USE_MOCKS) throw new ApiError("unavailable", "The mock server has no deal actions.", 503);
+  const body = action === "accept" ? { address: input?.address ?? "" } : {};
+  let res: Response;
+  try {
+    res = await fetch(`/api/deals/${encodeURIComponent(token)}/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("unavailable", "Can't reach the server. Check your connection.", 0);
   }
-
-  const role = deal.role === "buyer" ? "Buyer" : "Seller";
-  return (
-    <PublicShell
-      flags={deal}
-      brand={<Logo label="Kepil" suffix={<span className="font-mono text-sm text-ink-3">#{deal.id}</span>} />}
-      right={<Pill>{role} · {deal.testnet ? "Testnet" : "Mainnet"}</Pill>}
-    >
-      {error && <p role="status" className="rounded-xl border border-dashed border-warn/50 px-3 py-2 text-xs text-warn">Connection lost. Retrying…</p>}
-
-      {deal.status === "awaiting_payment" && deal.role === "buyer" ? (
-        <>
-          <Terms deal={deal} />
-          <PayIn deal={deal} />
-        </>
-      ) : (
-        <>
-          <StatusHero deal={deal} />
-          <NextStep deal={deal} />
-          <Terms deal={deal} compact />
-        </>
-      )}
-
-      <DemoControls token={token} deal={deal} refresh={refresh} />
-      <Timeline deal={deal} />
-      <MyAddress deal={deal} />
-
-      <p className="flex gap-2 rounded-xl border border-dashed border-stroke-strong px-3 py-2.5 text-xs text-ink-2">
-        <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-        <span>
-          {deal.testnet ? "Testnet demo. " : ""}Kepil holds the money until the deal ends. If the seller misses the deadline, the buyer gets it back automatically. Neither side sees the other&apos;s wallet.
-        </span>
-      </p>
-    </PublicShell>
-  );
-}
-
-// ------------------------------------------------------------------ terms
-
-const CHECK_LABEL: Record<DealDTO["terms"]["acceptance"], string> = {
-  bot_owner_check: "Bot checks the owner",
-  bot_username_check: "Bot checks the username",
-  buyer_confirms: "Buyer confirms",
-};
-
-function Terms({ deal, compact = false }: { deal: DealDTO; compact?: boolean }) {
-  const { terms, asset } = deal;
-  return (
-    <GlassCard className="grid gap-3 p-4">
-      <div>
-        <p className="eyebrow">Terms · both sides agreed</p>
-        <p className={cn("mt-1.5 font-serif leading-[1.15]", compact ? "text-lg" : "text-[22px]")}>{terms.what}</p>
-      </div>
-      {asset && (
-        <div className="grid gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-[38px] shrink-0 place-items-center rounded-full border border-stroke bg-glass-strong font-mono text-sm">
-              {asset.title.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
-            </span>
-            <div className="grid min-w-0">
-              <span className="truncate font-medium">{asset.title}</span>
-              <span className="truncate font-mono text-xs text-ink-3">
-                {asset.ref}
-                {asset.members !== null && ` · ${asset.members.toLocaleString("ru-KZ")} members`}
-              </span>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-ink-2">
-            <Checkmark ok={asset.ownerIsSeller}>Seller is the owner</Checkmark>
-            <Checkmark ok={asset.botIsAdmin}>Bot is admin</Checkmark>
-          </div>
-        </div>
-      )}
-      <div className="h-px bg-stroke" />
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-[13.5px]">
-        <dt className="text-ink-3">Price</dt>
-        <dd className="text-right font-mono num">{formatZec(deal.price.zec, { unit: true })}</dd>
-        {!compact && (
-          <>
-            <dt className="text-ink-3">≈ for information</dt>
-            <dd className="text-right font-mono num">{formatKzt(deal.price.kztInfo)}</dd>
-          </>
-        )}
-        <dt className="text-ink-3">Kepil fee</dt>
-        <dd className="text-right font-mono num">{formatZec(deal.fee.zec, { unit: true })}</dd>
-        <dt className="text-ink-3">Seller gets</dt>
-        <dd className="text-right font-mono num">{formatZec(deal.sellerGets.zec, { unit: true })}</dd>
-        <dt className="text-ink-3">{terms.kind === "service" ? "Delivery by" : "Seller delivers by"}</dt>
-        <dd className="text-right font-mono num">{formatDateTime(terms.deliverBy)}</dd>
-        <dt className="text-ink-3">How it&apos;s checked</dt>
-        <dd className="text-right">{CHECK_LABEL[terms.acceptance]}</dd>
-      </dl>
-    </GlassCard>
-  );
-}
-
-function Checkmark({ ok, children }: { ok: boolean; children: React.ReactNode }) {
-  return (
-    <span className={cn("inline-flex items-center gap-1.5", !ok && "text-danger")}>
-      {ok ? <Check className="size-3.5" aria-hidden /> : <span aria-hidden>✕</span>}
-      {children}
-      {!ok && <span className="sr-only">: not confirmed</span>}
-    </span>
-  );
-}
-
-// ------------------------------------------------------------------ buyer pays
-
-function PayIn({ deal }: { deal: DealDTO }) {
-  if (!deal.payTo) return null;
-  return (
-    <GlassCard className="grid gap-3 p-4" spotlight={false}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-medium">Pay into the deal</span>
-        {deal.payBy && <span className="rounded-lg bg-glass-strong px-2 py-1 font-mono text-[13px] num">pay by {formatTime(deal.payBy)}</span>}
-      </div>
-      <div className="grid grid-cols-[132px_1fr] items-center gap-3.5 max-[360px]:grid-cols-1">
-        <QrCode value={deal.payTo.uri} label={`QR code: pay ${deal.price.zec} ZEC into Kepil deal ${deal.id}`} className="w-[132px] p-2" />
-        <div className="grid gap-0.5">
-          <span className="text-xs text-ink-3">Send exactly</span>
-          <span className="font-mono text-[26px] font-medium num">{formatZec(deal.price.zec)}<small className="ml-1 text-sm text-ink-2">ZEC</small></span>
-          <span className="text-sm text-ink-2">memo &ldquo;{deal.payTo.memo}&rdquo;</span>
-        </div>
-      </div>
-      <CopyField label="Deal address (shielded)" value={deal.payTo.address} />
-      <CopyField label="Amount" value={deal.price.zec} display={`${deal.price.zec} ZEC`} />
-      <CopyField label="Memo" value={deal.payTo.memo} />
-      <Button asChild size="xl" className="w-full">
-        <a href={deal.payTo.uri}><Wallet aria-hidden /> Open in wallet</a>
-      </Button>
-      <p className="text-xs text-ink-3">The money goes to this deal&apos;s own address, not to the seller. Kepil holds it until the deal ends.</p>
-    </GlassCard>
-  );
-}
-
-// ------------------------------------------------------------------ status hero
-
-function StatusHero({ deal }: { deal: DealDTO }) {
-  const s = deal.status;
-  const seller = deal.role === "seller";
-  let badge: { text: string; tone: "gold" | "muted" | "warn" | "danger" } = { text: "", tone: "muted" };
-  let amount: { zec: string; gold: boolean } | null = null;
-  let caption = "";
-
-  switch (s) {
-    case "awaiting_payment":
-      badge = { text: "Waiting for payment", tone: "muted" };
-      caption = deal.payBy ? `The buyer pays by ${formatDateTime(deal.payBy)}. Don't hand anything over yet.` : "Waiting for the buyer to pay.";
-      break;
-    case "funded":
-    case "awaiting_transfer":
-    case "in_progress":
-    case "delivered":
-    case "verified":
-      badge = { text: s === "verified" ? "Checked · paying out" : "Money held", tone: "muted" };
-      amount = { zec: deal.funded.zec, gold: false };
-      caption = seller
-        ? `Kepil holds it until the deal ends. You'll get ${formatZec(deal.sellerGets.zec)} ZEC.`
-        : "Kepil holds your money. The seller is paid only when the deal is done.";
-      if (s === "funded" && deal.spendableInBlocks) caption += ` Can be paid out in ~${deal.spendableInBlocks} blocks.`;
-      break;
-    case "releasing":
-      badge = { text: "Paying out", tone: "muted" };
-      amount = { zec: deal.sellerGets.zec, gold: false };
-      caption = seller ? "Sent to your wallet. Waiting for the block." : "The seller is being paid.";
-      break;
-    case "released":
-      badge = { text: "Released", tone: "gold" };
-      amount = seller ? { zec: deal.payout?.zec ?? deal.sellerGets.zec, gold: true } : { zec: deal.price.zec, gold: false };
-      caption = seller ? `Sent to your wallet · memo "Kepil #${deal.id} released"` : "Deal done. The seller has been paid.";
-      break;
-    case "refunding":
-      badge = { text: "Refunding", tone: "warn" };
-      amount = { zec: deal.funded.zec, gold: false };
-      caption = seller ? "The deadline passed, so the money goes back to the buyer." : "Your money is on its way back.";
-      break;
-    case "refunded":
-      badge = { text: seller ? "Refunded to the buyer" : "Refunded to you", tone: "muted" };
-      amount = { zec: deal.payout?.zec ?? deal.funded.zec, gold: false };
-      caption = seller ? "The deal ended without a transfer." : "The full amount came back to your refund address.";
-      break;
-    case "disputed":
-      badge = { text: "Under review", tone: "warn" };
-      amount = { zec: deal.funded.zec, gold: false };
-      caption = "Someone reported a problem. The money stays held while the operator looks at both sides.";
-      break;
-    case "offered":
-      badge = { text: "Offered", tone: "muted" };
-      caption = "Accept the terms in the bot to start the deal.";
-      break;
-    case "expired":
-      badge = { text: "Expired", tone: "muted" };
-      caption = "The buyer didn't pay in time. Nothing was charged.";
-      break;
-    case "cancelled":
-      badge = { text: "Cancelled", tone: "muted" };
-      caption = "This deal was cancelled before any payment.";
-      break;
+  if (!res.ok) {
+    let code = codeOf(res.status);
+    let message = `Request failed (${res.status}).`;
+    try {
+      const b = (await res.json()) as { error?: { code?: ApiErrorCode; message?: string } };
+      if (b.error?.code) code = b.error.code;
+      if (b.error?.message) message = b.error.message;
+    } catch {}
+    throw new ApiError(code, message, res.status);
   }
-
-  return (
-    <GlassCard className="grid justify-items-center gap-2 px-4 py-5 text-center">
-      <DealMoment status={s} role={deal.role} />
-      <span
-        className={cn(
-          "mt-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-mono text-[11px] leading-none tracking-[0.06em] uppercase",
-          badge.tone === "gold" && "border-gold bg-gold-soft text-gold-ink",
-          badge.tone === "muted" && "border-stroke-strong text-ink-2",
-          badge.tone === "warn" && "border-warn text-warn",
-          badge.tone === "danger" && "border-danger text-danger",
-        )}
-      >
-        {badge.text}
-      </span>
-      {amount && (
-        <CountUpZec
-          key={`${s}-${amount.zec}`}
-          zec={amount.zec}
-          className={cn("font-mono text-[32px] leading-tight font-medium num", amount.gold && "text-gold-ink")}
-        />
-      )}
-      <p className="max-w-[34ch] text-[13px] text-ink-2">{caption}</p>
-    </GlassCard>
-  );
+  return (await res.json()) as DealDTO;
 }
 
-// ------------------------------------------------------------------ what to do next
+interface Loaded {
+  deal: DealDTO;
+  /** The device memory as it was before the latest write (§4.1). */
+  memory: DealMemory | null;
+}
 
-function NextStep({ deal }: { deal: DealDTO }) {
-  const { status: s, role, terms } = deal;
-  if (s === "awaiting_transfer" && terms.kind !== "service") {
-    if (role === "buyer") {
-      return (
-        <Callout title="The seller is transferring it to you">
-          Telegram will ask you to accept {terms.assetRef ?? "the channel"}. The bot checks the new owner every 30 seconds and releases the money once it&apos;s you.
-          <Deadline iso={terms.deliverBy} />
-        </Callout>
-      );
+interface DealPageProps {
+  token: string;
+  /**
+   * The route found no such deal (a bad shape, with no request, or the API's 404): notFound() in render, so this
+   * segment's not-found.tsx (the deal 404) renders with noindex.
+   */
+  missing?: boolean;
+  /** The route's server-side read (null: the client reads). */
+  initial?: DealDTO | null;
+  /** Date.now() on the server when the API answered, for the clock-skew check. */
+  serverNow?: number | null;
+}
+
+export function DealPage({ missing = false, ...props }: DealPageProps) {
+  if (missing) notFound();
+  return <DealShell {...props} />;
+}
+
+function DealShell({ token, initial = null, serverNow = null }: Omit<DealPageProps, "missing">) {
+  const net = useNetwork();
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [failures, setFailures] = useState(0);
+  const [gone, setGone] = useState(false);
+  /** The screen's poll group (§4.1), from onPollChange; null: final, no polling. */
+  const [pollMs, setPollMs] = useState<number | null>(null);
+  /** A demo action answered 401: this side belongs to a Telegram account, so the page can't act for it. */
+  const [locked, setLocked] = useState(false);
+  /** Bumped after every read, so the scheduler sets the next timer. */
+  const [beat, setBeat] = useState(0);
+  const [now, setNow] = useState(0);
+
+  // Refs the timers and listeners read, so they never act on an old render.
+  const seq = useRef(0);
+  const inflight = useRef(false);
+  const ended = useRef(false); // gone: no more reads
+  const started = useRef(false);
+  const skew = useRef(0);
+  const wantedRef = useRef(false);
+  const dealRef = useRef<DealDTO | null>(null);
+  /** This page's previous read, for when storage is blocked (readDealMemory gives null there). */
+  const seen = useRef<{ id: number; role: DealDTO["role"]; last: DealStatus } | null>(null);
+
+  /** A successful read: remember what the device saw before, write the new status, hand both to the screen. */
+  const accept = useCallback((fetched: DealDTO) => {
+    const prev = seen.current;
+    const stored = readDealMemory(fetched.id, fetched.role);
+    const before: DealMemory | null =
+      stored ?? (prev && prev.id === fetched.id && prev.role === fetched.role ? { last: prev.last } : null);
+    writeDealMemory(fetched);
+    seen.current = { id: fetched.id, role: fetched.role, last: fetched.status };
+    dealRef.current = fetched;
+    setLoaded((cur) => {
+      const memory = cur && (cur.memory?.last ?? null) === (before?.last ?? null) ? cur.memory : before;
+      return { deal: fetched, memory };
+    });
+    setError(null);
+    setFailures(0);
+  }, []);
+
+  const read = useCallback(async () => {
+    if (ended.current || inflight.current) return;
+    const id = ++seq.current;
+    inflight.current = true;
+    try {
+      const fetched = await api.getDeal(token);
+      if (id !== seq.current || ended.current) return;
+      accept(fetched);
+    } catch (e) {
+      if (id !== seq.current || ended.current) return;
+      const err = e instanceof ApiError ? e : new ApiError("unavailable", "Something went wrong.", 0);
+      if (err.code === "not_found") {
+        ended.current = true;
+        setGone(true);
+        return;
+      }
+      setError(err);
+      setFailures((f) => f + 1);
+    } finally {
+      if (id === seq.current) inflight.current = false;
+      setBeat((b) => b + 1);
     }
+  }, [token, accept]);
+
+  // First data: the route's read, else ask. Once per mount, StrictMode's second run included, because the memory
+  // read must see what an earlier visit stored, not what this one just wrote.
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (serverNow !== null) {
+      const off = serverNow - Date.now();
+      skew.current = Math.abs(off) > SKEW_MS ? off : 0;
+    }
+    // The first data reaches the screen only here, on the client: the device memory lives in localStorage, and a
+    // server render that guessed it would play the wrong vault state on hydration.
+    setNow(Date.now() + skew.current);
+    if (initial) {
+      accept(initial);
+      setBeat((b) => b + 1);
+    } else void read();
+  }, [initial, serverNow, accept, read]);
+
+  // The clock the screen computes with: once a second while the tab is visible, at once when it shows again.
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now() + skew.current);
+    };
+    const id = setInterval(tick, TICK_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  // The next read: while the deal's poll group says so, while reads fail (backoff) or before any data. A timer that
+  // fires while the tab is hidden does nothing; the visibility listener reads when the tab shows again.
+  const wanted = !gone && (pollMs !== null || failures > 0 || loaded === null);
+  useEffect(() => {
+    wantedRef.current = wanted;
+  }, [wanted]);
+  useEffect(() => {
+    if (!wanted || beat === 0 || inflight.current) return;
+    const id = setTimeout(() => {
+      if (!document.hidden) void read();
+    }, nextPollDelay(failures, pollMs));
+    return () => clearTimeout(id);
+  }, [wanted, beat, failures, pollMs, read]);
+
+  // Back on the tab: read at once if the deal still moves (a released or refunded deal is final and isn't read again).
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden && !ended.current && started.current && wantedRef.current) void read();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [read]);
+
+  // Demo mode only (§4.15). Resolves once the shell holds the new DealDTO; rejects with the ApiError for DemoActions.
+  const onAction = useCallback(
+    async (action: DemoAction, input?: { address: string }) => {
+      // D11: a live server's page sends no actions (and a side that answered 401 is the bot's).
+      if (dealRef.current?.demo !== true || locked) throw new ApiError("unauthorized", "Use the bot.", 401);
+      try {
+        if (action === "simulatePayment" || action === "simulateTransfer") {
+          // README "Judge quick start": the demo server pays from its in-memory wallet, or marks the channel as handed
+          // over; the page reads the deal again at once (the poll timer restarts from that read).
+          await api.simulateDeal(token, action === "simulatePayment" ? "payment" : "transfer");
+          if (ended.current) return;
+          seq.current++;
+          inflight.current = false;
+          await read();
+          return;
+        }
+        const dto = await postDealAction(token, action, input);
+        if (ended.current) return;
+        // A read still in flight may carry the old state: drop it. The answer restarts the poll timer.
+        seq.current++;
+        inflight.current = false;
+        accept(dto);
+        setBeat((b) => b + 1);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "not_found" && !ended.current) {
+          ended.current = true;
+          setGone(true);
+        } else if (e instanceof ApiError && e.status === 409) {
+          // The deal moved on without this page: show where it is now, then the line under the button.
+          seq.current++;
+          inflight.current = false;
+          await read();
+        }
+        throw e;
+      }
+    },
+    [token, accept, read, locked],
+  );
+
+  // A 401: DemoActions has dropped its buttons and shows "This side belongs to a Telegram account. Use the bot.";
+  // after that is read, the card goes and focus moves to the BotStep's "Open the bot" (where the step now happens).
+  const lockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onUnauthorized = useCallback(() => {
+    if (lockTimer.current) return;
+    lockTimer.current = setTimeout(() => {
+      const active = document.activeElement;
+      const lost = !active || active === document.body || active.closest("[data-collapse='demo']") !== null;
+      setLocked(true);
+      if (lost) {
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>("[data-slot='bot-step'] [data-bot-link]")?.focus({ preventScroll: true });
+        });
+      }
+    }, UNAUTHORIZED_HOLD_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (lockTimer.current) clearTimeout(lockTimer.current);
+    },
+    [],
+  );
+
+  const retry = useCallback(async () => {
+    if (ended.current) return;
+    // A manual try ignores the backoff timer: cancel any read still in flight and ask now.
+    seq.current++;
+    inflight.current = false;
+    await read();
+  }, [read]);
+
+  // After a 401 the screen draws this side as the live server would: no demo controls, the BotStep's live line.
+  const shown = useMemo(() => {
+    const d = loaded?.deal;
+    return d && locked && d.demo ? { ...d, demo: false } : d;
+  }, [loaded, locked]);
+
+  const skeleton = useDelayed(loaded === null && !gone);
+
+  if (gone) {
     return (
-      <GlassCard className="grid gap-3 p-4" spotlight={false}>
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="font-medium">Now transfer the {terms.kind === "tg_username" ? "username" : "channel"}</span>
-          <span className="shrink-0 rounded-lg bg-glass-strong px-2 py-1 font-mono text-[12.5px] whitespace-nowrap num">by {formatDateTime(terms.deliverBy)}</span>
-        </div>
-        <ol className="grid gap-2.5 text-[13.5px] [counter-reset:s]">
-          {(terms.kind === "tg_username"
-            ? [
-                ["Free the username in your Telegram settings", "The buyer sets it right after; the bot watches for it."],
-                ["Tell the buyer in the chat that it's free", "Do it in one go so nobody else takes it."],
-              ]
-            : [
-                [`Open ${terms.assetRef ?? "the channel"} → Manage → Administrators`, "Keep the @username as it is: the bot checks it too."],
-                ["Add the buyer as an admin", "The bot sent you their @ in the chat."],
-                ["Tap the buyer → Transfer channel ownership", "Telegram asks for your two-step password."],
-              ]
-          ).map(([a, b]) => (
-            <li key={a} className="grid grid-cols-[22px_1fr] gap-2.5 [counter-increment:s] before:grid before:size-[22px] before:place-items-center before:rounded-full before:border before:border-stroke-strong before:font-mono before:text-[11px] before:text-ink-2 before:content-[counter(s)]">
-              <div>
-                {a}
-                <span className="block text-[12.5px] text-ink-3">{b}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <div className="h-px bg-stroke" />
-        <p className="flex items-center gap-2 text-[13px] text-ink-2"><StatusDot tone="live" /> Bot checks the owner every 30 s</p>
-      </GlassCard>
+      <PublicShell width="wide">
+        <NotFoundView kind="deal" />
+      </PublicShell>
     );
   }
-  if (s === "in_progress") {
-    return role === "seller" ? (
-      <Callout title="Do the work">When it&apos;s ready, send it in the bot chat and press &ldquo;Delivered&rdquo;.<Deadline iso={terms.deliverBy} /></Callout>
-    ) : (
-      <Callout title="The seller is working on it">You&apos;ll get a message in the bot when it&apos;s delivered.<Deadline iso={terms.deliverBy} /></Callout>
-    );
-  }
-  if (s === "delivered") {
-    return role === "buyer" ? (
-      <Callout title="Check the work">
-        If it&apos;s right, press &ldquo;Received, all good&rdquo; in the bot. If something is wrong, press &ldquo;Problem&rdquo;.
-        {deal.acceptBy && <span className="mt-1 block text-warn">If you do nothing by {formatDateTime(deal.acceptBy)}, the money goes to the seller.</span>}
-      </Callout>
-    ) : (
-      <Callout title="Waiting for the buyer">
-        {deal.acceptBy ? `The buyer has until ${formatDateTime(deal.acceptBy)} to accept. After that you're paid automatically.` : "Waiting for the buyer to accept."}
-      </Callout>
-    );
-  }
-  if (s === "disputed") {
-    return <Callout title="What happens now">The operator reads the terms and both messages, then releases or refunds. You&apos;ll hear from the bot.</Callout>;
-  }
-  return null;
-}
 
-function Callout({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <GlassCard className="grid gap-1.5 p-4 text-[13.5px] text-ink-2" spotlight={false}>
-      <p className="font-medium text-ink">{title}</p>
-      <div>{children}</div>
-    </GlassCard>
-  );
-}
-
-function Deadline({ iso }: { iso: string }) {
-  return <span className="mt-1 block font-mono text-xs text-ink-3">Deadline: {formatDateTime(iso)}</span>;
-}
-
-// ------------------------------------------------------------------ timeline
-
-function eventLabel(e: DealEventDTO, deal: DealDTO): string {
-  const me = deal.role;
-  switch (e.type) {
-    case "offered": return me === "seller" ? "You offered the deal" : "Offered by the seller";
-    case "accepted": return me === "buyer" ? "You accepted" : "Buyer accepted";
-    case "payment_seen": return me === "buyer" ? "Your payment seen" : "Buyer paid";
-    case "funded": return "Held by Kepil";
-    case "owner_checked": return "Ownership moved";
-    case "delivered": return "Seller delivered";
-    case "buyer_accepted": return "Buyer accepted the work";
-    case "auto_accepted": return "Accepted automatically";
-    case "disputed": return "Problem reported";
-    case "release_sent": return "Payout sent";
-    case "released": return me === "seller" ? "Released to you" : "Released to the seller";
-    case "refund_sent": return "Refund sent";
-    case "refunded": return me === "buyer" ? "Refunded to you" : "Refunded to the buyer";
-    case "expired": return "Deadline passed";
-    case "cancelled": return "Cancelled";
-  }
-}
-
-/** Steps still to come, greyed out, so people see the whole path. */
-function upcoming(deal: DealDTO): string[] {
-  const done = new Set(deal.timeline.map((e) => e.type));
-  if (["released", "refunded", "cancelled", "expired"].includes(deal.status)) return [];
-  const path: [DealEventDTO["type"], string][] =
-    deal.terms.kind === "service"
-      ? [["funded", "Held by Kepil"], ["delivered", "Seller delivers"], ["buyer_accepted", "Buyer accepts"], ["released", "Released to the seller"]]
-      : [["funded", "Held by Kepil"], ["owner_checked", "Ownership moved"], ["released", deal.role === "seller" ? "Released to you" : "Released to the seller"]];
-  return path.filter(([t]) => !done.has(t) && !(t === "buyer_accepted" && done.has("auto_accepted"))).map(([, l]) => l);
-}
-
-function Timeline({ deal }: { deal: DealDTO }) {
-  const next = upcoming(deal);
-  return (
-    <GlassCard className="p-4" spotlight={false}>
-      <ol className="grid">
-        {deal.timeline.map((e, i) => {
-          const gold = e.type === "released" || e.type === "refunded";
-          return (
-            <li key={`${e.type}-${i}`} className="relative grid grid-cols-[18px_1fr_auto] gap-x-2.5 pb-3.5 text-[13.5px] before:absolute before:top-4 before:-bottom-0.5 before:left-2 before:w-px before:bg-stroke last:before:hidden">
-              <span className={cn("z-10 grid size-[17px] place-items-center rounded-full border", gold ? "border-gold bg-gold text-black" : "border-ink bg-ink text-background")}>
-                <Check className="size-2.5" strokeWidth={3} aria-hidden />
-              </span>
-              <span>
-                {eventLabel(e, deal)}
-                {e.note && <span className="block text-xs text-ink-3">{e.note}</span>}
-              </span>
-              <time dateTime={e.at} className="font-mono text-xs text-ink-3">{formatTime(e.at)}</time>
-              {e.txid && (
-                <span className="col-span-2 col-start-2 truncate font-mono text-[11.5px] text-ink-3" title={e.txid}>
-                  txid {e.txid}
-                </span>
-              )}
-            </li>
-          );
-        })}
-        {next.map((label, i) => (
-          <li key={label} className="relative grid grid-cols-[18px_1fr_auto] gap-x-2.5 pb-3.5 text-[13.5px] text-ink-3 before:absolute before:top-4 before:-bottom-0.5 before:left-2 before:w-px before:bg-stroke last:pb-0 last:before:hidden">
-            <span className="z-10 grid size-[17px] place-items-center rounded-full border border-stroke-strong bg-background">
-              {i === 0 && LIVE.has(deal.status) && <StatusDot tone="live" className="size-[7px]" />}
-            </span>
-            <span className={cn(i === 0 && LIVE.has(deal.status) && "text-ink")}>{label}</span>
-            <span />
-          </li>
-        ))}
-      </ol>
-    </GlassCard>
-  );
-}
-
-// ------------------------------------------------------------------ own address only
-
-function MyAddress({ deal }: { deal: DealDTO }) {
-  if (!deal.myAddress) return null;
-  const label = deal.role === "seller" ? "Your payout address" : "Your refund address";
-  return (
-    <div className="grid gap-1 px-1 text-xs text-ink-3">
-      <span>
-        {label}: <span className="font-mono text-ink-2" title={deal.myAddress}>{shortAddress(deal.myAddress)}</span>
-      </span>
-      <span>Only you see this. The other side never sees your wallet.</span>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ demo
-
-function DemoControls({ token, deal, refresh }: { token: string; deal: DealDTO; refresh: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  if (!deal.demo && !USE_MOCKS) return null;
-  const step = deal.status === "awaiting_payment" ? "payment" : deal.status === "awaiting_transfer" ? "transfer" : null;
-  if (!step) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stroke-strong p-3">
-      <span className="w-full text-xs text-ink-3">Demo only (F-DEAL-14): nothing real is sent or transferred.</span>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            await api.simulateDeal(token, step);
-            await refresh();
-          } catch {
-            toast.error("Simulation failed.");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {step === "payment" ? "Simulate payment" : "Simulate ownership transfer"}
-      </Button>
-    </div>
+    <PublicShell flags={loaded ? { testnet: loaded.deal.testnet, demo: loaded.deal.demo } : undefined}>
+      {loaded && shown && !skeleton ? (
+        <LoadError error={failures >= LOAD_ERROR_AFTER ? error : null} retry={retry}>
+          <DealScreen
+            deal={shown}
+            memory={loaded.memory}
+            now={now}
+            height={net.health?.zecd?.height ?? null}
+            offline={failures > 0}
+            onAction={onAction}
+            onUnauthorized={onUnauthorized}
+            onPollChange={setPollMs}
+          />
+        </LoadError>
+      ) : !loaded && failures > 0 ? (
+        <LoadError error={error} retry={retry} className="pt-6 md:px-2 md:pt-12" />
+      ) : (
+        <DealSkeleton delay />
+      )}
+    </PublicShell>
   );
 }

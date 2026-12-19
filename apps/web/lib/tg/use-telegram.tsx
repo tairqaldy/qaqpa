@@ -1,0 +1,259 @@
+"use client";
+
+// TgProvider (.loop/web/miniapp-spec.md §2.2): the Mini App's lifecycle.
+//   mount → load the SDK (or the fake in mock mode) → theme → expand() → ready() → the app fetches /me.
+// Vertical swipes are turned off (7.7+): the content scrolls in its own area, and a swipe down there should
+// scroll, not minimize the app (UNVERIFIED on a device; Telegram's header still swipes it down).
+// It keeps Telegram's chrome painted in our colours, mirrors the viewport and safe areas into CSS variables,
+// adopts the Telegram language once when no language was chosen, and hands the app one API client, haptics
+// and link openers. initData stays inside the SDK: the API reads it per request and nothing here stores it.
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { LANG_COOKIE, normalizeLang, useLang, useT } from "@/lib/i18n";
+import { tg as tgDict } from "@/lib/i18n/tg";
+import { createLiveApi, createMockApi, type MockPersona, type TgApi } from "./api";
+import { disableVerticalSwipes, haptics as makeHaptics, openTgLink, openWebLink, type Haptics, type TgEventHandler, type TgScheme, type TgWebApp } from "./bridge";
+import type { FakeWebApp } from "./mock";
+import type { MockForce } from "./nav";
+import { loadTelegramSdk, readInitData } from "./sdk";
+import { applyScheme, applyViewportVars, paintChrome, schemeOf, viewportVars } from "./theme";
+
+export type TgPhase = "loading" | "ready" | "outside";
+
+export interface TgMockConfig {
+  persona: MockPersona;
+  force: MockForce | null;
+}
+
+export interface TgContextValue {
+  phase: TgPhase;
+  app: TgWebApp | null;
+  /** The fake WebApp in mock mode (its chrome is drawn in the page). */
+  fake: FakeWebApp | null;
+  mock: TgMockConfig | null;
+  /** Inside a /styleguide/tg preview frame: no intro write, no haptics, links become toasts. */
+  frame: boolean;
+  scheme: TgScheme;
+  api: TgApi;
+  startParam: string | null;
+  haptics: Haptics;
+  openWeb(url: string): void;
+  openTelegram(url: string): void;
+  online: boolean;
+}
+
+const Ctx = createContext<TgContextValue | null>(null);
+
+export function useTelegram(): TgContextValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useTelegram outside <TgProvider>");
+  return v;
+}
+
+/** Events that move the viewport or the insets (not the colours). */
+const VIEWPORT_EVENTS = ["viewportChanged", "safeAreaChanged", "contentSafeAreaChanged"] as const;
+
+function osScheme(): TgScheme {
+  if (typeof window === "undefined") return "dark";
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+function hasLangCookie(): boolean {
+  return typeof document !== "undefined" && document.cookie.split(/;\s*/).some((c) => c.startsWith(`${LANG_COOKIE}=`));
+}
+
+/** A relative URL of the sample data, made absolute for a new tab. */
+function absolute(url: string): string {
+  try {
+    return new URL(url, window.location.origin).toString();
+  } catch {
+    return url;
+  }
+}
+
+export function TgProvider({
+  mock,
+  theme,
+  frame = false,
+  children,
+}: {
+  mock: TgMockConfig | null;
+  /** Mock only: the scheme the fake Telegram reports (?theme=). */
+  theme?: TgScheme | null;
+  frame?: boolean;
+  children: ReactNode;
+}) {
+  const t = useT(tgDict);
+  const { lang, setLang } = useLang();
+  const [phase, setPhase] = useState<TgPhase>("loading");
+  const [app, setApp] = useState<TgWebApp | null>(null);
+  const [scheme, setScheme] = useState<TgScheme>(theme ?? "dark");
+  const [online, setOnline] = useState(true);
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
+
+  const persona = mock?.persona ?? null;
+  const force = mock?.force ?? null;
+
+  // The mock's links: a toast in a preview frame, a new tab otherwise (the sample pages exist on this site).
+  const onMockLink = useCallback(
+    (kind: "web" | "telegram", url: string) => {
+      if (frame || kind === "telegram") {
+        toast(tRef.current(kind === "web" ? "toasts.mockWeb" : "toasts.mockTelegram", { url }));
+        return;
+      }
+      window.open(absolute(url), "_blank", "noopener,noreferrer");
+    },
+    [frame],
+  );
+
+  // Load the SDK (or build the fake), then theme → expand → ready.
+  useEffect(() => {
+    let cancelled = false;
+    const root = document.documentElement;
+    let off: (() => void) | null = null;
+
+    const start = (next: TgWebApp) => {
+      // Colours only when the theme changes: Telegram's chrome is repainted through the client, so not on every
+      // viewport event (those fire continuously while the sheet is dragged).
+      const onTheme = () => {
+        const s = schemeOf(next, theme ?? "dark");
+        applyScheme(root, s);
+        paintChrome(next, s);
+        setScheme(s);
+      };
+      // Insets on every viewport event; the height only once the drag has settled (isStateStable).
+      const onViewport: TgEventHandler = (e) => {
+        const vars = viewportVars(next);
+        if (e?.isStateStable === false) delete vars["--tg-vh"];
+        applyViewportVars(root, vars);
+      };
+      onTheme();
+      applyViewportVars(root, viewportVars(next));
+      try {
+        next.expand();
+      } catch {
+        /* older client */
+      }
+      disableVerticalSwipes(next);
+      try {
+        next.ready();
+      } catch {
+        /* older client */
+      }
+      next.onEvent("themeChanged", onTheme);
+      for (const e of VIEWPORT_EVENTS) next.onEvent(e, onViewport);
+      // next-themes (root Providers) may re-apply the web's stored theme; keep Telegram's scheme on <html>.
+      const keep = new MutationObserver(() => applyScheme(root, schemeOf(next, theme ?? "dark")));
+      keep.observe(root, { attributes: true, attributeFilter: ["class"] });
+      off = () => {
+        next.offEvent("themeChanged", onTheme);
+        for (const e of VIEWPORT_EVENTS) next.offEvent(e, onViewport);
+        keep.disconnect();
+      };
+      setApp(next);
+    };
+
+    (async () => {
+      if (persona) {
+        root.dataset.tgMock = "";
+        const m = await import("./mock");
+        if (cancelled) return;
+        const fake = m.createFakeWebApp({
+          persona,
+          scheme: theme ?? osScheme(),
+          onLink: onMockLink,
+          onClose: () => toast(tRef.current("toasts.mockClose")),
+          haptics: !frame,
+        });
+        start(fake);
+        setPhase(force === "outside" ? "outside" : "ready");
+        return;
+      }
+      let sdk: TgWebApp;
+      try {
+        sdk = await loadTelegramSdk();
+      } catch {
+        if (!cancelled) setPhase("outside");
+        return;
+      }
+      if (cancelled) return;
+      if (!readInitData(sdk)) {
+        // Telegram's script also loads in a normal browser; with no launch data there is nobody to sign in. Inside
+        // Telegram all the same (a reply-keyboard web_app button, Telegram's in-app browser: the platform is known)
+        // the page still tells Telegram it is ready, so the placeholder goes, and keeps the SDK for its links.
+        if (sdk.platform && sdk.platform !== "unknown") {
+          try {
+            sdk.ready();
+            sdk.expand();
+          } catch {
+            /* older client */
+          }
+          setApp(sdk);
+        }
+        setPhase("outside");
+        return;
+      }
+      start(sdk);
+      setPhase("ready");
+    })();
+
+    return () => {
+      cancelled = true;
+      off?.();
+      delete root.dataset.tgMock;
+    };
+  }, [persona, force, theme, frame, onMockLink]);
+
+  // §2.8: no explicit choice (cookie) → Telegram's language_code, once, if it differs from what rendered.
+  const adopted = useRef(false);
+  useEffect(() => {
+    if (!app || adopted.current || persona) return;
+    adopted.current = true;
+    if (hasLangCookie()) return;
+    const tgLang = normalizeLang(app.initDataUnsafe?.user?.language_code);
+    if (tgLang && tgLang !== lang) setLang(tgLang);
+  }, [app, persona, lang, setLang]);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  // initData is read from the SDK on every call, never kept here.
+  const api = useMemo<TgApi>(() => (persona ? createMockApi(persona, force) : createLiveApi(() => readInitData(app))), [persona, force, app]);
+
+  // Stable per client, so effects that fire a haptic once don't fire again when other context values change.
+  const hap = useMemo(() => makeHaptics(app, !frame), [app, frame]);
+  const openWeb = useCallback((url: string) => openWebLink(app, url), [app]);
+  const openTelegram = useCallback((url: string) => openTgLink(app, url), [app]);
+
+  const value = useMemo<TgContextValue>(
+    () => ({
+      phase,
+      app,
+      fake: persona && app ? (app as FakeWebApp) : null,
+      mock: persona ? { persona, force } : null,
+      frame,
+      scheme,
+      api,
+      startParam: app?.initDataUnsafe?.start_param ?? null,
+      haptics: hap,
+      openWeb,
+      openTelegram,
+      online,
+    }),
+    [phase, app, persona, force, frame, scheme, api, online, hap, openWeb, openTelegram],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

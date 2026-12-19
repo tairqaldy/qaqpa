@@ -1,0 +1,803 @@
+"use client";
+
+// The pass page, its pure half (flow spec §3.3, §3.5, §3.6, §3.8, D4, D5, D9, X5; job P6). Props in, UI out:
+// the data shell (pass-page.tsx) fetches, polls and posts; the previews (/styleguide/flow/pass/*) pass fixtures.
+//
+//   coin (88 / 112, centred) · 16 · head: "Pass #1042" · 4 · plan title (h1) · 12 · status chip
+//   · 24 · [coach mark · 16, ?from=start] · state card · [16 · What just happened, ?from=start]
+//   · [16 · Demo controls, demo mode only] · 16 · WatchLine (while polling) · [12 · the no-wallet line, testnet pay
+//   card] · [8 · the §3.13 late-rate line] · 32 · payments · 32 · facts
+//   · 24 · who-sees pill · 32 · questions · 48 · Delete my data
+// Column: the shell's 560 px pay column; side padding 16 / 24, top 24 / 48, bottom 96 (the shell gives
+// 16 / 20 / 56 and this adds the rest).
+//
+// State (lib/flow/pass-view.ts derivePass): `memory` is the device memory as it was before the latest write
+// (D14), so a change watched live and the reload after the wallet hand-off both play the moment. The screen
+// keeps only UI state of its own: which moment has played, the renew tray, the forget tray and the done face.
+//
+// Motion (§1.3; every one has a reduced-motion fallback):
+//   load      the coin fades in (320); the head and the card rise (y 8 → 0, 320, 40 ms apart). Arriving from
+//             /start (?from=start) the pay card is the `pay-card` morph target instead, so it doesn't rise.
+//   fold      §3.6: the pay (or partial) card leaves the flow at once (AnimatePresence popLayout) and closes:
+//             height and opacity to 0 in 320 ms. Its amount moves into the status card on layoutId
+//             "pass-amount" (56 → 17 px, 320 ms) while that card's content rises from 120 ms; everything below
+//             slides up on `layout` in the same 320 ms. Reduced: the pay card goes, the status card fades in
+//             150 ms, no layoutId.
+//   moment    §3.8: the coin opens (Coin.setState("confirmed"): faces on, gate on the spring, 640), the card
+//             crossfades (180) while the column below re-flows on `layout` (320), and YoureIn rises its title,
+//             body, button (then focus) and facts at 200 / 320 / 520 / 640. When it ends, markGatePlayed().
+//             A renewal from grace or expired plays the coin's part only. Reduced: the open-gate still, one
+//             150 ms crossfade, focus still moves.
+// One live canvas at most (D4): the chrome gate coin. Expired and the done face show the closed still.
+
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, ViewTransition, type ReactNode } from "react";
+import Link from "next/link";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotionConfig, type Transition } from "motion/react";
+import { Coin } from "@/components/coin/coin";
+import { NAV_FORWARD } from "@/components/flow/page-transition";
+import { StatusChip } from "@/components/primitives/status-chip";
+import { TxidChip } from "@/components/primitives/txid-chip";
+import { WatchLine } from "@/components/primitives/watch-line";
+import { WhoSees } from "@/components/primitives/who-sees";
+import { ArrowRight } from "lucide-react";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import type { PassDTO } from "@/lib/dto";
+import type { CoinHandle } from "@/lib/coin/coin";
+import { markGatePlayed, type PassMemory } from "@/lib/flow/pass-memory";
+import { derivePass, heldByTelegram, type PassCard as PassCardKind, type PassCoin } from "@/lib/flow/pass-view";
+import type { PassStatusKey } from "@/lib/flow/status";
+import { defineDict, useT } from "@/lib/i18n";
+import { passPay } from "@/lib/i18n/flow/pass-pay";
+import { passStatus } from "@/lib/i18n/flow/pass-status";
+import { states } from "@/lib/i18n/flow/states";
+import { cn } from "@/lib/utils";
+import { Coach } from "./parts/coach";
+import { DemoPay, PAYABLE } from "./parts/demo-pay";
+import { DataDeleted, DeleteMyData } from "./parts/forget";
+import { MemberCard } from "./parts/member-card";
+import { PartialCard } from "./parts/partial-card";
+import { PassFacts } from "./parts/pass-facts";
+import { PayCard } from "./parts/pay-card";
+import { LateRateNote, Payments } from "./parts/payments";
+import { RenewTray } from "./parts/renew-tray";
+import { SeenCard } from "./parts/seen-card";
+import { WhatHappened } from "./parts/what-happened";
+import { YoureIn } from "./parts/youre-in";
+
+const EASE = [0.2, 0.8, 0.2, 1] as const;
+/** §1.3: 320 enter, fold and shared element; 180 state change; 150 the reduced-motion crossfade. */
+const ENTER_S = 0.32;
+const STATE_S = 0.18;
+const REDUCED_S = 0.15;
+/** Page load: the card rises 40 ms after the head (§3.4 motion). */
+const STAGGER_S = 0.04;
+/** The pass amount's shared-layout id: the pay card's AmountHero → the seen card's amount (§3.6). */
+export const PASS_AMOUNT_ID = "pass-amount";
+/** A renewal from grace or expired plays the coin's part of the moment; it ends with the YoureIn timeline. */
+const RENEW_MOMENT_MS = 960;
+const REDUCED_MOMENT_MS = 150;
+/** §3.16: What just happened unfolds 640 ms after the facts rise (640), so 1280 ms into the moment. */
+const HAPPENED_AT_MS = 1280;
+/** §3.12 item 3: polling runs while the renew tray is open and for 15 minutes after it closes. */
+export const RENEW_WATCH_MS = 15 * 60_000;
+/**
+ * A pass the team paid on 19 Dec (README "What works now", docs/verify.md: pass 1001, 0.00641309 TAZ). The no-wallet
+ * line shows it so someone without a testnet wallet can still open a real shielded payment in the explorer.
+ */
+const LIVE_PASS_TXID = "67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30";
+/** Coin box (§3.3): 88 px on phones, 112 from 768. */
+const COIN_BOX = "size-[88px] md:size-[112px]";
+/**
+ * The open gate's light reaches the canvas edge and shows its square on the dark theme. The coin fills 80% of
+ * the box (the open halves about 86%), so a round mask fading from 88% to 100% of the half-side hides the square
+ * and never touches the coin.
+ */
+const COIN_MASK = "[mask-image:radial-gradient(closest-side,#000_88%,transparent)]";
+
+/** Words only this screen uses: the head label and the three questions (§3.3 "help"). EN, RU and KK complete. */
+const screenCopy = defineDict({
+  en: {
+    head: { label: "Pass #{number}" },
+    help: {
+      title: "Questions",
+      tazQ: "How do I get TAZ?",
+      tazA: "TAZ are free test coins with no value. Install a testnet wallet (Zingo, Zkool or Vizor), copy its Unified Address and ask the faucet for coins. The guide shows each step.",
+      guide: "Open the guide",
+      walletQ: "Which wallet can pay?",
+      walletA: "Any Zcash wallet that opens a payment link or scans a QR code. Pay from its shielded balance: then the chain doesn't show who paid or how much.",
+      holdQ: "What if the price hold runs out?",
+      holdA: "Nothing is lost. The page shows a fresh amount for the next 30 minutes. A payment that arrives after the hold is valued at that day's rate; if it falls short, the page shows what's left to pay.",
+      amountQ: "What if I send too little or too much?",
+      amountA: "A short payment is kept as credit in tenge: pay the rest to the same address and the pass starts. Anything above the price is kept as credit in tenge for your next period.",
+    },
+  },
+  ru: {
+    head: { label: "Пропуск №{number}" },
+    help: {
+      title: "Вопросы",
+      tazQ: "Где взять TAZ?",
+      tazA: "TAZ — бесплатные тестовые монеты без ценности. Установите кошелёк для тестовой сети (Zingo, Zkool или Vizor), скопируйте его Unified Address и запросите монеты в кране. Гид покажет каждый шаг.",
+      guide: "Открыть гид",
+      walletQ: "Каким кошельком платить?",
+      walletA: "Любым кошельком Zcash, который открывает платёжные ссылки или сканирует QR-код. Платите с экранированного баланса: тогда блокчейн не показывает, кто заплатил и сколько.",
+      holdQ: "Что, если время фиксированной цены истечёт?",
+      holdA: "Ничего не пропадёт. Страница покажет новую сумму на следующие 30 минут. Платёж после окончания фиксированной цены считается по курсу своего дня; если его не хватит, страница покажет, сколько осталось доплатить.",
+      amountQ: "Что, если я отправлю меньше или больше?",
+      amountA: "Неполная оплата хранится как кредит в тенге: доплатите на тот же адрес, и пропуск начнёт действовать. Всё сверх цены хранится как кредит в тенге на следующий период.",
+    },
+  },
+  kk: {
+    head: { label: "Рұқсатнама №{number}" },
+    help: {
+      title: "Сұрақтар",
+      tazQ: "TAZ-ды қайдан алуға болады?",
+      tazA: "TAZ — құны жоқ тегін тестілік монеталар. Тестілік желіге арналған әмиянды орнатыңыз (Zingo, Zkool немесе Vizor), оның Unified Address мекенжайын көшіріп, крантан монета сұраңыз. Нұсқаулық әр қадамды көрсетеді.",
+      guide: "Нұсқаулықты ашу",
+      walletQ: "Қай әмиянмен төлеуге болады?",
+      walletA: "Төлем сілтемесін ашатын немесе QR кодты оқитын кез келген Zcash әмияны. Экрандалған баланстан төлеңіз: сонда блокчейн кім төлегенін және қанша төлегенін көрсетпейді.",
+      holdQ: "Бекітілген баға уақыты өтіп кетсе ше?",
+      holdA: "Ештеңе жоғалмайды. Бет келесі 30 минутқа жаңа соманы көрсетеді. Бекітілген баға уақыты өткен соң келген төлем сол күнгі бағам бойынша есептеледі; жетпей қалса, бет қанша төлеу керегін көрсетеді.",
+      amountQ: "Аз немесе артық жіберсем ше?",
+      amountA: "Жетпей қалған төлем теңгемен кредит ретінде сақталады: қалғанын сол мекенжайға төлесеңіз, рұқсатнама іске қосылады. Бағадан артық сома келесі кезеңге теңгемен кредит ретінде сақталады.",
+    },
+  },
+});
+
+export interface PassScreenProps {
+  pass: PassDTO;
+  /** The device memory as it was before the latest write (D14, §3.2); null on a first visit or without storage. */
+  memory: PassMemory | null;
+  /** The clock (ms) the view model and every clock word use. The shell ticks it; previews freeze it. */
+  now: number;
+  /** ?from: "start" shows the coach marks and What just happened (§3.16). */
+  from?: string | null;
+  /** The chain tip for the WatchLine until its own /api/health poll answers (or always, with pollHealth false). */
+  height: number | null;
+  /** Let the WatchLine poll /api/health every 15 s (default). Fixtures pass false. */
+  pollHealth?: boolean;
+  /** The pass poll is failing: the WatchLine says "Connection lost. Retrying…" (§3.1 backoff). */
+  offline?: boolean;
+  /**
+   * POST quote {periods} (a period pick, the price hold at 0:00, the renew tray). The shell replaces pass.quote
+   * with the answer; the promise settles when it has. Without it (previews) the current quote stays.
+   */
+  onQuote?: (periods: number) => Promise<unknown>;
+  /** POST forget: resolve on 204, reject with the ApiError otherwise (§3.17). */
+  onForget?: () => Promise<void>;
+  /** After a 204 the page shows the done face: stop polling. */
+  onDeleted?: () => void;
+  /** The view's poll flag (§3.1): poll every 3 s while true. Called on mount and on every change. */
+  onPollChange?: (poll: boolean) => void;
+  /** The You're in or renewal moment ended; markGatePlayed() has already run. The shell may update `memory`. */
+  onGatePlayed?: () => void;
+  /**
+   * Demo mode only (`pass.demo`): post a simulated payment (1 = in full, 0.5 = half) and resolve once the pass has
+   * been read again. The Demo controls card shows while the pass waits for money (README "Judge quick start").
+   */
+  onSimulate?: (fraction: number) => Promise<void>;
+  /** Offer "Simulate underpayment" too (the mock server and the previews; a real demo server pays in full). */
+  demoUnderpay?: boolean;
+  /** Show the Demo controls (default: `pass.demo`, the server's own flag; the mock server sets it too). */
+  demo?: boolean;
+  /** Fixtures: open the renew tray (active-renew-tray) or the forget tray (forget-confirm*) on mount. */
+  initialRenewOpen?: boolean;
+  initialForgetOpen?: boolean;
+  /** Fixtures: start on the done face of Delete my data (deleted). */
+  initialDeleted?: boolean;
+  className?: string;
+}
+
+/** The moment the screen is playing or has played: which change it belongs to, and when it started. */
+interface Moment {
+  sig: string;
+  kind: "in" | "renew";
+  at: number;
+  done: boolean;
+}
+
+export function PassScreen({
+  pass,
+  memory,
+  now,
+  from = null,
+  height,
+  pollHealth = true,
+  offline = false,
+  onQuote,
+  onForget,
+  onDeleted,
+  onPollChange,
+  onGatePlayed,
+  onSimulate,
+  demoUnderpay = false,
+  demo,
+  initialRenewOpen = false,
+  initialForgetOpen = false,
+  initialDeleted = false,
+  className,
+}: PassScreenProps) {
+  const reduced = useReducedMotionConfig() === true;
+  const fromStart = from === "start";
+
+  // ---- the renew tray, and the 15 minutes of watching after it closes (§3.12)
+  const [renewOpen, setRenewOpen] = useState(initialRenewOpen);
+  const [renewClosedAt, setRenewClosedAt] = useState<number | null>(null);
+  const watching = renewOpen || (renewClosedAt !== null && now - renewClosedAt < RENEW_WATCH_MS);
+
+  // ---- the moment (§3.8, §3.12 item 5). Keyed by the change it belongs to, so it plays once per change.
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const justInAt = moment?.kind === "in" ? moment.at : undefined;
+  const view = derivePass(pass, memory, now, { justInAt, watching });
+  const sig = view.playGate ? `${memory?.last ?? "-"}>${pass.status}@${pass.expiresAt ?? "-"}` : null;
+  if (sig !== null && moment?.sig !== sig) {
+    // A new change to play (also the first render: the card and the coin mount already playing).
+    setMoment({ sig, kind: view.key === "youreIn" ? "in" : "renew", at: now, done: false });
+  }
+  // Once started, a moment runs to its end even if the memory moves on under it (a later poll's write).
+  const playing = moment !== null && !moment.done;
+
+  const endMoment = useCallback(() => setMoment((m) => (m && !m.done ? { ...m, done: true } : m)), []);
+  // When a moment ends: gate = 1 on this device (a reload shows the settled card), then tell the shell.
+  const gatePlayedRef = useRef(onGatePlayed);
+  useEffect(() => {
+    gatePlayedRef.current = onGatePlayed;
+  });
+  const reportedSig = useRef<string | null>(null);
+  useEffect(() => {
+    if (!moment?.done || reportedSig.current === moment.sig) return;
+    reportedSig.current = moment.sig;
+    markGatePlayed(pass.number);
+    gatePlayedRef.current?.();
+  }, [moment, pass.number]);
+
+  // A renewal moment has no You're in card to time it: the coin opens, then it ends.
+  const renewPlaying = playing && moment?.kind === "renew";
+  useEffect(() => {
+    if (!renewPlaying) return;
+    const id = setTimeout(endMoment, reduced ? REDUCED_MOMENT_MS : RENEW_MOMENT_MS);
+    return () => clearTimeout(id);
+  }, [renewPlaying, reduced, endMoment]);
+
+  // ---- polling: the shell asks the view (§3.1)
+  const pollRef = useRef(onPollChange);
+  useEffect(() => {
+    pollRef.current = onPollChange;
+  });
+  useEffect(() => {
+    pollRef.current?.(view.poll);
+  }, [view.poll]);
+
+  // ---- quotes (§3.4 period control and price hold, §3.12 the renew tray's first quote)
+  const [quoting, setQuoting] = useState(false);
+  const [renewQuoted, setRenewQuoted] = useState(false);
+  const ask = useCallback(
+    async (periods: number, renew: boolean) => {
+      if (!onQuote) {
+        if (renew) setRenewQuoted(true);
+        return;
+      }
+      setQuoting(true);
+      try {
+        await onQuote(periods);
+      } catch {
+        // The old quote stays; the period control goes back to it (PayCard follows the quote).
+      } finally {
+        setQuoting(false);
+        // A failed first quote shows the pass's current one rather than a skeleton that never ends.
+        if (renew) setRenewQuoted(true);
+      }
+    },
+    [onQuote],
+  );
+  const onPeriods = useCallback((n: number) => void ask(n, false), [ask]);
+  const onQuoteExpire = useCallback(() => void ask(pass.quote.periods, false), [ask, pass.quote.periods]);
+  const onRenewQuote = useCallback((n: number) => void ask(n, true), [ask]);
+  const onRenewOpenChange = useCallback(
+    (open: boolean) => {
+      setRenewOpen(open);
+      if (open) {
+        setRenewQuoted(!onQuote);
+        setRenewClosedAt(null);
+      } else setRenewClosedAt(now);
+    },
+    [now, onQuote],
+  );
+
+  // ---- Delete my data (§3.17): the done face replaces the column
+  const [deleted, setDeleted] = useState(initialDeleted);
+  const deletedRef = useRef(onDeleted);
+  useEffect(() => {
+    deletedRef.current = onDeleted;
+  });
+  const onDataDeleted = useCallback(() => {
+    setDeleted(true);
+    deletedRef.current?.();
+  }, []);
+
+  // ---- the state card's history: the first card rises with the page; a later one is a change (its entry plays)
+  const [cards, setCards] = useState({ first: view.card, current: view.card, changed: false });
+  if (cards.current !== view.card) setCards({ ...cards, current: view.card, changed: true });
+  const morphIn = from !== null && cards.first === "pay";
+
+  if (deleted) {
+    return (
+      <div data-screen="pass" data-deleted="" className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}>
+        <CoinSlot coin="still" playing={false} reduced={reduced} />
+        <DataDeleted coin={false} focus={!initialDeleted} className="mt-4" />
+      </div>
+    );
+  }
+
+  const coinState: PassCoin = view.coin;
+  const after = view.card === "in" || view.card === "member";
+  const showWatch = view.poll && !renewOpen;
+  // The seen card draws its own 0-of-1 ring, so under it the line keeps watching the chain (the block number rolls
+  // as blocks arrive) instead of drawing a second ring. A renewal in flight on an active pass has no seen card:
+  // there the line shows the ring.
+  // §3.5: while money is on the network the line says so ("Seen on the network · 0 of 1 block, about 1 min"), under
+  // the seen card too; otherwise it watches the chain and rolls the block number.
+  const watchState = offline ? "offline" : view.key === "seen" || view.pending0 ? "seen" : "waiting";
+  const demoPay = (demo ?? pass.demo === true) && onSimulate !== undefined && PAYABLE.has(pass.status);
+  const noWallet = pass.testnet && view.card === "pay";
+
+  return (
+    <LayoutGroup id="pass-screen">
+      <div
+        data-screen="pass"
+        data-key={view.key}
+        data-card={view.card}
+        data-moment={playing ? "play" : moment?.done ? "done" : "none"}
+        className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}
+      >
+        <CoinSlot coin={coinState} playing={playing} reduced={reduced} />
+
+        <Head pass={pass} keyName={view.key} reduced={reduced} />
+
+        {fromStart && (
+          <Rise delay={STAGGER_S} reduced={reduced} className="mt-6">
+            <Coach state={view.key} />
+          </Rise>
+        )}
+
+        <Rise delay={STAGGER_S} reduced={reduced} skip={morphIn} className={cn("relative grid min-w-0", fromStart ? "mt-4" : "mt-6")}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <CardFrame key={view.card} card={view.card} reduced={reduced}>
+              <StateCard
+                card={view.card}
+                entering={cards.changed}
+                pass={pass}
+                view={view}
+                now={now}
+                quoting={quoting}
+                playing={playing}
+                reduced={reduced}
+                onPeriods={onPeriods}
+                onQuoteExpire={onQuoteExpire}
+                onRenew={() => onRenewOpenChange(true)}
+                onMomentEnd={endMoment}
+              />
+            </CardFrame>
+          </AnimatePresence>
+        </Rise>
+
+        {fromStart && view.card === "in" && (
+          <WhatHappened paidZec={view.paidZec} unfold={playing} delay={reduced ? REDUCED_S * 1000 : HAPPENED_AT_MS} className="mt-4" />
+        )}
+
+        {/* Everything below the card moves with it: the fold and the moment change the card's height. */}
+        <motion.div layout="position" transition={{ duration: ENTER_S, ease: EASE }} className="grid min-w-0">
+          <Collapse show={demoPay} gap="pt-4" reduced={reduced} slot="demo">
+            <DemoPay pass={pass} onSimulate={onSimulate} underpay={demoUnderpay} />
+          </Collapse>
+          <Collapse show={showWatch} gap="pt-4" reduced={reduced} slot="watch">
+            <WatchLine state={watchState} height={height} confirmations={watchState === "seen" ? { have: 0, need: 1 } : undefined} poll={pollHealth} />
+          </Collapse>
+          <Collapse show={noWallet} gap="pt-3" reduced={reduced} slot="no-wallet">
+            <NoWalletLine />
+          </Collapse>
+          <Collapse show={view.note === "lateRate"} gap="pt-2" reduced={reduced} slot="late-rate">
+            <LateRateNote />
+          </Collapse>
+          <Collapse show={pass.payments.length > 0} gap="pt-8" reduced={reduced} slot="payments">
+            <Payments payments={pass.payments} note={view.note} now={now} />
+          </Collapse>
+
+          <PassFacts pass={pass} className="mt-8" />
+
+          <div className="mt-6 flex min-w-0">
+            <WhoSees kind="pass" after={after} className="max-md:h-11" />
+          </div>
+
+          <Help testnet={pass.testnet} className="mt-8" />
+
+          <DeleteMyData
+            number={pass.number}
+            canForget={view.canForget}
+            reason={view.forgetReason}
+            paidZec={view.paidZec}
+            partial={pass.status === "partial"}
+            forget={onForget}
+            onDeleted={onDataDeleted}
+            defaultOpen={initialForgetOpen}
+            className="mt-12"
+          />
+        </motion.div>
+
+        {!pass.lifetime && (
+          <RenewTray
+            open={renewOpen}
+            onOpenChange={onRenewOpenChange}
+            pass={pass}
+            quote={renewQuoted ? pass.quote : null}
+            quoting={quoting}
+            onQuote={onRenewQuote}
+            seenPayment={view.seenPayment}
+            renewed={view.renewed}
+            height={height}
+            offline={offline}
+            pollHealth={pollHealth}
+            now={now}
+            accessOpen={pass.status === "active" || pass.status === "grace"}
+          />
+        )}
+      </div>
+    </LayoutGroup>
+  );
+}
+
+// ---------------------------------------------------------------- the coin
+
+const DESKTOP = "(min-width: 768px)";
+function subscribeDesktop(cb: () => void) {
+  const m = matchMedia(DESKTOP);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+}
+/** ≥ 768 px; false on the server and in the hydrating render. */
+function useDesktop(): boolean {
+  return useSyncExternalStore(
+    subscribeDesktop,
+    () => matchMedia(DESKTOP).matches,
+    () => false,
+  );
+}
+
+/**
+ * The page's state object (§3.3, D4): the chrome gate coin, 88 / 112 px, centred; fades in on load (320).
+ * No `float` (only the waiting coin's turn loops); `pointerTilt` 0.3 from 768 px only.
+ * The state is also set in onHandle (X5, landing O3): the coin is built before WebGL is ready, and a state set
+ * then must not be lost. A coin that mounts already open (a later visit) snaps to its settled pose; during the
+ * moment it plays the gate (Coin.setState("confirmed") replays it from closed).
+ * "still" (expired, the done face) is the closed still with no canvas. Reduced motion: the closed still while
+ * waiting or seen, the open-gate still once in (§3.8); no three.js loads.
+ */
+function CoinSlot({ coin, playing, reduced }: { coin: PassCoin; playing: boolean; reduced: boolean }) {
+  const desktop = useDesktop();
+  const latest = useRef({ coin, playing });
+  useLayoutEffect(() => {
+    latest.current = { coin, playing };
+  });
+  const onHandle = useCallback((h: CoinHandle | null) => {
+    if (!h) return;
+    const { coin: s, playing: p } = latest.current;
+    if (s === "still") return;
+    if (s === "confirmed" && !p) h.snap();
+    else h.setState(s);
+  }, []);
+
+  let art: ReactNode;
+  if (coin === "still") art = <ClosedStill />;
+  else if (reduced && coin === "confirmed") art = <OpenStill />;
+  else
+    art = (
+      <Coin
+        state={coin}
+        mark="gate"
+        pointerTilt={desktop ? 0.3 : 0}
+        reducedMotion={reduced}
+        onHandle={onHandle}
+        className={COIN_BOX}
+      />
+    );
+
+  return (
+    <motion.div
+      data-slot="pass-coin"
+      data-coin={coin}
+      aria-hidden
+      className={cn("grid justify-self-center", COIN_BOX, COIN_MASK)}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduced ? REDUCED_S : ENTER_S, ease: EASE }}
+    >
+      {art}
+    </motion.div>
+  );
+}
+
+/** The closed chrome coin, no canvas (expired, the done face): the same still and framing as Coin's. */
+function ClosedStill() {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a fixed still of the coin (D4: no canvas here)
+    <img src="/coin/turn-00.png" alt="" draggable={false} className={cn("pointer-events-none scale-[1.095] select-none", COIN_BOX)} />
+  );
+}
+
+/**
+ * The open gate, still (reduced motion once in): the last frame of the CSS spinner's opening strip
+ * (public/coin/coin-open@2x.webp, 16 frames; the coin fills 142 of each 192 px frame, the live coin 80% of
+ * its box, hence the 1.08 scale).
+ */
+function OpenStill() {
+  return (
+    <span
+      data-still="open"
+      className={cn("pointer-events-none block scale-[1.08] bg-no-repeat", COIN_BOX)}
+      style={{ backgroundImage: "url(/coin/coin-open@2x.webp)", backgroundSize: "1600% 100%", backgroundPosition: "100% 0" }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------- the head
+
+/**
+ * "Pass #1042" (label) · 4 · plan title (h1) · 12 · the status chip, centred under the coin. The chip changes
+ * with the `chip` motion. On You're in the head has no chip: the card right under it says "You're in" twice
+ * already (its gold chip, the page's one gold text (D3), and its title), so the head chip closes (height and
+ * opacity, 320 ms, with the column; reduced motion: it fades) and comes back as Active once the moment settles.
+ * The aria-live line announces each state change after the first render (§3.6): "Payment seen. Waiting for 1
+ * confirmation.", or the chip's words. You're in is announced by its card (§3.8), at 640 ms.
+ */
+function Head({ pass, keyName, reduced }: { pass: PassDTO; keyName: PassStatusKey; reduced: boolean }) {
+  const t = useT(screenCopy);
+  const ts = useT(states);
+  const tp = useT(passStatus);
+  const [said, setSaid] = useState<{ key: PassStatusKey; text: string }>({ key: keyName, text: "" });
+  if (said.key !== keyName) {
+    const text = keyName === "youreIn" ? "" : keyName === "seen" ? tp("announce.seen") : ts(`pass.${keyName}`);
+    setSaid({ key: keyName, text });
+  }
+  return (
+    <Rise reduced={reduced} className="mt-4 grid min-w-0 justify-items-center text-center">
+      <p className="text-label text-ink-2 tabular-nums">{t("head.label", { number: pass.number })}</p>
+      <h1 className="mt-1 max-w-full text-h1 text-balance break-words">{pass.plan.title}</h1>
+      <Collapse show={keyName !== "youreIn"} gap="pt-3" reduced={reduced} slot="head-chip">
+        <StatusChip kind="pass" status={keyName} />
+      </Collapse>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {said.text}
+      </p>
+    </Rise>
+  );
+}
+
+// ---------------------------------------------------------------- the state card
+
+/** Cards that fold away (§3.6): the pay body closes and its amount moves into the status card. */
+const FOLDS: ReadonlySet<PassCardKind> = new Set(["pay", "partial"]);
+/** Cards that bring their own entry (the seen card rises its content; You're in runs the moment). */
+const OWN_ENTRY: ReadonlySet<PassCardKind> = new Set(["seen", "in"]);
+
+/**
+ * One state card in the AnimatePresence (popLayout: a leaving card is taken out of the flow at once, so the
+ * new one takes its place and the column below re-flows on `layout`). A pay or partial card folds: its inner
+ * box closes (height and opacity to 0, 320); popLayout pins the outer box's size, hence the inner one. Other
+ * cards crossfade out (180). A card that arrives after the first render fades in (180) unless it brings its
+ * own entry. Reduced motion: the pay card goes at once, the rest crossfade in 150.
+ */
+function CardFrame({ card, reduced, children, ref }: { card: PassCardKind; reduced: boolean; children: ReactNode; ref?: React.Ref<HTMLDivElement> }) {
+  const folds = FOLDS.has(card);
+  const fade: Transition = { duration: reduced ? REDUCED_S : STATE_S, ease: EASE };
+  return (
+    <motion.div
+      ref={ref}
+      data-frame={card}
+      className={cn("grid min-w-0", folds && "z-0")}
+      initial={OWN_ENTRY.has(card) ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={folds ? undefined : { opacity: 0 }}
+      transition={fade}
+    >
+      {folds ? (
+        <motion.div
+          className="grid min-w-0"
+          exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { height: 0, opacity: 0, overflow: "hidden", transition: { duration: ENTER_S, ease: EASE } }}
+        >
+          {children}
+        </motion.div>
+      ) : (
+        children
+      )}
+    </motion.div>
+  );
+}
+
+function StateCard({
+  card,
+  entering,
+  pass,
+  view,
+  now,
+  quoting,
+  playing,
+  reduced,
+  onPeriods,
+  onQuoteExpire,
+  onRenew,
+  onMomentEnd,
+}: {
+  card: PassCardKind;
+  /** This card replaces another on this page view: it plays its entry (read at mount by the seen card). */
+  entering: boolean;
+  pass: PassDTO;
+  view: ReturnType<typeof derivePass>;
+  now: number;
+  quoting: boolean;
+  playing: boolean;
+  reduced: boolean;
+  onPeriods: (n: number) => void;
+  onQuoteExpire: () => void;
+  onRenew: () => void;
+  onMomentEnd: () => void;
+}) {
+  switch (card) {
+    case "pay":
+      return (
+        <ViewTransition name="pay-card" share="morph" default="none">
+          <PayCard pass={pass} onPeriods={onPeriods} quoting={quoting} onQuoteExpire={onQuoteExpire} now={now} layoutId={PASS_AMOUNT_ID} />
+        </ViewTransition>
+      );
+    case "partial":
+      return <PartialCard pass={pass} paidZec={view.paidZec} onQuoteExpire={onQuoteExpire} now={now} layoutId={PASS_AMOUNT_ID} />;
+    case "seen":
+      return (
+        <SeenCard
+          payment={view.seenPayment}
+          now={now}
+          enter={entering}
+          layoutId={reduced ? undefined : PASS_AMOUNT_ID}
+          chip={false}
+          renewal={pass.status === "grace"}
+        />
+      );
+    case "in":
+      return (
+        <YoureIn
+          expiresAt={pass.expiresAt}
+          lifetime={pass.lifetime}
+          paidZec={view.paidZec}
+          telegramUrl={pass.telegramUrl}
+          bound={heldByTelegram(pass)}
+          play={playing}
+          now={now}
+          onMomentEnd={onMomentEnd}
+        />
+      );
+    case "member":
+    case "grace":
+    case "expired":
+      return <MemberCard card={card} pass={pass} onRenew={onRenew} now={now} chip={false} bound={heldByTelegram(pass)} />;
+  }
+}
+
+// ---------------------------------------------------------------- no wallet yet
+
+/**
+ * Under a testnet pay card: someone with no testnet wallet is one link from the guide (/start sets up Zingo, Zkool or
+ * Vizor and the faucet), and can open a pass payment the team made on 19 Dec in the explorer meanwhile.
+ */
+function NoWalletLine() {
+  const t = useT(passPay);
+  return (
+    <div data-slot="no-wallet-line" className="grid min-w-0 gap-2 text-small">
+      <p className="text-pretty">
+        <Link href="/start" transitionTypes={NAV_FORWARD} className="group/guide inline text-ink underline decoration-stroke-strong underline-offset-4 hover:decoration-ink">
+          {t("noWallet.line")}
+          <ArrowRight aria-hidden className="ml-1 inline size-3.5 align-[-0.15em] transition-transform duration-(--dur-ui) ease-q group-hover/guide:translate-x-0.5 motion-reduce:transition-none" />
+        </Link>
+      </p>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <span>{t("noWallet.live")}</span>
+        <TxidChip txid={LIVE_PASS_TXID} network="testnet" note={false} />
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- help
+
+/** §3.3 "help": three questions in an accordion. Testnet asks how to get TAZ (and links the guide). */
+function Help({ testnet, className }: { testnet: boolean; className?: string }) {
+  const t = useT(screenCopy);
+  const id = useId();
+  return (
+    <section aria-labelledby={id} data-slot="pass-help" className={cn("grid min-w-0 gap-2", className)}>
+      <h2 id={id} className="text-h3">
+        {t("help.title")}
+      </h2>
+      <Accordion type="single" collapsible className="border-y border-stroke">
+        <AccordionItem value="coins">
+          <AccordionTrigger>{t(testnet ? "help.tazQ" : "help.walletQ")}</AccordionTrigger>
+          <AccordionContent>
+            <p>{t(testnet ? "help.tazA" : "help.walletA")}</p>
+            {testnet && (
+              <p>
+                <Link href="/start" transitionTypes={NAV_FORWARD}>
+                  {t("help.guide")}
+                </Link>
+              </p>
+            )}
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="hold">
+          <AccordionTrigger>{t("help.holdQ")}</AccordionTrigger>
+          <AccordionContent>
+            <p>{t("help.holdA")}</p>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="amount">
+          <AccordionTrigger>{t("help.amountQ")}</AccordionTrigger>
+          <AccordionContent>
+            <p>{t("help.amountA")}</p>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- motion helpers
+
+/**
+ * A block under the card that comes and goes with the state (the WatchLine, the late-rate line, the payments):
+ * it opens and closes its height with its gap (320, ease-q) and fades, so what follows moves smoothly instead
+ * of jumping. Nothing moves on the first render. Reduced motion: the height snaps, the fade takes 150.
+ */
+function Collapse({ show, gap, reduced, slot, children }: { show: boolean; gap: string; reduced: boolean; slot: string; children: ReactNode }) {
+  const t: Transition = reduced
+    ? { height: { duration: 0 }, opacity: { duration: REDUCED_S, ease: "linear" } }
+    : { duration: ENTER_S, ease: EASE };
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          key={slot}
+          data-collapse={slot}
+          className="min-w-0 overflow-hidden"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={t}
+        >
+          <div className={cn("min-w-0", gap)}>{children}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** §1.3 `rise` on page load: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. `skip`: none. */
+function Rise({
+  delay = 0,
+  reduced,
+  skip = false,
+  className,
+  children,
+}: {
+  delay?: number;
+  reduced: boolean;
+  skip?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <motion.div
+      className={className}
+      initial={skip ? false : reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduced ? REDUCED_S : ENTER_S, delay: reduced ? 0 : delay, ease: EASE }}
+    >
+      {children}
+    </motion.div>
+  );
+}

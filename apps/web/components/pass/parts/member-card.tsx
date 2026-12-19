@@ -1,0 +1,125 @@
+"use client";
+
+import { useId, useState } from "react";
+import { RotateCw, Send } from "lucide-react";
+import { BOT_URL } from "@/components/content/links";
+import { DigitRoll } from "@/components/primitives/digit-roll";
+import { RelativeClock } from "@/components/primitives/relative-clock";
+import { StatusChip } from "@/components/primitives/status-chip";
+import { Button } from "@/components/ui/button";
+import type { PassDTO } from "@/lib/dto";
+import { accessUntil } from "@/lib/flow/pass-view";
+import { clockDateTime } from "@/lib/flow/time";
+import { useT } from "@/lib/i18n";
+import { fillTemplate, passStatus } from "@/lib/i18n/flow/pass-status";
+import { cn } from "@/lib/utils";
+
+export type MemberCardKind = "member" | "grace" | "expired";
+
+/**
+ * The settled pass cards (flow spec §3.9–§3.11; `card` of lib/flow/pass-view.ts): a solid card, radius 20,
+ * left-aligned, for a visit after the pass opened.
+ * - `member` (Active, §3.9): title "Active until {date}" and the relative time under it; "Open in Telegram"
+ *   (primary) and "Renew" (secondary). A renewal rolls the date's changed digits (DigitRoll, §3.12).
+ *   Lifetime: "Lifetime pass" and no Renew. The coin is already open (no moment).
+ * - `grace` (§3.10): chip "Grace period" (attention, Clock); "Your pass ended on {expiresAt}"; access lasts until
+ *   expiresAt + plan.graceDays (accessUntil of pass-view.ts) with the relative time; "Renew" (primary), "Open in
+ *   Telegram" (secondary).
+ * - `expired` (§3.11): chip "Expired" (neutral); "This pass has ended"; it ended at accessUntil; "Renew".
+ *   No canvas here: the screen shows the coin still.
+ * `onRenew` opens the renew tray (§3.12). Dates are Almaty time (lib/flow/time.ts); `now` freezes the clock.
+ */
+export function MemberCard({
+  card,
+  pass,
+  onRenew,
+  now,
+  chip = true,
+  bound = false,
+  headingAs: Heading = "h2",
+  className,
+}: {
+  card: MemberCardKind;
+  pass: Pick<PassDTO, "expiresAt" | "lifetime" | "telegramUrl" | "plan">;
+  onRenew: () => void;
+  /** A frozen clock (ms) for fixtures; leave out for live relative words. */
+  now?: number;
+  /** The grace and expired chips (§3.10, §3.11); turn them off where the head already shows the same chip. */
+  chip?: boolean;
+  /** A Telegram account holds the pass (heldByTelegram); otherwise "Open in Telegram" says what the bot does first. */
+  bound?: boolean;
+  headingAs?: "h2" | "h3";
+  className?: string;
+}) {
+  const t = useT(passStatus);
+  const id = useId();
+  const [mountNow] = useState(() => Date.now());
+  const clockNow = now ?? mountNow;
+  const lifetime = pass.lifetime || pass.plan.periodDays === null;
+  const end = pass.expiresAt;
+  const until = accessUntil(pass);
+  const date = (iso: string) => <span className="whitespace-nowrap tabular-nums">{clockDateTime(iso, t.lang, clockNow)}</span>;
+  const telegram = pass.telegramUrl ?? BOT_URL;
+
+  const open = (variant: "primary" | "secondary") => (
+    <Button asChild variant={variant} size="lg" className="w-full sm:w-auto">
+      <a href={telegram} target="_blank" rel="noopener noreferrer">
+        <Send aria-hidden />
+        {t("member.open")}
+        <span className="sr-only"> ({t("newTab")})</span>
+      </a>
+    </Button>
+  );
+  const renew = (variant: "primary" | "secondary") => (
+    <Button type="button" variant={variant} size="lg" aria-haspopup="dialog" onClick={onRenew} className="w-full sm:w-auto">
+      <RotateCw aria-hidden />
+      {t("member.renew")}
+    </Button>
+  );
+
+  let head: React.ReactNode;
+  let body: React.ReactNode = null;
+  let actions: React.ReactNode;
+  if (card === "member") {
+    head = lifetime || !end ? t("member.lifetime") : fillTemplate(t("member.title"), { date: <DigitRoll text={clockDateTime(end, t.lang, clockNow)} /> });
+    body = !lifetime && end ? <RelativeClock to={end} now={now} className="text-body text-ink-2" /> : null;
+    actions = (
+      <>
+        {open("primary")}
+        {!lifetime && renew("secondary")}
+      </>
+    );
+  } else if (card === "grace") {
+    head = end ? fillTemplate(t("grace.title"), { endDate: date(end) }) : t("expired.title");
+    body = until ? (
+      <p className="prose-width text-body text-ink-2">
+        {fillTemplate(t("grace.body"), { accessUntil: date(until), relative: <RelativeClock to={until} now={now} /> })}
+      </p>
+    ) : null;
+    actions = (
+      <>
+        {renew("primary")}
+        {open("secondary")}
+      </>
+    );
+  } else {
+    head = t("expired.title");
+    body = (
+      <p className="prose-width text-body text-ink-2">{until ? fillTemplate(t("expired.body"), { accessUntil: date(until) }) : t("expired.bodyNoDate")}</p>
+    );
+    actions = renew("primary");
+  }
+
+  return (
+    <section aria-labelledby={id} data-card={card} className={cn("surface grid min-w-0 p-6 sm:p-8", className)}>
+      {chip && card !== "member" && <StatusChip kind="pass" status={card === "grace" ? "grace" : "expired"} className="mb-3" />}
+      <Heading id={id} className="text-h2 break-words">
+        {head}
+      </Heading>
+      {body && <div className={card === "member" ? "mt-1" : "mt-2"}>{body}</div>}
+      <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">{actions}</div>
+      {/* Where "Open in Telegram" shows and no account holds the pass yet: what the bot does when it opens. */}
+      {card !== "expired" && !bound && <p className="mt-3 prose-width text-small text-pretty">{t("in.joinedBot")}</p>}
+    </section>
+  );
+}

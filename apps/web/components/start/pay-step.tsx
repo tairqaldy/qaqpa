@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, ViewTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, Loader2, Smartphone, Ticket } from "lucide-react";
 import { BOT_HANDLE, BOT_URL } from "@/components/content/links";
+import { NAV_TO_PASS } from "@/components/flow/page-transition";
 import { StatusChip } from "@/components/primitives/status-chip";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
-import type { PassStatus, PlanDTO } from "@/lib/dto";
+import type { PassDTO, PassStatus, PlanDTO } from "@/lib/dto";
+import { statusView } from "@/lib/flow/status";
 import { formatKzt } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { common } from "@/lib/i18n/common";
@@ -20,6 +22,7 @@ import type { StartProgress } from "./progress";
 const PLAN = "practice";
 const BOT = BOT_HANDLE.replace(/^@/, "");
 export const PAID: PassStatus[] = ["active", "grace", "expired"];
+const PAYING: PassStatus[] = ["awaiting", "seen", "partial"];
 /** While a practice pass is unpaid, look again this often (only when the tab is visible). */
 const POLL_MS = 15_000;
 
@@ -27,7 +30,8 @@ type PlanState = { kind: "loading" } | { kind: "ready"; plan: PlanDTO } | { kind
 type PassState =
   | { kind: "idle" }
   | { kind: "checking" }
-  | { kind: "status"; status: PassStatus; number: number }
+  /** `justIn`: when this visit saw the pass turn paid after a paying status (§1.1.1: "You're in" for 10 min). */
+  | { kind: "status"; pass: PassDTO; justIn: number | null }
   | { kind: "gone" }
   | { kind: "offline" };
 
@@ -35,6 +39,11 @@ type PassState =
  * Step 3: a real payment. POST /api/passes for the "practice" plan (1 day, priced at 100 ₸ in TAZ) and
  * open the real pass page with ?from=start. When a practice pass from this browser exists, show its live
  * status instead of making another one: on arrival, when the tab comes back, and every 15 s while unpaid.
+ * The pass card is the `pay-card` shared element (flow spec §1.5). Both ways to the pass page navigate with
+ * NAV_TO_PASS: the card grows into the pass page's pay card when that card commits at once, and into the
+ * card of the pass skeleton (loading.tsx) when that commits first (view-transitions.css names both).
+ * The chip follows §1.1.1 (statusView): "You're in" only when this visit watched the payment land, so a
+ * later visit to a paid pass reads Active.
  */
 export function PayStep({
   progress,
@@ -72,7 +81,12 @@ export function PayStep({
     setPass((s) => (s.kind === "status" ? s : { kind: "checking" }));
     try {
       const p = await api.getPass(token);
-      setPass({ kind: "status", status: p.status, number: p.number });
+      const at = Date.now();
+      setPass((prev) => {
+        const kept = prev.kind === "status" ? prev.justIn : null;
+        const landed = prev.kind === "status" && PAYING.includes(prev.pass.status) && (p.status === "active" || p.status === "grace");
+        return { kind: "status", pass: p, justIn: kept ?? (landed ? at : null) };
+      });
       if (PAID.includes(p.status) && !progress.paid) update({ paid: true, pass: { token, number: p.number } });
     } catch (e) {
       if (e instanceof ApiError && e.code === "not_found") {
@@ -82,7 +96,7 @@ export function PayStep({
     }
   }, [token, progress.paid, update]);
 
-  const paidNow = pass.kind === "status" && PAID.includes(pass.status);
+  const paidNow = pass.kind === "status" && PAID.includes(pass.pass.status);
   useEffect(() => {
     if (!token || paidNow) return;
     const id = setInterval(() => document.visibilityState === "visible" && void check(), POLL_MS);
@@ -108,7 +122,7 @@ export function PayStep({
     try {
       const res = await api.createPass(PLAN);
       update({ pass: { token: res.token } });
-      router.push(`/p/${encodeURIComponent(res.token)}?from=start`);
+      router.push(`/p/${encodeURIComponent(res.token)}?from=start`, { transitionTypes: NAV_TO_PASS });
     } catch {
       setError(true);
       setBusy(false);
@@ -116,13 +130,14 @@ export function PayStep({
   }
 
   const price = plan.kind === "ready" ? formatKzt(plan.plan.price.kzt) : null;
+  const view = pass.kind === "status" ? statusView("pass", pass.pass, { justIn: pass.justIn ?? undefined }) : null;
   const statusLine =
-    pass.kind === "status"
-      ? PAID.includes(pass.status)
+    pass.kind === "status" && view
+      ? PAID.includes(pass.pass.status)
         ? t("pay.paid")
-        : pass.status === "seen"
+        : view.key === "seen"
           ? t("pay.seen")
-          : pass.status === "partial"
+          : view.key === "partial"
             ? t("pay.partial")
             : t("pay.notPaid")
       : null;
@@ -142,51 +157,53 @@ export function PayStep({
           </Button>
         </Note>
       ) : token && pass.kind !== "gone" ? (
-        <div className="grid gap-4 rounded-control border border-stroke-strong bg-glass p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid gap-0.5">
-              <p className="text-label">{t("pay.yours")}</p>
-              <p className="text-h3">
-                {pass.kind === "status" ? t("pay.number", { n: pass.number }) : t("pay.plan")}
-              </p>
+        <PayCard>
+          <div data-pay-card="" className="grid gap-4 rounded-control border border-stroke-strong bg-glass p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="grid gap-0.5">
+                <p className="text-label">{t("pay.yours")}</p>
+                <p className="text-h3">
+                  {pass.kind === "status" ? t("pay.number", { n: pass.pass.number }) : t("pay.plan")}
+                </p>
+              </div>
+              {view && <StatusChip kind="pass" status={view.key} />}
+              {pass.kind === "checking" && <Loader2 className="size-4 animate-spin text-ink-3 motion-reduce:animate-none" aria-label={t("pay.checking")} />}
             </div>
-            {pass.kind === "status" && (
-              <StatusChip kind="pass" status={PAID.includes(pass.status) && pass.status !== "expired" ? "youreIn" : pass.status} />
-            )}
-            {pass.kind === "checking" && <Loader2 className="size-4 animate-spin text-ink-3 motion-reduce:animate-none" aria-label={t("pay.checking")} />}
-          </div>
-          <p className="text-small" aria-live="polite">
-            {statusLine ?? (pass.kind === "offline" ? t("pay.offline") : t("pay.checking"))}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="lg" className="w-full sm:w-auto">
-              <Link href={`/p/${encodeURIComponent(token)}?from=start`}>
-                {t("pay.open")}
-                <ArrowRight aria-hidden />
-              </Link>
-            </Button>
-            {plan.kind === "ready" && (
-              <Button variant="ghost" size="sm" onClick={begin} disabled={busy}>
-                {busy ? t("pay.creating") : t("pay.again")}
+            <p className="text-small" aria-live="polite">
+              {statusLine ?? (pass.kind === "offline" ? t("pay.offline") : t("pay.checking"))}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild size="lg" className="w-full sm:w-auto">
+                <Link href={`/p/${encodeURIComponent(token)}?from=start`} transitionTypes={NAV_TO_PASS}>
+                  {t("pay.open")}
+                  <ArrowRight aria-hidden />
+                </Link>
               </Button>
-            )}
+              {plan.kind === "ready" && (
+                <Button variant="ghost" size="sm" onClick={begin} disabled={busy}>
+                  {busy ? t("pay.creating") : t("pay.again")}
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        </PayCard>
       ) : (
         <div className="grid gap-4">
-          <div className="surface flex items-center gap-3.5 rounded-control p-4">
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-control bg-glass-strong text-ink-2">
-              <Ticket className="size-5" />
-            </span>
-            <div className="grid min-w-0 flex-1 gap-0.5">
-              <p className="text-body font-medium text-ink">{t("pay.plan")}</p>
-              <p className="text-small">{t("pay.day")}</p>
+          <PayCard>
+            <div data-pay-card="" className="surface flex items-center gap-3.5 rounded-control p-4">
+              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-control bg-glass-strong text-ink-2">
+                <Ticket className="size-5" />
+              </span>
+              <div className="grid min-w-0 flex-1 gap-0.5">
+                <p className="text-body font-medium text-ink">{t("pay.plan")}</p>
+                <p className="text-small">{t("pay.day")}</p>
+              </div>
+              <div className="grid justify-items-end gap-0.5 text-right">
+                {price ? <p className="text-amount text-ink">≈ {price}</p> : <Skeleton className="h-5 w-14" />}
+                <p className="text-small">{t("pay.inTaz")}</p>
+              </div>
             </div>
-            <div className="grid justify-items-end gap-0.5 text-right">
-              {price ? <p className="text-amount text-ink">≈ {price}</p> : <Skeleton className="h-5 w-14" />}
-              <p className="text-small">{t("pay.inTaz")}</p>
-            </div>
-          </div>
+          </PayCard>
           {pass.kind === "gone" && <p className="text-small">{t("pay.gone")}</p>}
           <Button
             size="xl"
@@ -242,6 +259,19 @@ export function PayStep({
 
       <Note icon={<Smartphone />}>{t("pay.phone")}</Note>
     </>
+  );
+}
+
+/**
+ * The step-3 card and the pass page's pay card are one object across the navigation (`pay-card`, §1.5). React
+ * pairs this boundary with the pass page's when both commit together; its child's data-pay-card lets
+ * view-transitions.css pair it with the skeleton's card when loading.tsx commits first.
+ */
+function PayCard({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransition name="pay-card" share="morph" default="none">
+      {children}
+    </ViewTransition>
   );
 }
 
