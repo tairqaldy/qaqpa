@@ -66,6 +66,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The "N" badge in dev would show up in screenshots and the demo video.
+  devIndicators: false,
   env: { NEXT_PUBLIC_USE_MOCKS: useMocks },
   poweredByHeader: false,
   async headers() {
