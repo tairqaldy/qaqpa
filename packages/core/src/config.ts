@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
 const bool = z
@@ -50,6 +51,11 @@ export const ConfigSchema = z.object({
   ESCROW_PAY_WINDOW_SEC: int(3600),
   ESCROW_ACCEPT_WINDOW_SEC: int(172800),
   ESCROW_SPEND_CONFS: int(10), // ZIP-315; zecd itself will not spend received notes earlier (checked on testnet). 3 only in demo mode with the in-memory wallet
+  // Channel sales: confirmations the buyer's payment needs before the seller is told "funded, hand the channel over"
+  // (handing it over cannot be undone, a 1-block payment can be reorged away). Service deals start at 1. At most 3:
+  // listsinceblock stops reporting a receipt at 3 confirmations (receipts.ts LIST_TARGET_CONFS), and deeper counts are
+  // refreshed only for funded deals, so a higher value would never be reached.
+  FUND_NOTIFY_CONFS: z.coerce.number().int().min(1).max(3).default(3),
   DATA_RETENTION_DAYS: int(30),
 
   POLL_INTERVAL_SEC: int(10),
@@ -57,14 +63,53 @@ export const ConfigSchema = z.object({
 
 export type Config = z.infer<typeof ConfigSchema>;
 
-export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  const cfg = ConfigSchema.parse(env);
-  if (!cfg.DEMO_MODE && cfg.ADMIN_TOKEN.length < 16) {
-    throw new Error("ADMIN_TOKEN must be at least 16 characters unless DEMO_MODE=1");
+export const ADMIN_TOKEN_MIN_LENGTH = 24;
+/** Stand-ins people leave in a config, the docs' own example included (docs/spec/architecture.md). Compared whole. */
+const ADMIN_TOKEN_PLACEHOLDERS = new Set(["admin", "secret", "test", "password", "token", "qaqpa", "demo", "example", "placeholder", "changeme", "change-me-long-random"]);
+/** Anywhere in the token: it says it was meant to be replaced. */
+const ADMIN_TOKEN_PLACEHOLDER_PARTS = ["changeme", "replaceme", "yourtoken", "placeholder"];
+
+/**
+ * Why this ADMIN_TOKEN is refused, or null when it is good enough: not empty, not a placeholder, at least 24 characters,
+ * at least 8 different characters, no short pattern said three times in a row ("adminadminadmin…"), and not mostly a run
+ * (each character one step from the last, like "abcd…", "1234…"). Random hex passes too: 8, not 10, different
+ * characters, as about 1 in 150 random 24-character hex tokens has fewer than 10.
+ */
+export function adminTokenProblem(token: string): string | null {
+  if (token.length === 0) return "it is empty";
+  const lower = token.toLowerCase();
+  const squashed = lower.replace(/[^a-z0-9]/g, "");
+  if (ADMIN_TOKEN_PLACEHOLDERS.has(lower) || ADMIN_TOKEN_PLACEHOLDERS.has(squashed) || ADMIN_TOKEN_PLACEHOLDER_PARTS.some((p) => squashed.includes(p))) {
+    return "it is a placeholder";
   }
+  if (token.length < ADMIN_TOKEN_MIN_LENGTH) return `it is shorter than ${ADMIN_TOKEN_MIN_LENGTH} characters`;
+  if (new Set(token).size < 8) return "it has too little variety (fewer than 8 different characters)";
+  if (/(.{3,12})\1\1/.test(token)) return "it repeats a short pattern";
+  let steps = 0;
+  for (let i = 1; i < token.length; i++) if (Math.abs(token.charCodeAt(i) - token.charCodeAt(i - 1)) <= 1) steps++;
+  if (steps * 2 > token.length - 1) return "it is mostly a sequence";
+  return null;
+}
+
+/**
+ * Reads the environment. Refuses to start with a guessable ADMIN_TOKEN (adminTokenProblem). In demo mode a missing or
+ * weak token is replaced by a random one for this run, printed once through `out`, so the dashboard still works.
+ */
+export function loadConfig(env: Record<string, string | undefined> = process.env, out: (line: string) => void = (l) => console.log(l)): Config {
+  const cfg = ConfigSchema.parse(env);
   // Kepil holds other people's money (custodial): it runs on testnet only.
   if (cfg.NETWORK === "mainnet" && cfg.ESCROW_ENABLED) {
     throw new Error("ESCROW_ENABLED=1 is refused with NETWORK=mainnet: Kepil escrow is custodial and runs on testnet only. Set ESCROW_ENABLED=0 for mainnet.");
+  }
+  const problem = adminTokenProblem(cfg.ADMIN_TOKEN);
+  if (problem && !cfg.DEMO_MODE) {
+    // No "or use DEMO_MODE=1" here: demo mode seeds demo data and must never run with a real bot or real money.
+    throw new Error(`ADMIN_TOKEN is refused: ${problem}. Set ADMIN_TOKEN to ${ADMIN_TOKEN_MIN_LENGTH} or more random characters ` +
+      "(for example the output of `openssl rand -base64 32`).");
+  }
+  if (problem) {
+    cfg.ADMIN_TOKEN = randomBytes(24).toString("base64url");
+    out(`ADMIN_TOKEN is not usable (${problem}). Demo mode generated one for this run only: ${cfg.ADMIN_TOKEN}`);
   }
   return cfg;
 }
@@ -74,6 +119,7 @@ export function testConfig(over: Partial<Config> = {}): Config {
   return {
     ...ConfigSchema.parse({ DEMO_MODE: "1", ESCROW_ENABLED: "1", ADMIN_TOKEN: "test-admin-token-123456" }),
     ESCROW_SPEND_CONFS: 1,
+    FUND_NOTIFY_CONFS: 1, // like ESCROW_SPEND_CONFS: tests mine one block; deals.security.test.ts sets 3
     ...over,
   };
 }

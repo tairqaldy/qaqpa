@@ -9,14 +9,14 @@ export type TgCall =
 export class FakeTelegram implements TelegramPort {
   readonly simulated = true;
   calls: TgCall[] = [];
-  /** Channels the bot can see, by id and by "@username". Tests and the demo set these. */
-  chats = new Map<string, { id: string; title: string; username: string | null; members: number | null; ownerId: string | null; botIsAdmin: boolean }>();
+  /** Channels the bot can see, by id and by "@username". Tests and the demo set these. `admins`: admins besides the owner. */
+  chats = new Map<string, { id: string; title: string; username: string | null; members: number | null; ownerId: string | null; botIsAdmin: boolean; admins?: string[] }>();
   /** User ids that never started the bot: DMs to them fail. */
   unreachable = new Set<string>();
 
   botUsername() { return "qaqpa_demo_bot"; }
 
-  addChat(c: { id: string; title: string; username: string | null; members?: number | null; ownerId: string | null; botIsAdmin?: boolean }) {
+  addChat(c: { id: string; title: string; username: string | null; members?: number | null; ownerId: string | null; botIsAdmin?: boolean; admins?: string[] }) {
     const v = { members: null, botIsAdmin: true, ...c };
     this.chats.set(c.id, v);
     if (c.username) this.chats.set(`@${c.username.toLowerCase()}`, v);
@@ -38,6 +38,11 @@ export class FakeTelegram implements TelegramPort {
   async getChatOwner(chatId: string) {
     const c = this.chats.get(chatId.startsWith("@") ? chatId.toLowerCase() : chatId);
     return c ? { ownerId: c.ownerId, botIsAdmin: c.botIsAdmin } : { ownerId: null, botIsAdmin: false };
+  }
+  /** Every admin's user id, the owner first; null when the bot cannot see the chat (like a refused getChatAdministrators). */
+  async getChatAdminIds(chatId: string): Promise<string[] | null> {
+    const c = this.chats.get(chatId.startsWith("@") ? chatId.toLowerCase() : chatId);
+    return c ? [...new Set([...(c.ownerId ? [c.ownerId] : []), ...(c.admins ?? [])])] : null;
   }
 
   /** Messages sent to one chat, newest last. */

@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "@qaqpa/core/testing";
 import { all, one, run } from "@qaqpa/core/db";
 import { handleConvCallback, handleDealCallback, handleDealCommand, handleJoinRequest, handlePassCallback, handleStart, handleText } from "../src/bot/handlers.ts";
+import { createApp } from "../src/http/app.ts";
+import { pollWallet } from "@qaqpa/core/receipts";
+import { settleDeals } from "@qaqpa/core/deals";
 
 let k: TestKit;
 const T0 = 1797674400;
@@ -232,6 +235,42 @@ describe("Kepil invite links", () => {
     k.clock.advance(2 * 86400);
     await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
     expect(sent(BUYER.chatId).at(-1)).toContain("deal is closed");
+  });
+});
+
+// ---------------------------------------------------------------- G16: a leaked page link over HTTP
+describe("a leaked deal page link over HTTP", () => {
+  it("cannot accept, decline, deliver, confirm or dispute for a side bound to Telegram; that side's bot buttons can", async () => {
+    k = makeTestKit({ DEMO_MODE: false });
+    const app = createApp(k.ctx);
+    const post = async (path: string, body: unknown = {}) => {
+      const r = await app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: r.status, code: ((await r.json()) as { error?: { code: string } }).error?.code };
+    };
+    const status = (id: number) => one<{ status: string }>(k.ctx.db, "SELECT status FROM deals WHERE id = ?", id)!.status;
+    const { invite, deal } = await sellerCreatesDeal();
+    await handleStart(k.ctx, { ...BUYER, param: `d_${invite}` });
+
+    // The buyer's page link leaked before the buyer accepted; the seller's link leaked too.
+    expect(await post(`/api/deals/${deal.buyer_token}/accept`, { address: await k.escrow.addressAt(9003) })).toEqual({ status: 401, code: "unauthorized" });
+    expect(await post(`/api/deals/${deal.seller_token}/decline`)).toEqual({ status: 401, code: "unauthorized" });
+    expect(status(deal.id)).toBe("offered");
+
+    await handleDealCallback(k.ctx, { ...BUYER, data: `d:acc:${deal.buyer_token}` });
+    await handleText(k.ctx, { ...BUYER, text: await k.escrow.addressAt(9002) });
+    k.escrow.receive(one<{ addr_index: number }>(k.ctx.db, "SELECT addr_index FROM deals WHERE id = ?", deal.id)!.addr_index, 5_000_000);
+    k.escrow.mine(1);
+    await pollWallet(k.ctx, "escrow"); await settleDeals(k.ctx);
+    expect(status(deal.id)).toBe("in_progress");
+
+    expect(await post(`/api/deals/${deal.seller_token}/delivered`)).toEqual({ status: 401, code: "unauthorized" });
+    await handleDealCallback(k.ctx, { ...SELLER, data: `d:dlv:${deal.seller_token}` });
+    expect(status(deal.id)).toBe("delivered");
+
+    for (const action of ["confirm", "dispute"]) expect(await post(`/api/deals/${deal.buyer_token}/${action}`)).toEqual({ status: 401, code: "unauthorized" });
+    expect(status(deal.id)).toBe("delivered");
+    await handleDealCallback(k.ctx, { ...BUYER, data: `d:rcv:${deal.buyer_token}` });
+    expect(status(deal.id)).toBe("verified");
   });
 });
 

@@ -76,6 +76,9 @@ export interface TelegramPort {
   getChatInfo(ref: string): Promise<{ id: string; title: string; username: string | null; members: number | null } | null>;
   /** From getChatAdministrators: the ChatMemberOwner's user id, and whether the bot itself is an admin. */
   getChatOwner(chatId: string): Promise<{ ownerId: string | null; botIsAdmin: boolean }>;
+  /** From getChatAdministrators: every admin's user id; null when Telegram refused. Optional: a port without it (a fake)
+   * makes the G19 check "unknown", never "not an admin" (deals.ts sellerLeftAdmins). */
+  getChatAdminIds?(chatId: string): Promise<string[] | null>;
 }
 
 // ---------------------------------------------------------------- rates

@@ -50,9 +50,9 @@ Two people in Telegram agree a deal: a channel with its @username, a personal us
 | F-DEAL-3 | Addresses: the seller gives a **payout** address and the buyer gives a **refund** address, both shielded unified addresses on the current network. They are validated with `z_validateaddress` and must contain an Orchard receiver. *As built:* prefix `utest1` (testnet) or `u1`, 20 to 500 characters, `z_validateaddress`, and with a real zecd a ZIP-316 decode (Bech32m, F4Jumble, typecode 3) that requires the Orchard receiver; demo mode with the in-memory wallet skips the decode. The bot explains why the refund address is needed: shielded senders are invisible, so there is nowhere else to refund to | P0 |
 | F-DEAL-4 | Price is in **ZEC**, fixed at acceptance; ₸ is shown for information at the National Bank rate. The fee (`ESCROW_FEE_BPS`, default 100 = 1%) is shown before acceptance | P0 |
 | F-DEAL-5 | Deal page `/d/[token]`, one per side (*as built:* in `apps/web`, from `GET /api/deals/:token`, whose `payTo` gives the buyer the address, the memo and the ZIP-321 link with the amount; the bot's "Pay right here" also gives the buyer the address and amount): terms, the ZIP-321 QR with memo `Kepil <id>`, copy buttons, the live status timeline and the txids of the payout. The buyer's and the seller's tokens differ, and each sees only their own addresses | P0 |
-| F-DEAL-6 | Funding: watch the escrow wallet. At ≥ 1 confirmation and `funded_zat ≥ price_zat`, the deal is **funded**; a partial payment shows the remainder. The pay window (`ESCROW_PAY_WINDOW_SEC`, default 1 h) lapses only if nothing has arrived | P0 |
+| F-DEAL-6 | Funding: watch the escrow wallet. When `funded_zat ≥ price_zat`, counting receipts with ≥ 1 confirmation for a service and ≥ `FUND_NOTIFY_CONFS` (default 3, at most 3) for a channel sale, the deal is **funded**. Only then is a channel seller told to hand the channel over: that cannot be undone, and a 1-block payment can be reorged away. A partial payment shows the remainder; money already on chain is not asked for twice. The pay window (`ESCROW_PAY_WINDOW_SEC`, default 1 h) lapses only if nothing has arrived; a payment still short of its confirmations gets up to 2 h more | P0 |
 | F-DEAL-7 | `tg_channel` check before payment: the bot is an admin of the channel; `getChat` matches the @username; the owner's ID equals the seller's; the member count is saved in the terms snapshot. If any check fails, the deal can't be funded | P0 |
-| F-DEAL-8 | `tg_channel` check after payment: on every poll (`POLL_INTERVAL_SEC`, 10 s by default, 3 s in demo mode) the bot reads the owner, and the deal is **verified** when the owner is the buyer and the @username is unchanged. The bot sends the seller the steps for Telegram's "Transfer ownership" (make the buyer an admin first) | P0 |
+| F-DEAL-8 | `tg_channel` check after payment: on every poll (`POLL_INTERVAL_SEC`, 10 s by default, 3 s in demo mode) the bot reads the owner, and the deal is **verified** when the owner is the buyer, the @username is unchanged, the bot is still an admin and the seller is no longer an admin (Telegram keeps the former owner as an admin with full rights). An admin list the bot cannot read, or one without the buyer, counts as not verified, and at `deliver_by` the deal becomes a dispute. The bot sends the seller the steps for Telegram's "Transfer ownership" (make the buyer an admin first, then leave the admins), and reminds them once if it sees the transfer while they are still an admin | P0 |
 | F-DEAL-9 | `service`: the seller sends `/delivered` with a note or link. The buyer gets "Received, all good" and "Problem" buttons. Silence for `ESCROW_ACCEPT_WINDOW_SEC` (default 48 h; demo 2 min) counts as accepted | P0 |
 | F-DEAL-10 | **Release:** once verified or accepted *and* the funds are spendable, send `price − fee` to the payout address with `z_sendmany` (memo `Kepil <id> release`), and any surplus to the refund address in the same transaction (memo `Kepil <id> surplus`); a refund carries `Kepil <id> refund`. *As built:* each payout memo ends with the database's tag, as in `Kepil 7 release #a1b2c3` ([security.md](../security.md), "One payout per deal"). Track the operation to a txid, and DM both sides | P0 |
 | F-DEAL-11 | **Refund:** if `deliver_by` passes before verification or delivery, send everything received, minus the network fee, to the refund address. DM both sides | P0 |
@@ -74,7 +74,7 @@ Two people in Telegram agree a deal: a channel with its @username, a personal us
   2. The AI shows a terms card in under 20 s, and the seller confirms it and adds a payout address.
   3. The buyer opens the link, accepts, adds a refund address and pays the QR.
 - *Then:*
-  - the deal page shows "payment seen" within 10 s of broadcast and "money held by Kepil" at 1 confirmation;
+  - the deal page shows "payment seen" within 10 s of broadcast and "money held by Kepil" at 1 confirmation (a channel sale: at `FUND_NOTIFY_CONFS`, 3);
   - after the seller transfers ownership, the bot posts "new owner confirmed" within 60 s;
   - the release transaction reaches the seller's wallet as `price − 1%`, and both get a DM with the txid;
   - a block explorer shows only a shielded transaction.
@@ -105,10 +105,10 @@ sequenceDiagram
   K->>E: z_getaddressforaccount [0,["orchard"],idx]
   K-->>B: deal page: QR (ZIP-321, memo "Kepil N")
   B->>E: shielded payment
-  E-->>K: listsinceblock: receipt at idx (1 conf) → funded
+  E-->>K: listsinceblock: receipt at idx (3 conf for a channel) → funded
   Bot-->>S: "money is held, transfer ownership now"
   S->>S: Telegram: make buyer admin → Transfer ownership
-  Bot->>Bot: every poll (10 s) getChatAdministrators → owner == buyer → verified
+  Bot->>Bot: every poll (10 s) getChatAdministrators → owner == buyer, seller not an admin → verified
   K->>E: z_sendmany(price − fee → seller payout, memo)
   E-->>K: opid → txid
   Bot-->>S: released, txid
@@ -146,7 +146,7 @@ stateDiagram-v2
 
 1. **ZEC-denominated.** `price_zat` is fixed at acceptance. ₸ is shown for information only, so rate moves never change what is owed.
 2. **Fee:** `fee_zat = max(ceil(price_zat × ESCROW_FEE_BPS / 10 000), ESCROW_MIN_FEE_ZAT)`. Network fees (ZIP-317, set by zecd and not client-settable) are paid out of the fee on release, and out of the refund on refund.
-3. **Funded:** the sum of receipts at the deal's index with ≥ 1 confirmation is at least `price_zat`. A surplus goes back to the refund address together with the release.
+3. **Funded:** the sum of receipts at the deal's index with ≥ 1 confirmation (≥ `FUND_NOTIFY_CONFS`, default 3, for a channel sale) is at least `price_zat`. A surplus goes back to the refund address together with the release.
 4. **Spendable:** zecd follows ZIP-315 (by default 10 confirmations before third-party receipts can be spent). The UI says "held, can be paid out in ~N blocks". *As built:* `ESCROW_SPEND_CONFS` is 10 on any real zecd, testnet included, because zecd refused to spend earlier in our live test; only demo mode with the in-memory wallet uses 3. `listsinceblock` stops returning a transaction after 3 confirmations, so escrow receipts are counted on with `gettransaction` until they reach 10.
 5. **One payout per deal.** In one DB transaction: check the status, insert `deal_payouts(deal_id, kind, to_ua, zat, status='pending')`, and set the deal to `releasing` or `refunding`. Then call `z_sendmany`, store the `opid`, and poll `z_getoperationstatus`/`z_getoperationresult` for the txid. On restart, a `pending` row with an `opid` is polled; one without an `opid` is sent again only if the wallet shows no transaction with that deal's memo. *As built:* a row is claimed (`pending` → `sending`) before the send; a claimed row with no `opid`, or an opid zecd no longer knows, is never sent again automatically. The server looks for a transaction with the payout memo that also pays the payout's address and amount (a note with the memo that pays someone else marks the payout `failed` as a "memo clash"); if none appears within 10 minutes, the payout is marked `failed` ("send outcome unknown") and the operator retries it with the resolve action `retry_payout`.
 6. **Solvency check** before every payout: the wallet's spendable balance must be at least the payout. If it isn't, the payout waits and the dashboard shows an alert. Funds are pooled in one wallet; per-deal accounting lives in the DB.

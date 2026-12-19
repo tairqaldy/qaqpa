@@ -17,7 +17,7 @@ describe("texts", () => {
   });
 
   it("has the required keys", () => {
-    for (const k of ["pass.join_dm", "pass.join_dm_period", "setup.period.other", "pass.welcome", "pass.welcome_lifetime", "pass.renewed", "pass.partial", "pass.reminder", "pass.grace", "pass.removed", "pass.bind_active", "pass.bind_pending", "pass.new_to_zcash", "start.help", "deal.ask_role", "deal.ask_text", "deal.terms_card", "deal.missing", "deal.ask_address", "deal.refund_address_why", "deal.created_share", "deal.accept_prompt", "deal.accepted", "deal.declined", "deal.payment_seen", "deal.funded_seller_channel", "deal.funded_seller_service", "deal.funded_buyer", "deal.transfer_steps", "deal.remove_old_owner_hint", "deal.owner_confirmed", "deal.delivered_prompt", "deal.released", "deal.refunded", "deal.expired", "deal.cancelled", "deal.custody_warning", "deal.rate_limited", "errors.generic"]) {
+    for (const k of ["pass.join_dm", "pass.join_dm_period", "setup.period.other", "pass.welcome", "pass.welcome_lifetime", "pass.renewed", "pass.partial", "pass.reminder", "pass.grace", "pass.removed", "pass.bind_active", "pass.bind_pending", "pass.new_to_zcash", "start.help", "deal.ask_role", "deal.ask_text", "deal.terms_card", "deal.missing", "deal.ask_address", "deal.refund_address_why", "deal.created_share", "deal.accept_prompt", "deal.accepted", "deal.declined", "deal.payment_seen", "deal.funded_seller_channel", "deal.funded_seller_service", "deal.funded_buyer", "deal.transfer_steps", "deal.remove_old_owner_hint", "deal.seller_still_admin", "deal.owner_confirmed", "deal.delivered_prompt", "deal.released", "deal.refunded", "deal.expired", "deal.cancelled", "deal.custody_warning", "deal.rate_limited", "errors.generic"]) {
       expect(k in TEXTS.ru, k).toBe(true);
     }
   });

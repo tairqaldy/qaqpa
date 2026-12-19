@@ -1,6 +1,6 @@
 // Kepil deals: terms, acceptance, funding, ownership checks, deadlines, DTOs. Owner: W-DEALS.
 // Spec: deals.md (state machine §6, money rules §7, data §8, interfaces §9, tests §13).
-import type { Ctx, ZecdClient } from "./ports.ts";
+import type { Ctx, TelegramPort, ZecdClient } from "./ports.ts";
 import type { DealAssetDTO, DealDTO, DealEventDTO, DealEventType, DealKind, DealRole, DealStatus } from "./dto.ts";
 import { AppError, enqueue, logEvent, newToken } from "./common.ts";
 import { all, installTag, kvGet, kvSet, nextAddressIndex, one, run, tx } from "./db.ts";
@@ -64,6 +64,39 @@ function validTgId(v: unknown): v is string {
   return typeof v === "string" && /^[0-9]{1,20}$/.test(v);
 }
 
+/** Who acts on a side: the bot passes the sender's Telegram id; the HTTP routes pass nothing (a bare page token). */
+export interface DealActor { tgUserId?: string | null }
+
+/**
+ * G18: confirmations a deposit needs before it counts as funding. A sale of an asset (a channel, any kind but
+ * "service") ends with the seller handing over something that cannot be taken back, so it waits for FUND_NOTIFY_CONFS
+ * (default 3) before "funded, hand over"; a 1-block deposit can still be reorged away. A service deal starts at 1.
+ * Fails closed: a new kind waits like a channel sale until someone decides otherwise.
+ */
+export function fundingConfs(ctx: Ctx, kind: string): number {
+  return kind === "service" ? 1 : Math.max(1, ctx.cfg.FUND_NOTIFY_CONFS);
+}
+
+/** Demo mode with the in-memory wallet: bare tokens act for any side (the demo page has no Telegram). Never with real money. */
+const bareTokensAct = (ctx: Ctx) => ctx.cfg.DEMO_MODE && !!ctx.escrow?.simulated;
+
+/**
+ * G16: a side bound to a Telegram account acts only through that account. A page token can leak (a forwarded link,
+ * a screenshot, browser history), so on its own it acts only for a side no account holds, or in demo mode with the
+ * in-memory wallet. Throws AppError("unauthorized"), which the HTTP layer answers with 401.
+ */
+function checkActor(ctx: Ctx, d: DealRow, role: DealRole, by: DealActor | undefined): void {
+  const tg = by?.tgUserId ?? null;
+  if (tg !== null && !validTgId(tg)) throw new AppError("invalid", "Bad Telegram account");
+  const holder = role === "seller" ? d.seller_tg_id : d.buyer_tg_id;
+  if (holder === null) return;
+  if (tg === null) {
+    if (bareTokensAct(ctx)) return;
+    throw new AppError("unauthorized", "This side of the deal belongs to a Telegram account: use the bot");
+  }
+  if (tg !== holder) throw new AppError("unauthorized", "This side of the deal belongs to another Telegram account");
+}
+
 async function checkAddress(ctx: Ctx, address: unknown): Promise<string> {
   const escrow = requireEscrow(ctx);
   if (typeof address !== "string" || address.length < 20 || address.length > 500 || address !== address.trim()) throw new AppError("invalid", "That is not a valid shielded address");
@@ -77,7 +110,7 @@ async function checkAddress(ctx: Ctx, address: unknown): Promise<string> {
   if (!escrow.simulated) {
     const receivers = unifiedReceivers(address, ctx.cfg.NETWORK === "testnet" ? "utest" : "u");
     if (!receivers) throw new AppError("invalid", "That is not a valid unified address");
-    if (!receivers.includes(UA_ORCHARD)) throw new AppError("invalid", "This unified address has no Orchard receiver. Use a wallet with Orchard, for example Zashi or Zingo.");
+    if (!receivers.includes(UA_ORCHARD)) throw new AppError("invalid", `This unified address has no Orchard receiver. Use a wallet with Orchard, for example ${ctx.cfg.NETWORK === "testnet" ? "Zingo or Zkool" : "Zodl or Zingo"}.`);
   }
   return address;
 }
@@ -332,7 +365,10 @@ function buildDTO(ctx: Ctx, d: DealRow, role: DealRole): DealDTO {
     const confs = fundingReceipts(ctx, d.id).map((r) => r.confirmations);
     if (confs.length) spendableInBlocks = Math.max(0, ctx.cfg.ESCROW_SPEND_CONFS - Math.min(...confs));
   }
-  const remaining = Math.max(0, d.price_zat - d.funded_zat);
+  // Money on chain counts here at 1 confirmation even while a channel sale waits for FUND_NOTIFY_CONFS: the buyer is
+  // never asked to pay the same price twice.
+  const onChain = Math.max(d.funded_zat, fundingReceipts(ctx, d.id).reduce((s, r) => s + r.zat, 0));
+  const remaining = Math.max(0, d.price_zat - onChain);
   return {
     id: d.id, role, status: d.status as DealStatus,
     testnet: ctx.cfg.NETWORK === "testnet", demo: ctx.cfg.DEMO_MODE,
@@ -341,7 +377,7 @@ function buildDTO(ctx: Ctx, d: DealRow, role: DealRole): DealDTO {
     price: { ...zecAmount(d.price_zat), kztInfo: d.price_tiyn_info === null ? "" : tiynToKzt(d.price_tiyn_info) },
     fee: zecAmount(d.fee_zat),
     sellerGets: zecAmount(d.price_zat - d.fee_zat),
-    payTo: role === "buyer" && d.status === "awaiting_payment" ? { address: d.address, uri: zip321({ address: d.address, zat: remaining, memo: memo(d.id) }), memo: memo(d.id) } : null,
+    payTo: role === "buyer" && d.status === "awaiting_payment" && remaining > 0 ? { address: d.address, uri: zip321({ address: d.address, zat: remaining, memo: memo(d.id) }), memo: memo(d.id) } : null,
     funded: zecAmount(d.funded_zat),
     payBy: iso(d.pay_by), acceptBy: iso(d.accept_by),
     myAddress: role === "seller" ? d.seller_payout_ua : d.buyer_refund_ua,
@@ -448,13 +484,17 @@ function precheckAccept(ctx: Ctx, d: DealRow, role: DealRole, tgId: string | nul
   // The side that did not create the deal is taken in Telegram through the invite (claimInvite) before it can accept,
   // so a token that leaked before that cannot accept for it over HTTP.
   if (role !== d.created_by && mine === null && tgId === null) throw new AppError("unauthorized", "Open the invite link in Telegram first");
+  // G16: once an account holds the side, a bare token (a leaked page link) cannot accept for it.
+  if (mine !== null && tgId === null && !bareTokensAct(ctx)) throw new AppError("unauthorized", "This side of the deal belongs to a Telegram account: use the bot");
   if (tgId !== null && mine !== null && mine !== tgId) throw new AppError("conflict", "This side already belongs to another account");
   if (sameTgId(tgId, theirs)) throw new AppError("conflict", "Both sides of a deal cannot be one account");
 }
 
-export function declineDeal(ctx: Ctx, token: string): void {
+/** Either side, while the offer is open → cancelled. `by`: the acting Telegram account (checkActor). */
+export function declineDeal(ctx: Ctx, token: string, by?: DealActor): void {
   const f = dealByToken(ctx, token);
   if (!f) throw new AppError("not_found", "Deal not found");
+  checkActor(ctx, f.deal, f.role, by);
   tx(ctx.db, () => {
     if (!moveStatus(ctx, f.deal.id, ["offered"], "cancelled")) throw new AppError("conflict", "This deal is no longer open");
     dealEvent(ctx, f.deal.id, "cancelled");
@@ -462,16 +502,18 @@ export function declineDeal(ctx: Ctx, token: string): void {
   });
 }
 
-function roleDeal(ctx: Ctx, token: string, role: DealRole): DealRow {
+/** The deal behind a side's token, for that side only, acted on by that side's account (checkActor). */
+function roleDeal(ctx: Ctx, token: string, role: DealRole, by: DealActor | undefined): DealRow {
   const f = dealByToken(ctx, token);
   if (!f) throw new AppError("not_found", "Deal not found");
   if (f.role !== role) throw new AppError("invalid", `Only the ${role} can do this`);
+  checkActor(ctx, f.deal, role, by);
   return f.deal;
 }
 
 /** Seller, service deals in in_progress → delivered; accept_by = now + ESCROW_ACCEPT_WINDOW_SEC. */
-export function markDelivered(ctx: Ctx, token: string, note?: string): void {
-  const d0 = roleDeal(ctx, token, "seller");
+export function markDelivered(ctx: Ctx, token: string, note?: string, by?: DealActor): void {
+  const d0 = roleDeal(ctx, token, "seller", by);
   const n = typeof note === "string" && note.trim() ? note.trim().slice(0, 200) : undefined;
   tx(ctx.db, () => {
     const now = ctx.clock.now();
@@ -483,8 +525,8 @@ export function markDelivered(ctx: Ctx, token: string, note?: string): void {
 }
 
 /** Buyer, delivered → verified ("buyer_accepted"). */
-export function confirmReceived(ctx: Ctx, token: string): void {
-  const d0 = roleDeal(ctx, token, "buyer");
+export function confirmReceived(ctx: Ctx, token: string, by?: DealActor): void {
+  const d0 = roleDeal(ctx, token, "buyer", by);
   tx(ctx.db, () => {
     if (!moveStatus(ctx, d0.id, ["delivered"], "verified")) throw new AppError("conflict", "Nothing to confirm");
     dealEvent(ctx, d0.id, "buyer_accepted");
@@ -492,8 +534,8 @@ export function confirmReceived(ctx: Ctx, token: string): void {
 }
 
 /** Buyer, delivered (service deals) → disputed (P1 resolution by the operator). */
-export function openDispute(ctx: Ctx, token: string, text?: string): void {
-  const d0 = roleDeal(ctx, token, "buyer");
+export function openDispute(ctx: Ctx, token: string, text?: string, by?: DealActor): void {
+  const d0 = roleDeal(ctx, token, "buyer", by);
   const t = typeof text === "string" ? text.trim().slice(0, 1000) : "";
   tx(ctx.db, () => {
     const now = ctx.clock.now();
@@ -573,7 +615,9 @@ export async function settleDeals(ctx: Ctx): Promise<void> {
       }
       const mined = recs.filter((r) => r.confirmations >= 1);
       for (const r of mined) run(ctx.db, "UPDATE receipts SET applied = 1 WHERE wallet = 'escrow' AND txid = ? AND vout = ?", r.txid, r.vout);
-      const funded = mined.reduce((s, r) => s + r.zat, 0);
+      // G18: a channel sale's deposits count from FUND_NOTIFY_CONFS confirmations, so "funded, hand over" waits for them.
+      const need = fundingConfs(ctx, d.kind);
+      const funded = recs.filter((r) => r.confirmations >= need).reduce((s, r) => s + r.zat, 0);
       const now = ctx.clock.now();
       if (funded !== d.funded_zat) run(ctx.db, "UPDATE deals SET funded_zat = ?, updated_at = ? WHERE id = ?", funded, now, id);
       const cur = dealById(ctx, id)!;
@@ -614,9 +658,42 @@ function toDisputed(ctx: Ctx, id: number, note: string): void {
   });
 }
 
+/** getChatAdministrators as user ids. Optional on the port: a port without it is "unknown", never "not an admin". */
+type ChatAdminIds = { getChatAdminIds?(chatId: string): Promise<string[] | null> };
+
+/**
+ * G19: whether the seller has left the channel's admins. A former owner can stay an admin after the transfer and,
+ * with full rights, empty or take back the channel. true: provably gone; false: still an admin; null: unknown (a port
+ * without the method, Telegram refused or failed, or a list that does not hold the new owner, so it is not the real
+ * admin list: an empty one included). Only true lets a channel sale be released.
+ */
+async function sellerLeftAdmins(ctx: Ctx, d: DealRow): Promise<boolean | null> {
+  const tg = ctx.tg as TelegramPort & ChatAdminIds;
+  if (typeof tg.getChatAdminIds !== "function" || !d.asset_chat_id || !d.seller_tg_id || !d.buyer_tg_id) return null;
+  try {
+    const ids = await tg.getChatAdminIds(d.asset_chat_id);
+    if (!Array.isArray(ids)) return null;
+    const list = ids.map(String);
+    if (!list.includes(d.buyer_tg_id)) return null; // the owner we just saw must be listed, else "unknown"
+    return !list.includes(d.seller_tg_id);
+  } catch (e) {
+    ctx.log.warn("admin list failed", { dealId: d.id, error: String((e as Error).message).slice(0, 200) });
+    return null;
+  }
+}
+
+/** An audit event logged once per deal (not in the deal's timeline). true when this call logged it. */
+function eventOnce(ctx: Ctx, dealId: number, type: string): boolean {
+  if (one(ctx.db, "SELECT 1 AS x FROM events WHERE deal_id = ? AND type = ?", dealId, type)) return false;
+  logEvent(ctx, { type, dealId });
+  return true;
+}
+
 /**
  * tg_channel deals in awaiting_transfer (deadlines never touch them; this decides):
- * owner == buyer and @username unchanged → verified; owner == buyer but username changed/bot gone → disputed;
+ * owner == buyer, @username unchanged, bot still admin and the seller no longer an admin (G19) → verified;
+ * owner == buyer but username changed/bot gone → disputed; owner == buyer but the seller is still an admin, or the
+ * admin list is unknown → wait, and disputed at deliver_by;
  * past deliver_by: a fresh check, refund only when the seller still owns it and the bot is still admin, else disputed.
  */
 export async function verifyDeals(ctx: Ctx): Promise<void> {
@@ -642,14 +719,26 @@ export async function verifyDeals(ctx: Ctx): Promise<void> {
     }
     const nameOk = info !== null && info.username !== null && `@${info.username}`.toLowerCase() === (d.asset_ref ?? "").toLowerCase();
     if (own && d.buyer_tg_id && own.ownerId === d.buyer_tg_id) {
-      if (own.botIsAdmin && nameOk) {
+      if (!own.botIsAdmin || !nameOk) {
+        toDisputed(ctx, d.id, nameOk ? "bot removed" : "username changed");
+        continue;
+      }
+      const left = await sellerLeftAdmins(ctx, d);
+      if (left === true) {
         tx(ctx.db, () => {
           if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) return;
           dealEvent(ctx, d.id, "owner_checked", { note: "new owner: buyer" });
           enqueue(ctx, { kind: "deal_owner_confirmed", dealId: d.id });
         });
+      } else if (pastDeadline) {
+        toDisputed(ctx, d.id, left === false ? "seller still an admin at the deadline" : "admin list unavailable at the deadline");
       } else {
-        toDisputed(ctx, d.id, nameOk ? "bot removed" : "username changed");
+        // The seller hears it once: Telegram keeps the former owner as an admin unless someone removes them.
+        tx(ctx.db, () => {
+          if (eventOnce(ctx, d.id, left === false ? "owner_moved_seller_admin" : "owner_moved_admins_unknown") && left === false) {
+            enqueue(ctx, { kind: "deal_seller_still_admin", dealId: d.id });
+          }
+        });
       }
     } else if (pastDeadline) {
       if (own && own.botIsAdmin && d.seller_tg_id && own.ownerId === d.seller_tg_id && info !== null) {
@@ -673,8 +762,9 @@ export function dealDeadlines(ctx: Ctx): void {
       }
     }
     for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_payment' AND pay_by IS NOT NULL AND pay_by <= ?", now)) {
-      // Money still in the mempool: wait (up to 2 h) so a payment sent in time is not lost to the clock.
-      const unconfirmed = one(ctx.db, "SELECT 1 AS x FROM receipts WHERE wallet = 'escrow' AND deal_id = ? AND confirmations = 0", d.id);
+      // Money still in the mempool, or a channel sale's deposit short of FUND_NOTIFY_CONFS: wait (up to 2 h) so a payment
+      // sent in time is not lost to the clock.
+      const unconfirmed = one(ctx.db, "SELECT 1 AS x FROM receipts WHERE wallet = 'escrow' AND deal_id = ? AND confirmations >= 0 AND confirmations < ?", d.id, fundingConfs(ctx, d.kind));
       if (unconfirmed && now < d.pay_by! + 7200) continue;
       if (d.funded_zat > 0) {
         startRefund(ctx, d);

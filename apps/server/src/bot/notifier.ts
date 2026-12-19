@@ -203,6 +203,7 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
     case "deal_cancelled": return both("deal.cancelled");
     case "deal_payment_seen": return both("deal.payment_seen");
     case "deal_owner_confirmed": return both("deal.owner_confirmed");
+    case "deal_seller_still_admin": return { seller: { text: t(lang, "deal.seller_still_admin", v) } };
     case "deal_disputed": return both("deal.disputed");
     case "deal_released": return both("deal.released");
     case "deal_refunded": return both(v.txid ? "deal.refunded" : "deal.refunded_dust");

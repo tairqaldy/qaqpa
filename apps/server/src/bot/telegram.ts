@@ -14,13 +14,28 @@ function refused(e: unknown): boolean {
   return e instanceof GrammyError && (e.error_code === 400 || e.error_code === 403);
 }
 
-export function createGrammyTelegram(api: Api, botUsername: string): TelegramPort & LiveTelegramPort {
+/** How long getChatOwner's admin list may answer the getChatAdminIds that follows it (verifyDeals, same channel). */
+const ADMIN_LIST_REUSE_MS = 5000;
+
+/** getChatAdministrators as user ids (G19). Declared here until ports.ts carries it as an optional TelegramPort method. */
+export interface ChatAdminIdsPort { getChatAdminIds(chatId: string): Promise<string[] | null> }
+
+export function createGrammyTelegram(api: Api, botUsername: string): TelegramPort & LiveTelegramPort & ChatAdminIdsPort {
   let botId: number | null = null;
   const myId = async () => (botId ??= (await api.getMe()).id);
 
   async function guard<T>(fn: () => Promise<T>, onRefused: T): Promise<T> {
     try { return await fn(); } catch (e) { if (refused(e)) return onRefused; throw e; }
   }
+
+  // verifyDeals asks for a channel's owner and then for its admins (G19): one getChatAdministrators answers both, so
+  // the two checks read the same moment and Telegram gets one call. Kept for one channel, a few seconds, used once.
+  let lastAdmins: { chatId: string; at: number; ids: string[] } | null = null;
+  const takeAdmins = (chatId: string): string[] | null => {
+    const m = lastAdmins;
+    lastAdmins = null;
+    return m && m.chatId === chatId && Date.now() - m.at < ADMIN_LIST_REUSE_MS ? m.ids : null;
+  };
 
   return {
     simulated: false,
@@ -102,10 +117,19 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
 
     getChatOwner: (chatId) => guard(async () => {
       const admins = await api.getChatAdministrators(chatArg(chatId));
+      lastAdmins = { chatId, at: Date.now(), ids: admins.map((a) => String(a.user.id)) };
       const me = await myId();
       const owner = admins.find((a) => a.status === "creator");
       return { ownerId: owner ? String(owner.user.id) : null, botIsAdmin: admins.some((a) => a.user.id === me) };
     }, { ownerId: null, botIsAdmin: false }),
+
+    // Refused (400/403: the bot was removed, the chat is gone) is null, "unknown": deals.ts never reads it as "not an admin".
+    getChatAdminIds: (chatId) => guard(async () => {
+      const reused = takeAdmins(chatId);
+      if (reused) return reused;
+      const admins = await api.getChatAdministrators(chatArg(chatId));
+      return admins.map((a) => String(a.user.id));
+    }, null),
   };
 }
 

@@ -35,7 +35,7 @@ const EN = {
   "deal.cancelled": "Kepil no. {id} · {what}\nCancelled.",
   "deal.stub": "Kepil no. {id} · {what}\nUpdated below ↓",
   "deal.pay_in_chat": "Kepil no. {id}. Send exactly {amount} by {payBy} to this address:\n\n{address}\n\nKepil holds the money until the deal is done.",
-  "deal.pay_seen": "Kepil no. {id}: the payment is on its way. Wait for one network confirmation before you send anything more.",
+  "deal.pay_seen": "Kepil no. {id}: the payment is on its way. Wait until the network confirms it before you send anything more.",
   "deal.pay_closed": "Kepil no. {id} is not waiting for a payment.",
 
   "btn.open_channel": "Open channel",
@@ -77,7 +77,7 @@ const RU: Record<LiveKey, string> = {
   "deal.cancelled": "Kepil №{id} · {what}\nСделка отменена.",
   "deal.stub": "Kepil №{id} · {what}\nОбновление ниже ↓",
   "deal.pay_in_chat": "Kepil №{id}. Отправьте ровно {amount} до {payBy} на этот адрес:\n\n{address}\n\nKepil держит деньги, пока сделка не завершится.",
-  "deal.pay_seen": "Kepil №{id}: платёж уже идёт. Дождитесь одного подтверждения сети, прежде чем отправлять ещё.",
+  "deal.pay_seen": "Kepil №{id}: платёж уже идёт. Дождитесь подтверждения сети, прежде чем отправлять ещё.",
   "deal.pay_closed": "Kepil №{id} сейчас не ждёт оплату.",
 
   "btn.open_channel": "Открыть канал",
@@ -117,7 +117,7 @@ const KK: Record<LiveKey, string> = {
   "deal.cancelled": "Kepil №{id} · {what}\nМәміле тоқтатылды.",
   "deal.stub": "Kepil №{id} · {what}\nЖаңартуы төменде ↓",
   "deal.pay_in_chat": "Kepil №{id}. {payBy} дейін дәл {amount} мына мекенжайға жіберіңіз:\n\n{address}\n\nМәміле аяқталғанша ақшаны Kepil сақтайды.",
-  "deal.pay_seen": "Kepil №{id}: төлем жолда. Тағы жібермес бұрын желінің бір растауын күтіңіз.",
+  "deal.pay_seen": "Kepil №{id}: төлем жолда. Тағы жібермес бұрын желінің растауын күтіңіз.",
   "deal.pay_closed": "Kepil №{id} қазір төлем күтпейді.",
 
   "btn.open_channel": "Арнаны ашу",

@@ -38,6 +38,7 @@ export type OutboxMsg =
   | { kind: "deal_payment_seen"; dealId: number }
   | { kind: "deal_funded"; dealId: number }             // seller: transfer steps / start work; buyer: money held
   | { kind: "deal_owner_confirmed"; dealId: number }
+  | { kind: "deal_seller_still_admin"; dealId: number } // seller, once: the buyer owns the channel, leave the admins
   | { kind: "deal_delivered"; dealId: number }          // buyer: "Received, all good" / "Problem" buttons
   | { kind: "deal_disputed"; dealId: number }
   | { kind: "deal_released"; dealId: number; txid: string }

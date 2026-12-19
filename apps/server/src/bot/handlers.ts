@@ -6,7 +6,7 @@ import { all, kvGet, kvSet, one, run, tx } from "@qaqpa/core/db";
 import { dealFeeZat, tiynToKzt, zatToZec } from "@qaqpa/core/money";
 import { bindTelegram, createPass, getPassDTO, passByToken } from "@qaqpa/core/passes";
 import { acceptDeal, claimInvite, createDeal, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived, markDelivered, openDispute, type DealTerms } from "@qaqpa/core/deals";
-import { draftDealTerms } from "@qaqpa/core/terms";
+import { draftDealTerms, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
@@ -27,9 +27,9 @@ export interface Input { userId: string; chatId: string; langCode?: string }
 
 type Conv =
   | { step: "role"; at: number }
-  | { step: "text"; role: DealRole; text: string; drafts: number; at: number }
-  | { step: "confirm"; role: DealRole; terms: DealTerms; drafts: number; at: number }
-  | { step: "address"; role: DealRole; terms: DealTerms; at: number }
+  | { step: "text"; role: DealRole; text: string; drafts: number; at: number; runIds?: number[] }
+  | { step: "confirm"; role: DealRole; terms: DealTerms; drafts: number; at: number; runIds?: number[] }
+  | { step: "address"; role: DealRole; terms: DealTerms; at: number; runIds?: number[] }
   | { step: "accept_address"; token: string; at: number };
 
 interface State { convs: Map<string, Conv> }
@@ -290,15 +290,17 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
         await say(ctx, i.chatId, e.message);
         return;
       }
+      // AI runs behind this deal's terms, kept in memory until the deal exists, then linked to it for the cost per deal.
+      const runIds = d.aiRunId ? [...(conv.runIds ?? []), d.aiRunId] : (conv.runIds ?? []);
       const ready = d.missing.length === 0 && d.kind && d.what && d.priceZat != null && d.deliverBy != null && d.acceptance;
       if (!ready) {
-        s.convs.set(i.userId, { ...conv, text, drafts, at: now });
+        s.convs.set(i.userId, { ...conv, text, drafts, at: now, runIds });
         const questions = d.missing.length ? d.missing.map((q) => `• ${q}`).join("\n") : "• ?";
         await say(ctx, i.chatId, t(lang, "deal.missing", { questions }));
         return;
       }
       const terms: DealTerms = { kind: d.kind!, assetRef: d.assetRef, what: d.what!, priceZat: d.priceZat!, deliverBy: d.deliverBy!, acceptance: d.acceptance!, lang };
-      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now });
+      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now, runIds });
       const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
       await say(ctx, i.chatId,
         t(lang, "deal.terms_card", { what: terms.what, price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
@@ -310,6 +312,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       const address = i.text.trim();
       const r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, terms: conv.terms, address });
       s.convs.delete(i.userId);
+      recordDealAiRuns(ctx, r.dealId, conv.runIds ?? []);
       // The share link carries the single-use invite, never the other side's token.
       const ownToken = conv.role === "seller" ? r.sellerToken : r.buyerToken;
       await say(ctx, i.chatId,
@@ -340,17 +343,20 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
       s.convs.set(i.userId, { step: "text", role: arg, text: "", drafts: 0, at: now });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "edit" && conv.step === "confirm") {
-      s.convs.set(i.userId, { step: "text", role: conv.role, text: "", drafts: conv.drafts, at: now });
+      s.convs.set(i.userId, { step: "text", role: conv.role, text: "", drafts: conv.drafts, at: now, runIds: conv.runIds });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "ok" && conv.step === "confirm") {
-      s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now });
+      s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now, runIds: conv.runIds });
       await say(ctx, i.chatId, t(lang, conv.role === "seller" ? "deal.ask_address" : "deal.ask_address_buyer") + (conv.role === "buyer" ? `\n${t(lang, "deal.refund_address_why")}` : ""));
     }
   });
 }
 
 // ---------------------------------------------------------------- deals: buttons on a deal
-/** "d:<action>:<token>" with action acc | dec | pay | dlv | rcv | prb. The token names the side; the sender must be that side. */
+/**
+ * "d:<action>:<token>" with action acc | dec | pay | dlv | rcv | prb. The token names the side; the sender must be that
+ * side, and core checks it again: the sender's Telegram id goes with every action (deals.ts checkActor, G16).
+ */
 export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
@@ -365,7 +371,7 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
       }
       case "dec": {
         const { deal } = side(ctx, token, i.userId);
-        declineDeal(ctx, token);
+        declineDeal(ctx, token, { tgUserId: i.userId });
         state(ctx).convs.delete(i.userId);
         await say(ctx, i.chatId, t(lang, "deal.declined", { id: deal.id }));
         return;
@@ -379,13 +385,13 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
       }
       case "dlv": {
         side(ctx, token, i.userId, "seller");
-        markDelivered(ctx, token);
+        markDelivered(ctx, token, undefined, { tgUserId: i.userId });
         await say(ctx, i.chatId, t(lang, "deal.delivered_ack"));
         return;
       }
       case "rcv": {
         const { deal } = side(ctx, token, i.userId, "buyer");
-        confirmReceived(ctx, token);
+        confirmReceived(ctx, token, { tgUserId: i.userId });
         // No outbox event for "verified": both live messages move to "Payout sending…" at the notifier's next run.
         markLiveDirty(ctx, [{ kind: "deal", dealId: deal.id, role: "seller" }, { kind: "deal", dealId: deal.id, role: "buyer" }]);
         await say(ctx, i.chatId, t(lang, "deal.thanks"));
@@ -393,7 +399,7 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
       }
       case "prb": {
         side(ctx, token, i.userId, "buyer");
-        openDispute(ctx, token);
+        openDispute(ctx, token, undefined, { tgUserId: i.userId });
         await say(ctx, i.chatId, t(lang, "deal.problem_ack"));
         return;
       }

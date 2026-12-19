@@ -23,6 +23,7 @@ import type { Ctx, TelegramPort, TgButton } from "@qaqpa/core/ports";
 import { all, kvGet, kvSet, one, run } from "@qaqpa/core/db";
 import { links } from "@qaqpa/core/common";
 import { zatToZec } from "@qaqpa/core/money";
+import { fundingConfs } from "@qaqpa/core/deals";
 import { fmtDate, fmtDateTime, t, type Lang } from "@qaqpa/core/texts";
 import { blocksWord, etaText, lt, type LiveKey } from "./live-texts.ts";
 
@@ -156,7 +157,7 @@ const whatOf = (termsJson: string) => {
   try { what = String((JSON.parse(termsJson) as { what?: unknown }).what ?? ""); } catch { /* keep empty */ }
   return clip(what.replace(/\s+/g, " ").trim(), 80);
 };
-const progress = (lang: Lang) => ({ n: CONFIRMATIONS, blocks: blocksWord(lang, CONFIRMATIONS), eta: etaText(lang, CONFIRMATIONS) });
+const progress = (lang: Lang, n = CONFIRMATIONS) => ({ n, blocks: blocksWord(lang, n), eta: etaText(lang, n) });
 
 interface PassLive { id: number; token: string; addr_index: number; status: string; expires_at: number | null; title: string; invite_link: string | null; join_request_pending: number; to_id: string | null }
 
@@ -232,7 +233,8 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
       return show("deal.offered");
     case "awaiting_payment": {
       const pay = dealPayState(ctx, d);
-      if (pay.state === "receiving") return show("deal.receiving", { vars: progress(lang) });
+      // A channel sale counts as paid at FUND_NOTIFY_CONFS confirmations (G18), a service at 1.
+      if (pay.state === "receiving") return show("deal.receiving", { vars: progress(lang, fundingConfs(ctx, d.kind)) });
       if (role === "seller") return show("deal.await_seller");
       // The address stays off the chat until the buyer asks for it ("Pay right here"), like a pass.
       const inChat: TgButton[] = [{ text: t(lang, "btn.pay_in_chat"), data: `d:pay:${token}` }];

@@ -601,3 +601,44 @@ describe("grammY port: tracked send and edit", () => {
     expect(await createGrammyTelegram(api, "qaqpa_bot").sendTracked("777", "x")).toBeNull();
   });
 });
+
+describe("grammY port: channel admins (G19)", () => {
+  const err = (code: number, description: string) => new GrammyError("call failed", { ok: false, error_code: code, description }, "getChatAdministrators", {});
+  const member = (id: number, status = "administrator") => ({ status, user: { id } });
+  function adminsApi(answer: () => unknown[]) {
+    const calls: (number | string)[] = [];
+    const api = {
+      getMe: async () => ({ id: 1 }),
+      getChatAdministrators: async (chat: number | string) => { calls.push(chat); return answer(); },
+    } as unknown as Api;
+    return { api, calls };
+  }
+
+  it("lists every admin's id as text", async () => {
+    const { api, calls } = adminsApi(() => [member(2002, "creator"), member(1001), member(1)]);
+    expect(await createGrammyTelegram(api, "qaqpa_bot").getChatAdminIds("-100500")).toEqual(["2002", "1001", "1"]);
+    expect(calls).toEqual([-100500]);
+  });
+
+  it("refused (bot removed, chat gone) is null, 'unknown'; 429 or a network error throws", async () => {
+    const port = (e: Error) => createGrammyTelegram(adminsApi(() => { throw e; }).api, "qaqpa_bot");
+    expect(await port(err(400, "Bad Request: chat not found")).getChatAdminIds("-100500")).toBeNull();
+    expect(await port(err(403, "Forbidden: bot was kicked from the channel chat")).getChatAdminIds("-100500")).toBeNull();
+    await expect(port(err(429, "Too Many Requests: retry after 5")).getChatAdminIds("-100500")).rejects.toThrow(/429/);
+    await expect(port(new Error("socket hang up")).getChatAdminIds("-100500")).rejects.toThrow(/socket/);
+  });
+
+  it("the owner check's list answers the admin check that follows it, once, for the same channel only", async () => {
+    let admins = [member(2002, "creator"), member(1001), member(1)];
+    const { api, calls } = adminsApi(() => admins);
+    const port = createGrammyTelegram(api, "qaqpa_bot");
+    expect(await port.getChatOwner("-100500")).toEqual({ ownerId: "2002", botIsAdmin: true });
+    admins = [member(2002, "creator"), member(1)];
+    expect(await port.getChatAdminIds("-100500")).toEqual(["2002", "1001", "1"]); // the same moment as the owner check
+    expect(calls).toHaveLength(1);
+    expect(await port.getChatAdminIds("-100500")).toEqual(["2002", "1"]); // used once: the next call asks Telegram
+    await port.getChatOwner("-100500");
+    expect(await port.getChatAdminIds("-100777")).toEqual(["2002", "1"]); // another channel: asked afresh
+    expect(calls).toEqual([-100500, -100500, -100500, -100777]);
+  });
+});

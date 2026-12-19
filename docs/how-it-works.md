@@ -49,17 +49,17 @@ sequenceDiagram
   K-->>S: deal page link and a single-use invite for the buyer
   B->>K: opens the invite in Telegram, accepts, gives a refund address
   B->>E: shielded payment to the deal address
-  E-->>K: receipt, deal funded at 1 confirmation
-  S->>S: transfers the channel in Telegram
+  E-->>K: receipt, deal funded at 3 confirmations
+  S->>S: transfers the channel in Telegram, leaves the admins
   loop every poll (10 s)
-    K->>K: reads the channel owner
+    K->>K: reads the channel owner and admins
   end
   K->>E: z_sendmany price minus fee to the seller, after 10 confirmations
   K-->>S: released, with the txid
   K-->>B: released, with the txid
 ```
 
-One side writes the deal to the bot. The model turns the text into a terms card (kind, asset, description, price in ZEC, deadline); the code keeps the price only if the user typed it, the channel only if it is in the text, and the deadline only if it is in the future and at most 14 days away, and the person confirms the card. The creator gets their own deal page link and a single-use invite for the other side: the first Telegram account that opens it takes that side, and the creator's own account is refused. The other side accepts in the bot and gives its address. Both addresses must be unified addresses; with a real zecd the server also checks that each has an Orchard receiver (demo mode with the in-memory wallet skips this). The buyer pays the deal's own address, and Kepil holds the money. The buyer gets that address and the exact amount from "Pay right here" in the bot, or as a QR code on the deal page (`payTo` in `GET /api/deals/:token`). For a channel sale the bot checks, before the deal goes live, that it is an admin and the seller is the owner. After payment it reads the owner on every poll (`POLL_INTERVAL_SEC`, 10 seconds). When the owner is the buyer and the @username is unchanged, the deal is verified and Kepil pays the seller the price minus the fee. For a service the seller presses "Delivered" and the buyer confirms; silence for the acceptance window counts as a yes. If the deadline passes first, the buyer gets the money back minus the network fee. The payout is a single row written before the send, so a restart cannot pay twice.
+One side writes the deal to the bot. The model turns the text into a terms card (kind, asset, description, price in ZEC, deadline); the code keeps the price only if the user typed it, the channel only if it is in the text, and the deadline only if it is in the future and at most 14 days away, and the person confirms the card. The creator gets their own deal page link and a single-use invite for the other side: the first Telegram account that opens it takes that side, and the creator's own account is refused. The other side accepts in the bot and gives its address. Both addresses must be unified addresses; with a real zecd the server also checks that each has an Orchard receiver (demo mode with the in-memory wallet skips this). The buyer pays the deal's own address, and Kepil holds the money. The buyer gets that address and the exact amount from "Pay right here" in the bot, or as a QR code on the deal page (`payTo` in `GET /api/deals/:token`). For a channel sale the bot checks, before the deal goes live, that it is an admin and the seller is the owner. It tells the seller to hand the channel over only at 3 confirmations (`FUND_NOTIFY_CONFS`), because the handover cannot be undone. After that it reads the owner and the admins on every poll (`POLL_INTERVAL_SEC`, 10 seconds). When the owner is the buyer, the @username is unchanged and the seller is no longer an admin, the deal is verified and Kepil pays the seller the price minus the fee. For a service the seller presses "Delivered" and the buyer confirms; silence for the acceptance window counts as a yes. If the deadline passes first, the buyer gets the money back minus the network fee. The payout is a single row written before the send, so a restart cannot pay twice.
 
 ## 3. Esep: the income explained
 
@@ -134,10 +134,10 @@ stateDiagram-v2
   offered --> awaiting_payment: both sides accepted
   awaiting_payment --> expired: pay window passed, nothing paid
   awaiting_payment --> refunding: pay window passed, part paid
-  awaiting_payment --> awaiting_transfer: channel sale, paid in full at 1 confirmation
+  awaiting_payment --> awaiting_transfer: channel sale, paid in full at 3 confirmations
   awaiting_payment --> in_progress: service, paid in full at 1 confirmation
-  awaiting_transfer --> verified: bot sees the buyer as owner
-  awaiting_transfer --> disputed: name changed, bot removed, or owner unclear at the deadline
+  awaiting_transfer --> verified: buyer is the owner, seller no longer an admin
+  awaiting_transfer --> disputed: name changed, bot removed, or owner or admins unclear at the deadline
   awaiting_transfer --> refunding: deadline passed, seller still owns it
   in_progress --> delivered: seller marks delivered
   in_progress --> refunding: deadline passed
