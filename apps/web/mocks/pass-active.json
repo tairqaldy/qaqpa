@@ -1,0 +1,40 @@
+{
+  "testnet": true,
+  "demo": false,
+  "number": 1042,
+  "status": "active",
+  "lifetime": false,
+  "expiresAt": "2027-01-18T11:31:00Z",
+  "plan": {
+    "slug": "insider",
+    "title": "Insider KZ",
+    "price": {
+      "tiyn": "200000",
+      "kzt": "2000.00"
+    },
+    "periodDays": 30,
+    "graceDays": 2,
+    "maxPeriods": 12,
+    "joinUrl": "https://t.me/+PLACEHOLDER"
+  },
+  "address": "utest1PLACEHOLDERpassaddress",
+  "quote": {
+    "zat": "632766",
+    "zec": "0.00632766",
+    "kzt": "2000.00",
+    "periods": 1,
+    "uri": "zcash:utest1PLACEHOLDERpassaddress?amount=0.00632766&memo=UGFzcyAxMDQy",
+    "expiresAt": "2026-12-19T12:00:00Z"
+  },
+  "remaining": null,
+  "payments": [
+    {
+      "at": "2026-12-19T11:31:00Z",
+      "zec": "0.00632766",
+      "kzt": "2000.00",
+      "confirmations": 3,
+      "simulated": false
+    }
+  ],
+  "telegramUrl": "https://t.me/+PLACEHOLDER"
+}

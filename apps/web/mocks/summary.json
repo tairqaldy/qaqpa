@@ -1,0 +1,22 @@
+{
+  "testnet": true,
+  "demo": false,
+  "month": "2026-12",
+  "activeMembers": 48,
+  "revenue": {
+    "zat": "30372768",
+    "zec": "0.30372768",
+    "tiyn": "9600000",
+    "kzt": "96000.00"
+  },
+  "dealFees": {
+    "zat": "1050000",
+    "zec": "0.0105",
+    "tiyn": "327900",
+    "kzt": "3279.00"
+  },
+  "renewals": 9,
+  "newMembers": 11,
+  "aiSpendCents": 124,
+  "aiShareOfRevenuePct": 0.6
+}

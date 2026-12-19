@@ -1,0 +1,67 @@
+{
+  "testnet": true,
+  "demo": false,
+  "id": 9,
+  "role": "buyer",
+  "status": "disputed",
+  "terms": {
+    "kind": "service",
+    "assetRef": null,
+    "what": "Logo for @demo_channel: three options, SVG and PNG, one round of edits",
+    "deliverBy": "2026-12-21T07:00:00Z",
+    "acceptance": "buyer_confirms",
+    "lang": "ru"
+  },
+  "asset": null,
+  "price": {
+    "zat": "3000000",
+    "zec": "0.03",
+    "kztInfo": "9482.19"
+  },
+  "fee": {
+    "zat": "30000",
+    "zec": "0.0003"
+  },
+  "sellerGets": {
+    "zat": "2970000",
+    "zec": "0.0297"
+  },
+  "payTo": null,
+  "funded": {
+    "zat": "3000000",
+    "zec": "0.03"
+  },
+  "payBy": null,
+  "acceptBy": null,
+  "myAddress": "utest1PLACEHOLDERbuyerrefund",
+  "payout": null,
+  "spendableInBlocks": null,
+  "timeline": [
+    {
+      "at": "2026-12-19T13:00:00Z",
+      "type": "offered"
+    },
+    {
+      "at": "2026-12-19T13:05:00Z",
+      "type": "accepted"
+    },
+    {
+      "at": "2026-12-19T13:09:00Z",
+      "type": "payment_seen"
+    },
+    {
+      "at": "2026-12-19T13:21:00Z",
+      "type": "funded"
+    },
+    {
+      "at": "2026-12-20T05:40:00Z",
+      "type": "delivered",
+      "note": "Files sent in the bot chat"
+    },
+    {
+      "at": "2026-12-20T07:12:00Z",
+      "type": "disputed",
+      "note": "Buyer: only one option was delivered"
+    }
+  ]
+}
