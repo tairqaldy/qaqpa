@@ -170,11 +170,22 @@ export async function health(ctx: Ctx): Promise<HealthDTO> {
 
   let escrow: HealthDTO["escrow"] = null;
   if (ctx.escrow) {
+    const marks = OPEN_DEAL_STATUSES.map(() => "?").join(",");
     const open = one<{ n: number }>(ctx.db,
-      `SELECT COALESCE(SUM(funded_zat), 0) AS n FROM deals WHERE status IN (${OPEN_DEAL_STATUSES.map(() => "?").join(",")})`, ...OPEN_DEAL_STATUSES)?.n ?? 0;
+      `SELECT COALESCE(SUM(funded_zat), 0) AS n FROM deals WHERE status IN (${marks})`, ...OPEN_DEAL_STATUSES)?.n ?? 0;
+    // spendableZat counts only notes with ESCROW_SPEND_CONFS, so a fresh deposit is not in it for ~10 blocks.
+    // Owed now: open deals whose every funding receipt has that many confirmations and whose payout has not left.
+    // A payout with an opid has left as far as getbalance knows (z_sendmany took the notes), so it is not owed.
+    const owed = one<{ n: number }>(ctx.db,
+      `SELECT COALESCE(SUM(d.funded_zat), 0) AS n FROM deals d LEFT JOIN deal_payouts o ON o.deal_id = d.id
+        WHERE d.status IN (${marks})
+          AND (o.status IS NULL OR o.status = 'failed' OR (o.status IN ('pending', 'sending') AND o.opid IS NULL AND o.txid IS NULL))
+          AND (SELECT MIN(r.confirmations) FROM receipts r WHERE r.wallet = 'escrow' AND r.deal_id = d.id AND r.confirmations >= 1) >= ?`,
+      ...OPEN_DEAL_STATUSES, ctx.cfg.ESCROW_SPEND_CONFS)?.n ?? 0;
     try {
       const spendable = await ctx.escrow.spendableZat();
-      escrow = { ok: spendable >= open, spendableZec: zatToZec(spendable), openDealsZec: zatToZec(open) };
+      // ok: the wallet covers every deal it could pay out now. openDealsZec stays the total held for open deals.
+      escrow = { ok: spendable >= owed, spendableZec: zatToZec(spendable), openDealsZec: zatToZec(open) };
     } catch {
       escrow = { ok: false, spendableZec: "0", openDealsZec: zatToZec(open) };
     }

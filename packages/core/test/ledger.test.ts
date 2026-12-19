@@ -85,4 +85,42 @@ describe("ledger", () => {
     expect(h2.zecd).toEqual({ ok: false, height: null, lag: null });
     expect(h2.overpay.ok).toBe(false);
   });
+
+  describe("health: escrow.ok", () => {
+    // A funded deal of 0.05 ZEC whose one funding receipt has `confs` confirmations; spend needs 10.
+    function funded(confs: number, payout?: string, opid?: string) {
+      const k = makeTestKit({ ESCROW_SPEND_CONFS: 10 });
+      const id = run(k.ctx.db,
+        `INSERT INTO deals(seller_token, buyer_token, kind, terms_json, price_zat, fee_zat, created_by, addr_index, address, status, funded_zat, created_at, updated_at)
+         VALUES ('s','b','service','{}',5000000,50000,'seller',7001,'utest1escrow','${payout ? "releasing" : "in_progress"}',5000000,?,?)`, T0, T0).lastId;
+      seedReceipt(k.ctx, { wallet: "escrow", dealId: id, zat: 5_000_000, confs });
+      if (payout) run(k.ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, memo, opid, status, created_at) VALUES (?, 'release', 'utest1p', 4950000, 'Kepil', ?, ?, ?)", id, opid ?? null, payout, T0);
+      k.escrow.balanceZat = 0; // what getbalance shows before the deposit has 10 confirmations
+      return k;
+    }
+
+    it("stays ok while a fresh deposit is not yet spendable", async () => {
+      const h = await health(funded(3).ctx);
+      expect(h.escrow).toEqual({ ok: true, spendableZec: "0", openDealsZec: "0.05" });
+    });
+
+    it("is not ok when a deposit with 10 confirmations is not covered, and ok when it is", async () => {
+      const k = funded(10);
+      expect((await health(k.ctx)).escrow?.ok).toBe(false);
+      k.escrow.balanceZat = 5_000_000;
+      expect((await health(k.ctx)).escrow).toEqual({ ok: true, spendableZec: "0.05", openDealsZec: "0.05" });
+    });
+
+    it("counts a deal whose payout is still pending, not one whose payout has left", async () => {
+      expect((await health(funded(10, "pending").ctx)).escrow?.ok).toBe(false);
+      expect((await health(funded(10, "sending").ctx)).escrow?.ok).toBe(false);
+      expect((await health(funded(10, "failed").ctx)).escrow?.ok).toBe(false);
+      expect((await health(funded(10, "sent").ctx)).escrow?.ok).toBe(true);
+    });
+
+    it("does not count a payout whose send already has an opid (the wallet balance has dropped)", async () => {
+      expect((await health(funded(10, "sending", "opid-1").ctx)).escrow?.ok).toBe(true);
+      expect((await health(funded(10, "pending", "opid-1").ctx)).escrow?.ok).toBe(true);
+    });
+  });
 });

@@ -3,11 +3,11 @@
 import type { Ctx } from "./ports.ts";
 import type { PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
 import { AppError, enqueue, links, logEvent, newToken } from "./common.ts";
-import { all, one, run, tx } from "./db.ts";
+import { all, kvGet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { almatyDate, iso, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { reminderOffsets } from "./config.ts";
 import { zip321 } from "./zip321.ts";
-import { insertSimulatedReceipt } from "./receipts.ts";
+import { insertSimulatedReceipt, pollWallet } from "./receipts.ts";
 
 export interface NewPlan { slug: string; title: string; chatId: string; priceTiyn: number; periodSec: number | null; graceSec: number; maxPeriods: number }
 export interface PlanRow { id: number; slug: string; title: string; chat_id: string; invite_link: string | null; price_tiyn: number; period_sec: number | null; grace_sec: number; max_periods: number; active: number; created_at: number }
@@ -123,9 +123,11 @@ export async function newQuote(ctx: Ctx, token: string, periods: number): Promis
 }
 
 // ---------------------------------------------------------------- passes
-function nextIndex(ctx: Ctx): number {
-  const m = one<{ m: number | null }>(ctx.db, "SELECT MAX(addr_index) AS m FROM passes")?.m ?? 0;
-  return Math.max(m + 1, ctx.cfg.ADDRESS_INDEX_OFFSET + 1);
+async function nextIndex(ctx: Ctx): Promise<number> {
+  // A database with no cursor yet reads the wallet's full history first, so payments made to an earlier database's
+  // passes are stored with no owner and lift the floor, instead of landing on a new pass at the same index.
+  if (kvGet(ctx.db, "cursor:watch") === null) await pollWallet(ctx, "watch");
+  return nextAddressIndex(ctx.db, "watch", ctx.cfg.ADDRESS_INDEX_OFFSET);
 }
 
 /**
@@ -141,7 +143,7 @@ export async function createPass(ctx: Ctx, p: { planSlug: string; periods?: numb
   const token = newToken();
 
   for (let attempt = 0; ; attempt++) {
-    const index = nextIndex(ctx);
+    const index = await nextIndex(ctx);
     const address = await ctx.watch.addressAt(index);
     try {
       const out = tx(ctx.db, () => {

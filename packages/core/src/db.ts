@@ -30,6 +30,41 @@ function migrate(db: Db): void {
   }
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS deals_invite_code ON deals(invite_code)");
   migrateDealInvites(db);
+  installTag(db);
+}
+
+// ---------------------------------------------------------------- install identity and address indexes
+/**
+ * Six hex characters made once per database. Payout memos carry it ("Kepil 1 release #a1b2c3"), so a wallet kept
+ * across a database reset never mistakes another install's "Kepil 1 release" for this one's. A database restored from
+ * a backup or copied keeps its tag: that is right for the deals it holds (their payouts are found again) and leaves the
+ * deals made after the backup to the address and amount check in deals.ts.
+ */
+export function installTag(db: Db): string {
+  const t = kvGet(db, "install_tag");
+  if (t) return t;
+  run(db, "INSERT OR IGNORE INTO kv(key, value) VALUES ('install_tag', ?)", randomBytes(3).toString("hex"));
+  return kvGet(db, "install_tag")!;
+}
+
+/** Wallet receipts farther than this above ADDRESS_INDEX_OFFSET are not ours (another wallet's diversified address). */
+const INDEX_SPAN = 1_000_000;
+/** Room left above another database's highest paid index for the addresses it handed out that nobody paid yet. */
+const FOREIGN_GAP = 1000;
+
+/**
+ * Next address index for a pass (watch wallet) or a deal (escrow wallet): above every index this database handed out
+ * and every index the wallet was paid at. zecd keeps no list of the addresses it derived, so a payment is the only
+ * trace an old index leaves; after a database reset those payments come back from the first, full-history poll as
+ * receipts with no owner. The caller makes sure that poll has run first. Payments above our own indexes mean another
+ * database used this wallet: its unpaid addresses left no trace, so we start FOREIGN_GAP above its highest paid one.
+ */
+export function nextAddressIndex(db: Db, wallet: "watch" | "escrow", offset: number): number {
+  const own = one<{ m: number | null }>(db, `SELECT MAX(addr_index) AS m FROM ${wallet === "watch" ? "passes" : "deals"}`)?.m ?? 0;
+  const seen = one<{ m: number | null }>(db, "SELECT MAX(addr_index) AS m FROM receipts WHERE wallet = ? AND addr_index > ? AND addr_index <= ?",
+    wallet, offset, offset + INDEX_SPAN)?.m ?? 0;
+  const top = Math.max(own, offset);
+  return seen > top ? seen + FOREIGN_GAP + 1 : top + 1;
 }
 
 const FINAL_DEAL_STATUSES = ["cancelled", "expired", "released", "refunded"];

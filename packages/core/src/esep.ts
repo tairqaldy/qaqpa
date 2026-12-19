@@ -148,6 +148,59 @@ function collectNumbers(v: unknown, into: Set<number>): void {
   else if (v && typeof v === "object") Object.values(v).forEach((x) => collectNumbers(x, into));
 }
 
+// A number in the text: digit runs joined by "." or ",", and by a space, NBSP, thin space or narrow NBSP only as a
+// thousands group (1–3 digits, then groups of exactly 3), so "2026 500 ₸" is 2026 and 500. A number glued to a letter
+// or "×#№" ("W49", "×3") is a label and takes no space groups: "2026-W49 500 ₸" is 49 and 500.
+const NUM_RE = new RegExp(
+  String.raw`(?<=[\p{L}×#№])(?<!kzt|tenge|тенге|теңге)\d+(?:[.,]\d+)*` +
+  String.raw`|(?:\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3}(?!\d))+|\d+)(?:[.,]\d+)*`,
+  "giu");
+// A number is a tenge amount when a currency marker touches it: "₸", "KZT", "tenge", "тенге" or "теңге" before it
+// (spaces, ":" or "):" between, as in "KZT: 2,000" or "Income (KZT): 2,000"), or "₸", "KZT", "тг", "тенге", "теңге",
+// "tenge" after it (the words may take a suffix such as "теңгеден"). Any case. A marker between two numbers belongs
+// to the one before it. Numbers with no marker (percentages, years, dates, counts) are not checked.
+const PRE_RE = /(?:₸|(?<![\p{L}\p{N}])(?:kzt|tenge|тенге|теңге)(?!\p{L}))\)?[\s:]*$/iu;
+const SUF_RE = /\s*(?:₸|kzt(?!\p{L})|тг(?!\p{L})|тенге|теңге|tenge)/iuy;
+// The far end of a range is an amount too: "KZT 2,000 to 6,000", "2,000 KZT to 6,000", "от 2 000 до 6 000 ₸".
+// Not "6 000 ₸ до 25.01": after an amount "до" is read as a deadline unless the marker came first.
+const RANGE_RE = /^\s+(to|до)\s+$/iu;
+// The amounts this check can read: 1–3 digits then 3-digit groups split by one kind of separator (comma or a space),
+// or plain digits, with a 1–2 digit decimal part after "." or ",". Payload tenge values never have more decimals, so
+// anything else next to a currency ("9.999.999 ₸", "999.999 KZT", "12,500.567 KZT") fails closed, not skipped.
+const AMOUNT_RE = /^(?:\d{1,3}([ ,\u00a0\u202f\u2009])\d{3}(?:\1\d{3})*|\d+)(?:[.,]\d{1,2})?$/u;
+
+/** The numbers in `t` that a currency marker makes tenge amounts, as written. */
+function tengeAmounts(t: string): string[] {
+  const toks: { num: string; s: number; e: number; pre: boolean; cur: boolean }[] = [];
+  let prevEnd = 0;   // a marker already taken as the previous number's suffix is not this one's prefix
+  for (const m of t.matchAll(NUM_RE)) {
+    const s = m.index!, p = PRE_RE.exec(t.slice(0, s));
+    const pre = p !== null && p.index >= prevEnd;
+    SUF_RE.lastIndex = s + m[0].length;
+    const suf = SUF_RE.exec(t) !== null;
+    const e = suf ? SUF_RE.lastIndex : s + m[0].length;
+    toks.push({ num: m[0], s: pre ? p!.index : s, e, pre, cur: pre || suf });
+    prevEnd = e;
+  }
+  const link = (a: (typeof toks)[number], b: (typeof toks)[number]) => RANGE_RE.exec(t.slice(a.e, b.s))?.[1]!.toLowerCase();
+  for (let i = 1; i < toks.length; i++) {
+    const a = toks[i - 1]!, b = toks[i]!, w = link(a, b);
+    if (a.cur && !b.cur && w && (a.pre || w === "to")) b.cur = true;
+  }
+  for (let i = toks.length - 1; i > 0; i--) {
+    const a = toks[i - 1]!, b = toks[i]!;
+    if (b.cur && !a.cur && link(a, b)) a.cur = true;
+  }
+  return toks.filter((x) => x.cur).map((x) => x.num);
+}
+
+/** "12 500,50" → 12500.5, "2,000" → 2000, "2,5" → 2.5 (the shape is already checked by AMOUNT_RE). */
+function parseAmount(s: string): number {
+  const dec = /[.,](\d{1,2})$/.exec(s);
+  const int = (dec ? s.slice(0, dec.index) : s).replace(/\D/g, "");
+  return Number(dec ? `${int}.${dec[1]}` : int);
+}
+
 /** Null when the report's numbers match the payload; else a reason. */
 export function checkEsepNumbers(report: EsepReportT, payload: Record<string, unknown>): string | null {
   const c = payload.computed as { income_kzt: number; tax_kzt: number };
@@ -156,12 +209,11 @@ export function checkEsepNumbers(report: EsepReportT, payload: Record<string, un
   const known = new Set<number>();
   collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, known);
   const texts = [report.summary, report.headline, report.tax.explanation, ...report.highlights];
-  // A number is checked when it sits next to a currency marker (₸, KZT, тг, тенге, теңге).
-  const re = /(\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(?:₸|KZT|kzt|тг\b|тенге|теңге)/g;
   for (const t of texts) {
-    for (const m of t.matchAll(re)) {
-      const n = Number(m[1]!.replace(/[\s\u00a0]/g, "").replace(",", "."));
-      if (Number.isFinite(n) && !known.has(n)) return `number ${n} not in payload`;
+    for (const a of tengeAmounts(t)) {
+      if (!AMOUNT_RE.test(a)) return `unparseable amount "${a}"`;
+      const n = parseAmount(a);
+      if (!known.has(n)) return `number ${n} not in payload`;
     }
   }
   return null;

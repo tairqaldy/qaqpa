@@ -24,6 +24,12 @@ export interface ZecdReceive {
 
 export interface ZecdSendOutput { address: string; zat: number; memo: string }
 
+/**
+ * One outgoing note in the wallet's history. zecd's `address` is the single receiver it paid (for a unified address,
+ * that receiver encoded alone) and its `amount` is the note's value without the fee; null when zecd leaves them out.
+ */
+export interface ZecdSentNote { txid: string; memo: string | null; address: string | null; zat: number | null }
+
 export interface ZecdClient {
   /** z_getaddressforaccount [account, ["orchard"], index]. Deterministic per index. */
   addressAt(index: number): Promise<string>;
@@ -39,6 +45,10 @@ export interface ZecdClient {
   txConfirmations(txid: string): Promise<number | null>;
   /** txid of an outgoing transaction that carries exactly this memo, or null (restart safety). */
   sentTxWithMemo(memo: string): Promise<string | null>;
+  /** Every outgoing note in the wallet's whole history, with its memo, recipient and amount where zecd gives them. */
+  sentNotes(): Promise<ZecdSentNote[]>;
+  /** The address and, for a unified address, each of its receivers encoded alone: every form a sent note's address can take. */
+  receiversOf(address: string): Promise<string[]>;
   spendableZat(): Promise<number>;
   readonly simulated: boolean;
 }

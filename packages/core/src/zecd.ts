@@ -136,6 +136,33 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
       return r.transactions.find((e) => e.category === "send" && e.memoStr === memo && typeof e.txid === "string")?.txid ?? null;
     },
 
+    async sentNotes() {
+      // Same listing as sentTxWithMemo (txid and memoStr checked on testnet). zecd's RPC docs (wallet-history): a send
+      // entry has `address`, "the single receiver actually paid, not the full Unified Address the caller typed" (an
+      // Orchard-only UA for Orchard), and `amount`, negative, the output's value with the fee apart in `fee`. Not yet
+      // seen on our testnet wallet: null when missing, so callers check what is there.
+      const r = await rpc<{ transactions: ListEntry[] }>("listsinceblock", ["", 1]);
+      return r.transactions.filter((e) => e.category === "send" && typeof e.txid === "string").map((e) => ({
+        txid: e.txid!,
+        memo: typeof e.memoStr === "string" ? e.memoStr : null,
+        address: typeof e.address === "string" ? e.address : null,
+        zat: typeof e.amount === "number" ? rpcAmountToZat(Math.abs(e.amount)) : null,
+      }));
+    },
+
+    async receiversOf(address) {
+      // zecd RPC docs (util-control, since 0.8.0): z_listunifiedreceivers -> { p2pkh?, sapling?, orchard? }, each receiver
+      // encoded alone (Orchard as a one-receiver UA). A bare address, or one zecd will not split, is only itself.
+      if (!/^u[a-z]*1/.test(address)) return [address];
+      try {
+        const r = await rpc<Record<string, unknown>>("z_listunifiedreceivers", [address]);
+        return [address, ...Object.values(r ?? {}).filter((v): v is string => typeof v === "string" && v !== address)];
+      } catch (e) {
+        if (e instanceof ZecdRpcError) return [address];
+        throw e;
+      }
+    },
+
     async spendableZat() {
       // Checked on testnet: getbalance = spendable ZEC under zecd's own rule (10 confirmations for money from other wallets)
       return rpcAmountToZat(await rpc<number>("getbalance"));

@@ -90,7 +90,7 @@ describe("deals", () => {
     k.tg.addChat({ id: "-100500", title: "Demo Channel", username: "demo_channel", members: 1240, ownerId: BUYER, botIsAdmin: true });
     await tick(k);
     expect(k.escrow.sent).toHaveLength(1);
-    expect(k.escrow.sent[0]!.outputs).toEqual([{ address: await addr(k, 1), zat: 4_950_000, memo: `Kepil ${d.dealId} release` }]);
+    expect(k.escrow.sent[0]!.outputs).toEqual([{ address: await addr(k, 1), zat: 4_950_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} release #[0-9a-f]{6}$`)) }]);
     await tick(k);
     expect(k.escrow.sent).toHaveLength(1); // exactly one payout
     k.escrow.mine(1);
@@ -111,8 +111,8 @@ describe("deals", () => {
     k.tg.addChat({ id: "-100500", title: "Demo Channel", username: "demo_channel", ownerId: BUYER });
     await tick(k);
     expect(k.escrow.sent[0]!.outputs).toEqual(expect.arrayContaining([
-      { address: await addr(k, 1), zat: 4_950_000, memo: `Kepil ${d.dealId} release` },
-      { address: await addr(k, 2), zat: 1_000_000, memo: `Kepil ${d.dealId} surplus` },
+      { address: await addr(k, 1), zat: 4_950_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} release #[0-9a-f]{6}$`)) },
+      { address: await addr(k, 2), zat: 1_000_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} surplus #[0-9a-f]{6}$`)) },
     ]));
   });
 
@@ -123,7 +123,7 @@ describe("deals", () => {
     await tick(k);
     k.clock.advance(25 * H);
     await tick(k);
-    expect(k.escrow.sent[0]!.outputs).toEqual([{ address: await addr(k, 2), zat: PRICE - 10_000, memo: `Kepil ${d.dealId} refund` }]);
+    expect(k.escrow.sent[0]!.outputs).toEqual([{ address: await addr(k, 2), zat: PRICE - 10_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} refund #[0-9a-f]{6}$`)) }]);
     k.escrow.mine(1);
     await tick(k);
     expect((await getDealDTO(k.ctx, d.buyerToken))!.status).toBe("refunded");

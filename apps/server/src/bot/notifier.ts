@@ -10,7 +10,7 @@ const MAX_ATTEMPTS = 5;
 interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
 interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
 interface PlanRow { id: number; title: string; chat_id: string; grace_sec: number }
-interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; price_zat: number }
+interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; price_zat: number }
 
 type Role = "seller" | "buyer";
 interface Msg { chatId: string; text: string; buttons?: TgButton[][] }
@@ -145,6 +145,23 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<bool
 }
 
 // ---------------------------------------------------------------- deals
+// Deal keyboards with one side's token; the callback data is what handlers.ts handleDealCallback reads.
+const dealKeys = {
+  answer: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.accept"), data: `d:acc:${token}` }, { text: t(lang, "btn.decline"), data: `d:dec:${token}` }]],
+  delivered: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.delivered"), data: `d:dlv:${token}` }]],
+  received: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.received"), data: `d:rcv:${token}` }, { text: t(lang, "btn.problem"), data: `d:prb:${token}` }]],
+};
+
+/** The buttons a side needs at the deal's current step: Accept/Decline, Delivered (service seller), Received/Problem, or none. */
+function stepButtons(lang: Lang, d: DealRow, role: Role): TgButton[][] | undefined {
+  const token = role === "seller" ? d.seller_token : d.buyer_token;
+  const accepted = role === "seller" ? d.seller_accepted : d.buyer_accepted;
+  if (d.status === "offered" && !accepted) return dealKeys.answer(lang, token);
+  if (d.status === "in_progress" && role === "seller" && d.kind === "service") return dealKeys.delivered(lang, token);
+  if (d.status === "delivered" && role === "buyer") return dealKeys.received(lang, token);
+  return undefined;
+}
+
 // Each side is sent only its own token, to its own Telegram id. The creator is never sent the other side's token.
 // null: a deal_ kind this build does not know (the switch has a case for every member of OutboxMsg).
 function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<Record<Role, { text: string; buttons?: TgButton[][] }>> | null {
@@ -152,11 +169,13 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
   const pl = (token: string) => links.deal(ctx, token);
   const both = (key: TextKey) => ({ seller: { text: t(lang, key, { ...v, pageLink: pl(d.seller_token) }) }, buyer: { text: t(lang, key, { ...v, pageLink: pl(d.buyer_token) }) } });
   switch (msg.kind) {
-    // Written by the db.ts migration for deals made before invite codes.
+    // Written by the db.ts migration for deals made before invite codes. Buttons sent earlier carry the old token
+    // and no longer work, so the ones for the deal's current step come again with the new token.
     case "deal_relinked": {
       if (msg.role !== "seller" && msg.role !== "buyer") return {}; // stored JSON: checked, not trusted
       const role: Role = msg.role;
-      return { [role]: { text: t(lang, "deal.relinked", { ...v, pageLink: pl(role === "seller" ? d.seller_token : d.buyer_token) }) } };
+      const text = t(lang, "deal.relinked", { ...v, pageLink: pl(role === "seller" ? d.seller_token : d.buyer_token) });
+      return { [role]: { text, buttons: stepButtons(lang, d, role) } };
     }
     case "deal_invite": {
       if (d.status !== "offered" || !d.invite_code) return {};
@@ -175,15 +194,12 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
       const sellerKey: TextKey = d.kind === "service" ? "deal.funded_seller_service" : "deal.funded_seller_channel";
       const steps = d.kind === "service" ? "" : `\n\n${t(lang, "deal.transfer_steps")}\n${t(lang, "deal.remove_old_owner_hint")}`;
       return {
-        seller: { text: t(lang, sellerKey, v) + steps, buttons: d.kind === "service" ? [[{ text: t(lang, "btn.delivered"), data: `d:dlv:${d.seller_token}` }]] : undefined },
+        seller: { text: t(lang, sellerKey, v) + steps, buttons: d.kind === "service" ? dealKeys.delivered(lang, d.seller_token) : undefined },
         buyer: { text: t(lang, "deal.funded_buyer", v) },
       };
     }
     case "deal_delivered":
-      return { buyer: { text: t(lang, "deal.delivered_prompt", v), buttons: [[
-        { text: t(lang, "btn.received"), data: `d:rcv:${d.buyer_token}` },
-        { text: t(lang, "btn.problem"), data: `d:prb:${d.buyer_token}` },
-      ]] } };
+      return { buyer: { text: t(lang, "deal.delivered_prompt", v), buttons: dealKeys.received(lang, d.buyer_token) } };
     default: {
       const unhandled: never = msg;
       void unhandled;

@@ -147,6 +147,35 @@ describe("deliverOutbox: deals", () => {
     expect(b && b.op === "send" && JSON.stringify(b)).not.toContain("seller-tok");
   });
 
+  it("deal_relinked: re-sends the buttons for the deal's current step with the new token", async () => {
+    const cases: { kind: string; status: string; role: "seller" | "buyer"; accepted?: number; data: string[] }[] = [
+      { kind: "service", status: "offered", role: "buyer", data: ["d:acc:buyer-tok", "d:dec:buyer-tok"] },
+      { kind: "service", status: "offered", role: "buyer", accepted: 1, data: [] },
+      { kind: "service", status: "delivered", role: "buyer", data: ["d:rcv:buyer-tok", "d:prb:buyer-tok"] },
+      { kind: "service", status: "delivered", role: "seller", data: [] },
+      { kind: "service", status: "in_progress", role: "seller", data: ["d:dlv:seller-tok"] },
+      { kind: "tg_channel", status: "awaiting_transfer", role: "buyer", data: [] },
+      { kind: "service", status: "verified", role: "buyer", data: [] },
+    ];
+    for (const c of cases) {
+      k = makeTestKit();
+      seedDeal(c.kind);
+      run(k.ctx.db, `UPDATE deals SET status = ?, ${c.role}_accepted = ? WHERE id = 7`, c.status, c.accepted ?? 0);
+      queueRaw("deal_relinked", { dealId: 7, role: c.role });
+      expect(await deliverOutbox(k.ctx)).toBe(1);
+      const sends = k.tg.calls.filter((x) => x.op === "send");
+      expect(sends).toHaveLength(1);
+      const m = sends[0]!;
+      if (m.op !== "send") throw new Error("not a send");
+      const own = c.role === "seller" ? "seller-tok" : "buyer-tok";
+      const other = c.role === "seller" ? "buyer-tok" : "seller-tok";
+      expect(m.chatId, `${c.status} ${c.role}`).toBe(c.role === "seller" ? "1001" : "2002");
+      expect(m.buttons?.flat().flatMap((b) => (b.data ? [b.data] : [])), `${c.status} ${c.role}`).toEqual(c.data);
+      expect(m.buttons?.at(-1)).toEqual([{ text: "Deal page", url: `http://localhost:3100/d/${own}` }]); // page button last
+      expect(JSON.stringify(m)).not.toContain(other);
+    }
+  });
+
   it("deal_invite: only the creator gets the new share link with the invite, never the other side's token", async () => {
     seedDeal("service");
     run(k.ctx.db, "UPDATE deals SET status = 'offered', buyer_tg_id = NULL, invite_code = 'invite-code-7xxxxxxxxx' WHERE id = 7");

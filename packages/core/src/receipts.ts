@@ -55,6 +55,8 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
           run(ctx.db,
             "UPDATE receipts SET confirmations = ?, block_height = COALESCE(?, block_height), mined_at = CASE WHEN ? >= 1 AND mined_at IS NULL THEN ? ELSE mined_at END WHERE wallet = ? AND txid = ? AND vout = ?",
             r.confirmations, r.blockHeight, r.confirmations, now, wallet, r.txid, r.vout);
+          // A new count from listsinceblock (mined again after a reorg): refresh it again if it was marked stuck.
+          run(ctx.db, "DELETE FROM kv WHERE key = ?", stuckKey(wallet, r.txid, r.vout));
           upserted++;
         }
         continue;
@@ -74,24 +76,63 @@ export async function pollWallet(ctx: Ctx, wallet: Wallet): Promise<{ upserted: 
 /** listsinceblock returns a transaction until it has this many confirmations; then the cursor is past it. */
 const LIST_TARGET_CONFS = 3;
 
+/** At most this many gettransaction calls per poll for rows not marked stuck. */
+const REFRESH_LIMIT = 20;
+/** A stuck row is asked again once its mark is this old, at most STUCK_RETRY_LIMIT of them per poll (on top of REFRESH_LIMIT). */
+const STUCK_RETRY_SEC = 3600;
+const STUCK_RETRY_LIMIT = 2;
+/** kv marker of a receipt whose count stopped rising; value: unix time of the last answer of 0 or less. */
+const stuckKey = (wallet: Wallet, txid: string, vout: number) => `deepconf:stuck:${wallet}:${txid}:${vout}`;
+
 /**
  * After LIST_TARGET_CONFS a receipt no longer comes back from listsinceblock, so its count would freeze.
  * Escrow payouts wait for ESCROW_SPEND_CONFS (10), so those receipts are counted on with gettransaction.
  * Seen on the live testnet on 19 Dec 2026: a Kepil deposit stayed at 4 confirmations and its payout never left.
- * Only raises a count; reorgs are still handled by listsinceblock above.
+ * Rows are chosen by need, oldest first: receipts of funded deals whose payout has not left yet, so newer rows
+ * (a dust burst to a deal address) cannot push an older deposit out. A row that gettransaction reports at 0, -1
+ * or not at all (dropped, conflicted, a wallet rescan, a deep reorg) is marked and logged once, then asked again
+ * only after STUCK_RETRY_SEC; an answer above 0 clears the mark. Only raises a count; reorgs are still handled
+ * by listsinceblock above.
  */
 async function refreshDeepConfirmations(ctx: Ctx, wallet: Wallet, z: ZecdClient, batch: { txid: string; vout: number }[]): Promise<number> {
   const need = wallet === "escrow" ? ctx.cfg.ESCROW_SPEND_CONFS : LIST_TARGET_CONFS;
   if (need <= LIST_TARGET_CONFS) return 0;
+  const now = ctx.clock.now();
   const inBatch = new Set(batch.map((r) => `${r.txid}:${r.vout}`));
-  const rows = all<{ txid: string; vout: number; confirmations: number }>(ctx.db,
-    "SELECT txid, vout, confirmations FROM receipts WHERE wallet = ? AND simulated = 0 AND confirmations >= 1 AND confirmations < ? ORDER BY seen_at DESC LIMIT 20",
-    wallet, need);
+  type Row = { txid: string; vout: number; confirmations: number; deal_id: number; stuck: number };
+  const needed = `FROM receipts r
+       JOIN deals d ON d.id = r.deal_id
+       LEFT JOIN deal_payouts o ON o.deal_id = d.id
+       LEFT JOIN kv k ON k.key = 'deepconf:stuck:' || r.wallet || ':' || r.txid || ':' || r.vout
+      WHERE r.wallet = ? AND r.simulated = 0 AND r.confirmations >= 1 AND r.confirmations < ?
+        AND d.funded_zat > 0 AND d.status NOT IN ('offered', 'awaiting_payment', 'cancelled', 'expired', 'released', 'refunded')
+        AND (o.status IS NULL OR o.status IN ('pending', 'sending'))`;
+  const fresh = all<Row>(ctx.db,
+    `SELECT r.txid, r.vout, r.confirmations, r.deal_id, 0 AS stuck ${needed} AND k.key IS NULL
+      ORDER BY r.seen_at, r.txid, r.vout LIMIT ?`,
+    wallet, need, REFRESH_LIMIT);
+  // Longest-waiting marks first. A mark from an earlier build ("0", "-1", "null") reads as time 0: due at once.
+  const retry = all<Row>(ctx.db,
+    `SELECT r.txid, r.vout, r.confirmations, r.deal_id, 1 AS stuck ${needed} AND k.key IS NOT NULL AND CAST(k.value AS INTEGER) <= ?
+      ORDER BY CAST(k.value AS INTEGER), r.seen_at, r.txid, r.vout LIMIT ?`,
+    wallet, need, now - STUCK_RETRY_SEC, STUCK_RETRY_LIMIT);
   let changed = 0;
-  for (const r of rows) {
+  for (const r of [...fresh, ...retry]) {
     if (inBatch.has(`${r.txid}:${r.vout}`)) continue;
     const c = await z.txConfirmations(r.txid);
-    if (c === null || c <= r.confirmations) continue;
+    if (c === null || c <= 0) {
+      kvSet(ctx.db, stuckKey(wallet, r.txid, r.vout), String(now));
+      if (r.stuck) continue; // logged when first marked
+      run(ctx.db, "INSERT INTO events(ts, type, deal_id, data) VALUES (?, 'receipt.stuck', ?, ?)",
+        now, r.deal_id, JSON.stringify({ wallet, confirmations: r.confirmations, gettransaction: c }));
+      ctx.log.warn("escrow receipt stopped confirming; asked again hourly, check the deal", { dealId: r.deal_id, confirmations: r.confirmations, gettransaction: c });
+      continue;
+    }
+    if (r.stuck) {
+      run(ctx.db, "DELETE FROM kv WHERE key = ?", stuckKey(wallet, r.txid, r.vout));
+      ctx.log.info("escrow receipt confirming again", { dealId: r.deal_id, confirmations: c });
+    }
+    if (c <= r.confirmations) continue;
     run(ctx.db, "UPDATE receipts SET confirmations = ? WHERE wallet = ? AND txid = ? AND vout = ? AND confirmations = ?", c, wallet, r.txid, r.vout, r.confirmations);
     changed++;
   }

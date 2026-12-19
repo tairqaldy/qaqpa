@@ -9,6 +9,7 @@ import { FakeTelegram } from "@qaqpa/core/fake-telegram";
 import { createZecdClient } from "@qaqpa/core/zecd";
 import { createRates } from "@qaqpa/core/rates";
 import { createOverpay, createFakeOverpay } from "@qaqpa/core/overpay";
+import { reportForeignPayouts } from "@qaqpa/core/deals";
 import { createApp } from "./http/app.ts";
 import { seedDemo, tuneDemo } from "./demo.ts";
 import { startJobs } from "./jobs/scheduler.ts";
@@ -45,6 +46,11 @@ if (cfg.DEMO_MODE) {
   tuneDemo(ctx);
   await seedDemo(ctx);
 }
+
+// One warning when the escrow wallet holds Kepil payouts this database did not make (a reset, restored or copied
+// database on kept wallets). It never blocks the start: zecd may be slow or down, and the payout code checks each
+// found tx against its row's address and amount anyway.
+void reportForeignPayouts(ctx).catch((e) => log.warn("escrow wallet check skipped", { error: String((e as Error).message).slice(0, 200) }));
 
 const app = createApp(ctx);
 const server = serve({ fetch: app.fetch, port: cfg.API_PORT, hostname: cfg.API_HOST });

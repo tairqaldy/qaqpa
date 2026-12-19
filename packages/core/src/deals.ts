@@ -1,12 +1,12 @@
 // Kepil deals: terms, acceptance, funding, ownership checks, deadlines, DTOs. Owner: W-DEALS.
 // Spec: deals.md (state machine §6, money rules §7, data §8, interfaces §9, tests §13).
-import type { Ctx } from "./ports.ts";
+import type { Ctx, ZecdClient } from "./ports.ts";
 import type { DealAssetDTO, DealDTO, DealEventDTO, DealEventType, DealKind, DealRole, DealStatus } from "./dto.ts";
 import { AppError, enqueue, logEvent, newToken } from "./common.ts";
-import { all, kvGet, kvSet, one, run, tx } from "./db.ts";
+import { all, installTag, kvGet, kvSet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { dealFeeZat, iso, tiynToKzt, zatToTiyn, zatToZec } from "./money.ts";
 import { zip321 } from "./zip321.ts";
-import { insertSimulatedReceipt } from "./receipts.ts";
+import { insertSimulatedReceipt, pollWallet } from "./receipts.ts";
 
 export interface DealTerms {
   kind: DealKind;
@@ -30,7 +30,15 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<DealEventType>(["offered", "acc
 const CHANNEL_RE = /^@[A-Za-z0-9_]{5,32}$/;
 const LANGS = ["ru", "en", "kk"];
 const simFlag = (ctx: Ctx, dealId: number) => (ctx.escrow?.simulated || fundingReceipts(ctx, dealId).some((r) => r.simulated) ? 1 : 0);
-const memo = (id: number, suffix?: string) => (suffix ? `Kepil ${id} ${suffix}` : `Kepil ${id}`);
+const memo = (id: number) => `Kepil ${id}`; // the buyer's deposit memo; deposits are matched by address, never by memo
+/**
+ * Payout memo: what the receiver reads ("Kepil 7 release") plus this install's tag, "Kepil 7 release #a1b2c3", unique in
+ * a wallet kept across database resets. ASCII only, like the memos already checked on testnet, so the lookup by memoStr
+ * does not depend on how zecd decodes other UTF-8.
+ */
+const payoutMemo = (ctx: Ctx, id: number, kind: "release" | "refund") => `Kepil ${id} ${kind} #${installTag(ctx.db)}`;
+/** Recognises payout memos, the tagged ones and the older untagged ones ("Kepil 1 release"). */
+const PAYOUT_MEMO_RE = /^Kepil (\d+) (release|refund|surplus)( #[0-9a-f]+)?$/;
 const marks = (n: number) => Array(n).fill("?").join(",");
 
 // ---------------------------------------------------------------- small helpers
@@ -261,7 +269,7 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
   const now = ctx.clock.now();
   const sellerToken = newToken(), buyerToken = newToken(), inviteCode = newToken();
   for (let attempt = 0; attempt < 3; attempt++) {
-    const idx = nextIndex(ctx);
+    const idx = await nextIndex(ctx);
     const addr = await escrow.addressAt(idx);
     try {
       const id = tx(ctx.db, () => {
@@ -287,9 +295,11 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
   throw new AppError("unavailable", "Try again");
 }
 
-function nextIndex(ctx: Ctx): number {
-  const max = one<{ m: number | null }>(ctx.db, "SELECT MAX(addr_index) AS m FROM deals")?.m ?? 0;
-  return Math.max(max + 1, ctx.cfg.ADDRESS_INDEX_OFFSET + 1);
+async function nextIndex(ctx: Ctx): Promise<number> {
+  // A database with no cursor yet reads the escrow wallet's full history first, so deposits made to an earlier
+  // database's deals are stored with no owner and lift the floor, instead of funding a new deal at the same index.
+  if (kvGet(ctx.db, "cursor:escrow") === null) await pollWallet(ctx, "escrow");
+  return nextAddressIndex(ctx.db, "escrow", ctx.cfg.ADDRESS_INDEX_OFFSET);
 }
 
 export function dealByToken(ctx: Ctx, token: string): { deal: DealRow; role: DealRole } | null {
@@ -545,7 +555,7 @@ function startRefund(ctx: Ctx, d: DealRow): boolean {
   }
   if (!moveStatus(ctx, cur.id, [cur.status], "refunding")) return false;
   run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'refund', ?, ?, 0, ?, 'pending', ?, ?)",
-    cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), simFlag(ctx, cur.id), now);
+    cur.id, cur.buyer_refund_ua, amount, payoutMemo(ctx, cur.id, "refund"), simFlag(ctx, cur.id), now);
   return true;
 }
 
@@ -707,7 +717,7 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       const surplus = cur.funded_zat - cur.price_zat;
       if (!moveStatus(ctx, cur.id, ["verified"], "releasing")) return;
       run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_to_ua, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'release', ?, ?, ?, ?, ?, 'pending', ?, ?)",
-        cur.id, cur.seller_payout_ua, cur.price_zat - cur.fee_zat, surplus > 0 ? cur.buyer_refund_ua : null, surplus > 0 ? surplus : 0, memo(cur.id, "release"),
+        cur.id, cur.seller_payout_ua, cur.price_zat - cur.fee_zat, surplus > 0 ? cur.buyer_refund_ua : null, surplus > 0 ? surplus : 0, payoutMemo(ctx, cur.id, "release"),
         simFlag(ctx, cur.id), ctx.clock.now());
     });
   }
@@ -718,7 +728,7 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       const amount = cur.funded_zat - ctx.cfg.ESCROW_NETWORK_FEE_ZAT;
       if (!cur.buyer_refund_ua || amount <= 0) { ctx.log.error("refunding deal has nothing to send", { dealId: cur.id }); return; }
       run(ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, surplus_zat, memo, status, simulated, created_at) VALUES (?, 'refund', ?, ?, 0, ?, 'pending', ?, ?)",
-        cur.id, cur.buyer_refund_ua, amount, memo(cur.id, "refund"), simFlag(ctx, cur.id), ctx.clock.now());
+        cur.id, cur.buyer_refund_ua, amount, payoutMemo(ctx, cur.id, "refund"), simFlag(ctx, cur.id), ctx.clock.now());
     });
   }
 
@@ -726,8 +736,8 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
   const now0 = ctx.clock.now();
   for (const r of all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts WHERE status = 'sending' AND opid IS NULL AND txid IS NULL")) {
     try {
-      const found = await escrow.sentTxWithMemo(r.memo);
-      if (found) { markSent(ctx, r, found); continue; }
+      const found = await findPayoutTx(escrow, r);
+      if (found) { takeFound(ctx, r, found); continue; }
       const claimed = Number(kvGet(ctx.db, `payout:claim:${r.deal_id}`) ?? 0);
       if (claimed === 0) { kvSet(ctx.db, `payout:claim:${r.deal_id}`, String(now0)); continue; }
       if (now0 - claimed >= UNKNOWN_AFTER_SEC) failUnknown(ctx, r.deal_id);
@@ -744,8 +754,8 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
     try {
       if (Number(kvGet(ctx.db, `payout:retry:${r.deal_id}`) ?? 0) > ctx.clock.now()) continue;
       // Crash safety: the wallet may already hold the transaction.
-      const already = await escrow.sentTxWithMemo(r.memo);
-      if (already) { markSent(ctx, r, already); continue; }
+      const already = await findPayoutTx(escrow, r);
+      if (already) { takeFound(ctx, r, already); continue; }
       const confs = fundingReceipts(ctx, r.deal_id).map((x) => x.confirmations);
       if (confs.length === 0 || Math.min(...confs) < ctx.cfg.ESCROW_SPEND_CONFS) continue;
       const total = r.zat + r.surplus_zat;
@@ -758,10 +768,10 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
         return c;
       });
       if (!claimed) continue;
-      const again = await escrow.sentTxWithMemo(r.memo);
-      if (again) { markSent(ctx, r, again); continue; }
+      const again = await findPayoutTx(escrow, r);
+      if (again) { takeFound(ctx, r, again); continue; }
       const outputs = [{ address: r.to_ua, zat: r.zat, memo: r.memo }];
-      if (r.surplus_zat > 0 && r.surplus_to_ua) outputs.push({ address: r.surplus_to_ua, zat: r.surplus_zat, memo: memo(r.deal_id, "surplus") });
+      if (r.surplus_zat > 0 && r.surplus_to_ua) outputs.push({ address: r.surplus_to_ua, zat: r.surplus_zat, memo: r.memo.replace(" release", " surplus") });
       let opid: string;
       try {
         opid = (await escrow.sendMany(outputs)).opid;
@@ -793,8 +803,8 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
         markSent(ctx, r, res.txid);
       } else if (res.status === "failed" && /^unknown (operation|opid)/.test(res.error ?? "")) {
         // zecd forgot the operation (restart): the tx may still exist.
-        const found = await escrow.sentTxWithMemo(r.memo);
-        if (found) { markSent(ctx, r, found); continue; }
+        const found = await findPayoutTx(escrow, r);
+        if (found) { takeFound(ctx, r, found); continue; }
         const first = Number(kvGet(ctx.db, `payout:unknown:${r.deal_id}`) ?? 0);
         if (first === 0) kvSet(ctx.db, `payout:unknown:${r.deal_id}`, String(ctx.clock.now()));
         else if (ctx.clock.now() - first >= UNKNOWN_AFTER_SEC) failUnknown(ctx, r.deal_id);
@@ -836,6 +846,37 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
   }
 }
 
+/**
+ * The wallet's tx for a payout row, found by its memo (restart safety). The memo alone is no proof: a wallet kept
+ * across a database reset, or a restored backup, holds other rows' memos, so the note must also pay this row's
+ * address and amount where zecd reports them. zecd lists the one receiver it paid, so a multi-receiver to_ua is
+ * compared through its receivers. `clash`: notes with this memo exist, none of them pays this row's address and amount.
+ */
+async function findPayoutTx(escrow: ZecdClient, r: PayoutRow): Promise<{ txid: string; clash: boolean } | null> {
+  const txid = await escrow.sentTxWithMemo(r.memo);
+  if (!txid) return null;
+  const notes = (await escrow.sentNotes()).filter((n) => n.memo === r.memo);
+  if (notes.length === 0) return { txid, clash: false }; // no detail listed at all: the memo is all the wallet says
+  const forms = notes.some((n) => n.address !== null && n.address !== r.to_ua) ? await escrow.receiversOf(r.to_ua) : [r.to_ua];
+  const ours = notes.find((n) => (n.address === null || forms.includes(n.address)) && (n.zat === null || n.zat === r.zat));
+  return ours ? { txid: ours.txid, clash: false } : { txid: notes[0]!.txid, clash: true };
+}
+
+/**
+ * Ours: sent. A clash: failed for the operator, neither sent nor marked sent. Sending is not provably safe there:
+ * if zecd wrote the recipient in a form we could not match, the payout may well be ours, and a second send pays twice.
+ */
+function takeFound(ctx: Ctx, r: PayoutRow, f: { txid: string; clash: boolean }): void {
+  if (!f.clash) { markSent(ctx, r, f.txid); return; }
+  tx(ctx.db, () => {
+    const err = `memo clash: wallet tx ${f.txid} carries this memo but pays another address or amount; check the wallet`;
+    if (run(ctx.db, "UPDATE deal_payouts SET status = 'failed', error = ? WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", err.slice(0, 200), r.deal_id).changes === 1) {
+      logEvent(ctx, { type: "payout_failed", dealId: r.deal_id, data: { note: "memo clash" } });
+    }
+  });
+  ctx.log.error("payout memo is on a wallet tx that pays someone else, operator action needed", { dealId: r.deal_id, txid: f.txid });
+}
+
 function markSent(ctx: Ctx, r: PayoutRow, txid: string): void {
   tx(ctx.db, () => {
     if (run(ctx.db, "UPDATE deal_payouts SET txid = ?, status = 'sent', error = NULL WHERE deal_id = ? AND status IN ('pending','sending') AND txid IS NULL", txid, r.deal_id).changes !== 1) return;
@@ -850,6 +891,30 @@ function failUnknown(ctx: Ctx, dealId: number): void {
     if (r.changes === 1) logEvent(ctx, { type: "payout_failed", dealId, data: { note: "outcome unknown" } });
   });
   ctx.log.error("payout outcome unknown, operator action needed", { dealId });
+}
+
+/**
+ * Startup check: Kepil payouts in the escrow wallet that this database did not make. A send is ours when one of our
+ * payout rows holds its memo (a surplus note carries its release row's memo with "surplus"); every row is written
+ * before its send, so anything else comes from another database on this wallet: one warning with the deal ids.
+ */
+export async function reportForeignPayouts(ctx: Ctx): Promise<number[]> {
+  if (!ctx.escrow) return [];
+  const ids = new Set<number>();
+  for (const n of await ctx.escrow.sentNotes()) {
+    const m = PAYOUT_MEMO_RE.exec(n.memo ?? "");
+    if (!m) continue;
+    const id = Number(m[1]);
+    const rowMemo = `Kepil ${id} ${m[2] === "surplus" ? "release" : m[2]}${m[3] ?? ""}`;
+    if (one(ctx.db, "SELECT 1 AS x FROM deal_payouts WHERE deal_id = ? AND memo = ?", id, rowMemo) === undefined) ids.add(id);
+  }
+  const list = [...ids].sort((a, b) => a - b);
+  if (list.length > 0) {
+    ctx.log.warn("the escrow wallet holds Kepil payouts this database did not make: the database was reset (or restored, or copied) " +
+      "while the wallets were kept. New payout memos carry this install's tag and each found tx must pay its row's address and amount; " +
+      "check those old deals by hand", { dealIds: list.slice(0, 50), tag: installTag(ctx.db) });
+  }
+  return list;
 }
 
 // ---------------------------------------------------------------- demo and admin

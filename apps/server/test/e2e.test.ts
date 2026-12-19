@@ -84,7 +84,7 @@ describe("demo end to end", () => {
     seller = (await w.call("GET", `/api/deals/${sellerToken}`)).json;
     expect(seller.status).toBe("released");
     expect(seller.payout?.txid).toBeTruthy();
-    const releases = w.escrow.sent.filter((s) => s.outputs.some((o) => o.memo?.endsWith("release")));
+    const releases = w.escrow.sent.filter((s) => s.outputs.some((o) => / release #[0-9a-f]+$/.test(o.memo ?? "")));
     expect(releases).toHaveLength(1);
   });
 
@@ -131,7 +131,7 @@ describe("demo end to end", () => {
     await handleDealCallback(w.ctx, { ...BUYER, data: `d:rcv:${buyerToken}` });
     for (let i = 0; i < 4; i++) { w.escrow.mine(1); w.clock.advance(6); await w.runJobs(2); }
     expect((await w.call("GET", `/api/deals/${sellerToken}`)).json.status).toBe("released");
-    expect(w.escrow.sent.filter((x) => x.outputs.some((o) => o.memo === `Kepil ${deal.id} release`))).toHaveLength(1);
+    expect(w.escrow.sent.filter((x) => x.outputs.some((o) => (o.memo ?? "").startsWith(`Kepil ${deal.id} release #`)))).toHaveLength(1);
   });
 
   it("bot: join request → checkout DM → payment → request approved and welcome DM, exactly once", async () => {

@@ -1,6 +1,6 @@
 // In-memory zecd for DEMO_MODE (no ZECD_URL) and tests. Simulated: every txid starts with "sim-".
 import { createHash, randomBytes } from "node:crypto";
-import type { ZecdClient, ZecdReceive, ZecdSendOutput } from "./ports.ts";
+import type { ZecdClient, ZecdReceive, ZecdSendOutput, ZecdSentNote } from "./ports.ts";
 
 const BECH = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
@@ -75,6 +75,12 @@ export class MemZecd implements ZecdClient {
   async sentTxWithMemo(memo: string) {
     return this.sent.find((s) => s.outputs.some((o) => o.memo === memo))?.txid ?? null;
   }
+
+  async sentNotes(): Promise<ZecdSentNote[]> {
+    return this.sent.flatMap((s) => s.outputs.map((o) => ({ txid: s.txid, memo: o.memo || null, address: o.address, zat: o.zat })));
+  }
+
+  async receiversOf(address: string) { return [address]; } // fake addresses have no receivers to split
 
   async spendableZat() { return this.balanceZat; }
 

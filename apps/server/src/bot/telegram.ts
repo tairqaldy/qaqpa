@@ -73,12 +73,13 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
 
 /** Telegram answers 400 to an inline button whose URL is localhost or a loopback address, and the whole
  * message is lost (seen live on 19 Dec 2026: a Kepil share message with PUBLIC_BASE_URL=http://localhost:3100).
+ * The same goes for plain http and private hosts (http://homeserver:3100, a Tailscale 100.x address).
  * Such buttons become a line of text instead, unless the text already holds that link. */
 export function moveLocalLinksToText(rows: TgButton[][], text: string, html: boolean): { buttons: TgButton[][]; body: string } {
   const lines: string[] = [];
   const buttons = rows
     .map((row) => row.filter((b) => {
-      if (!b.url || !isLocalUrl(b.url)) return true;
+      if (!b.url || !isRefusedButtonUrl(b.url)) return true;
       if (!text.includes(b.url)) lines.push(`${b.text}: ${html ? b.url.replace(/&/g, "&amp;") : b.url}`);
       return false;
     }))
@@ -86,11 +87,25 @@ export function moveLocalLinksToText(rows: TgButton[][], text: string, html: boo
   return { buttons, body: lines.length ? `${text}\n\n${lines.join("\n")}` : text };
 }
 
-export function isLocalUrl(url: string): boolean {
-  try {
-    const h = new URL(url).hostname.toLowerCase();
-    return h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0" || h === "[::1]" || /^127\./.test(h);
-  } catch { return true; }
+const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa"];
+
+/** True unless the URL is https on a public host name: Telegram refuses the rest as button URLs. */
+export function isRefusedButtonUrl(url: string): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return true; }
+  if (u.protocol !== "https:") return true;
+  const h = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (h.startsWith("[")) return true; // IPv6 literal
+  if (!h.includes(".")) return true;  // bare name: localhost, homeserver
+  if (PRIVATE_SUFFIXES.some((s) => h.endsWith(s))) return true;
+  const ip = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (!ip) return false;
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127)  // CGNAT, Tailscale
+    || (a === 169 && b === 254)            // link-local
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168);
 }
 
 function toInline(b: TgButton) {
