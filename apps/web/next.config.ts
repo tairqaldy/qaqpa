@@ -65,6 +65,24 @@ const securityHeaders = [
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]),
 ];
 
+/**
+ * The Telegram Mini App, /tg (.loop/web/miniapp-spec.md §2.1, §5.5): the same headers, except that Telegram's
+ * SDK script may load from telegram.org and Telegram Web may frame the page (CSP frame-ancestors; no
+ * X-Frame-Options, which can't name an origin). The native Telegram apps use a webview, not a frame.
+ */
+const tgCsp = csp
+  .split("; ")
+  .map((d) => {
+    if (d.startsWith("script-src ")) return `script-src 'self' 'unsafe-inline' https://telegram.org${isDev ? " 'unsafe-eval'" : ""}`;
+    if (d.startsWith("frame-ancestors ")) return "frame-ancestors 'self' https://web.telegram.org";
+    return d;
+  })
+  .join("; ");
+
+const tgHeaders = securityHeaders
+  .filter((h) => h.key !== "X-Frame-Options")
+  .map((h) => (h.key === "Content-Security-Policy" ? { key: h.key, value: tgCsp } : h));
+
 const nextConfig: NextConfig = {
   // The "N" badge in dev would show up in screenshots and the demo video.
   devIndicators: false,
@@ -74,7 +92,12 @@ const nextConfig: NextConfig = {
   // would reach /api/admin, /api/demo and POST routes through the /api rewrite past the edge rules (WEB-1).
   images: { unoptimized: true },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      // Every path but /tg and /tg/…: /tgx and /styleguide/tg still get the strict rule.
+      { source: "/:path((?!tg(?:/|$)).*)", headers: securityHeaders },
+      { source: "/tg", headers: tgHeaders },
+      { source: "/tg/:path*", headers: tgHeaders },
+    ];
   },
   async rewrites() {
     return useMocks === "1" ? [] : [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];

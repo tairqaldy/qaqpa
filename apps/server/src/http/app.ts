@@ -19,6 +19,7 @@ import * as reports from "@qaqpa/core/reports";
 import { creditsAdmin } from "@qaqpa/core/credits";
 import { dealAiCosts } from "@qaqpa/core/terms";
 import { openDemoDeal } from "../demo.ts";
+import { mountMiniApp } from "./miniapp-routes.ts";
 
 const fail = (code: ConstructorParameters<typeof AppError>[0], message: string) => new AppError(code, message);
 const err = (code: string, message: string) => ({ error: { code, message } });
@@ -446,6 +447,11 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     else deals.resolveDispute(ctx, id, b.action);
     return c.json(adminDeals().find((d) => d.id === id) ?? { id });
   });
+
+  // ------------------------------------------------------------ Telegram Mini App (/api/tg/*, miniapp-routes.ts)
+  // Signed in with Telegram's initData on every request. The body limit and no-store header above apply; the shared
+  // 30/min POST bucket does not (sharedPostExempt): the routes limit POSTs per Telegram account.
+  mountMiniApp(app, ctx, { ipOf });
 
   return app;
 }
