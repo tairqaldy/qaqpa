@@ -29,7 +29,7 @@ export const content = defineDict({
     how: {
       label: "How it works",
       title: "Three jobs, one gate",
-      lead: "Qaqpa sells passes to private Telegram channels, holds money for safe deals (Kepil) and explains a creator's income (Esep). Every payment is shielded ZEC on Zcash testnet.",
+      lead: "Qaqpa sells passes to private Telegram channels, holds money for safe deals (Kepil) and explains a creator's income (Esep). Payments go to shielded ZEC addresses on Zcash testnet; the chain hides who paid and how much when you pay from a shielded balance.",
       jump: { pass: "Passes", deal: "Kepil deals", esep: "Esep", timing: "Timings" },
       holder: "Who holds the money",
       lanesLabel: "Where the money is at each step",
@@ -43,7 +43,7 @@ export const content = defineDict({
         lanes: { you: "Your wallet", creator: "Creator's wallet" },
         steps: {
           ask: { title: "Ask to join", body: "Tap Request to join on the channel's invite link. The bot sends you the price in tenge.", time: "Right away" },
-          pay: { title: "Scan and pay", body: "The bot or your pass page shows the exact ZEC amount and an address made only for your pass. Pay from the shielded balance of a wallet such as Zodl (formerly Zashi) or Zingo.", time: "Price fixed for 30 min" },
+          pay: { title: "Scan and pay", body: "The bot or your pass page shows the exact ZEC amount and an address made only for your pass. Pay from the shielded balance of a testnet wallet such as Zingo, Zkool or Vizor.", time: "Price fixed for 30 min" },
           seen: { title: "Payment seen", body: "The server checks the wallet every 10 seconds. At 0 confirmations the payment is on its way but not in a block yet, and the bot says it has seen it. Access is not given yet.", time: "About 10 s after you send" },
           in: { title: "You're in", body: "At 1 confirmation the bot approves your join request and tells you when the pass ends.", time: "Next block" },
           renew: { title: "Renew or leave", body: "Renew from the same page. After the end date you keep access for the grace period, then the bot removes you. Pay again to come back.", time: "30 days, then 2 days of grace" },
@@ -51,8 +51,8 @@ export const content = defineDict({
         note: "Payments are matched by the address they arrive at, not by the memo, so nobody can pay for the wrong pass by typing someone else's memo.",
         sees: {
           chain: "That a shielded payment happened. Not who, to whom or how much, when you pay from a shielded balance.",
-          telegram: "The bot chat: the price, the exact amount and the pay address.",
-          creator: "Pass numbers, amounts and dates. Never your wallet.",
+          telegram: "That you joined, and the bot chat: the price, the exact amount, the pay address and when the payment was seen.",
+          creator: "Pass numbers, amounts and dates. Not your wallet, when you pay from a shielded balance.",
         },
       },
       deal: {
@@ -131,7 +131,7 @@ export const content = defineDict({
             links: "Your pass and deal links (they are keys)",
             end: "The pass end date",
           },
-          never: { wallet: "Which wallet paid" },
+          never: { wallet: "Which wallet paid (from a shielded balance)" },
         },
         creator: {
           name: "The creator's dashboard",
@@ -152,7 +152,7 @@ export const content = defineDict({
         },
         ai: {
           name: "The AI accountant",
-          summary: "Esep reports and deal drafts, through Overpay.",
+          summary: "Esep reports and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data.",
           sees: { rows: "Payment rows: date, ZEC, tenge", plan: "Plan names (your channel's title)", totals: "Period totals", text: "The text you type for a deal" },
           never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", pass: "Pass numbers" },
         },
@@ -184,13 +184,13 @@ export const content = defineDict({
       },
       forget: {
         title: "Deleting your data",
-        body: "Not built yet. Your Telegram account is removed from a pass automatically when the pass ends, or 30 days after the last activity if it was never paid. To have it removed sooner, open an issue without your link and the operator clears it.",
+        body: "On your pass page, Delete my data forgets your Telegram account, the link and your payment memos at once. It works once the pass gives no access: while a pass is active or in grace, its Telegram account stays until the pass ends, then it is cleared on its own. A pass that was never paid is cleared 30 days after the last activity. For a deal, open an issue without your link and the operator clears it.",
         cta: "Open an issue",
       },
       limits: {
         title: "What we can't protect",
         items: {
-          telegram: "Telegram knows who joined which channel and sees the amounts in the bot chat.",
+          telegram: "Telegram knows who joined which channel and sees the amounts in the bot chat. The bot lets you in right after your payment's first confirmation, so someone who watches both the channel and the chain could match the times.",
           operator: "The Kepil operator can see every deal and holds the money while it is open.",
           creator: "The creator owns the channel in Telegram, so they see who is a member. Their own wallet shows each payment's amount and memo.",
           testnet: "Testnet only: tenge figures use real rates but describe test coins.",
@@ -374,7 +374,7 @@ export const content = defineDict({
     how: {
       label: "Как это работает",
       title: "Три задачи, один вход",
-      lead: "Qaqpa продаёт пропуска в закрытые Telegram-каналы, держит деньги в безопасных сделках (Kepil) и объясняет доход автора (Esep). Все платежи идут в экранированных ZEC в тестовой сети Zcash.",
+      lead: "Qaqpa продаёт пропуска в закрытые Telegram-каналы, держит деньги в безопасных сделках (Kepil) и объясняет доход автора (Esep). Платежи идут на экранированные адреса ZEC в тестовой сети Zcash; если платить с экранированного баланса, блокчейн не показывает, кто заплатил и сколько.",
       jump: { pass: "Пропуска", deal: "Сделки Kepil", esep: "Esep", timing: "Сроки" },
       holder: "У кого деньги",
       lanesLabel: "Где деньги на каждом шаге",
@@ -388,7 +388,7 @@ export const content = defineDict({
         lanes: { you: "Ваш кошелёк", creator: "Кошелёк автора" },
         steps: {
           ask: { title: "Подать заявку", body: "Нажмите «Подать заявку» по ссылке-приглашению канала. Бот пришлёт цену в тенге.", time: "Сразу" },
-          pay: { title: "Оплатить по QR-коду", body: "Бот или страница пропуска покажут точную сумму в ZEC и адрес только для вашего пропуска. Платите с экранированного баланса кошелька, например Zodl (бывший Zashi) или Zingo.", time: "Сумма зафиксирована на 30 мин" },
+          pay: { title: "Оплатить по QR-коду", body: "Бот или страница пропуска покажут точную сумму в ZEC и адрес только для вашего пропуска. Платите с экранированного баланса кошелька тестовой сети, например Zingo, Zkool или Vizor.", time: "Сумма зафиксирована на 30 мин" },
           seen: { title: "Платёж замечен", body: "Сервер проверяет кошелёк каждые 10 секунд. При 0 подтверждений платёж уже в пути, но ещё не в блоке, и бот пишет, что видит его. Доступ пока не выдаётся.", time: "Примерно через 10 с после отправки" },
           in: { title: "Вы в канале", body: "При 1 подтверждении бот одобряет заявку и сообщает, когда закончится пропуск.", time: "Следующий блок" },
           renew: { title: "Продлить или уйти", body: "Продлевайте на той же странице. После даты окончания доступ сохраняется на льготный период, затем бот вас удаляет. Оплатите снова, чтобы вернуться.", time: "30 дней, затем 2 дня льготы" },
@@ -396,8 +396,8 @@ export const content = defineDict({
         note: "Платёж сопоставляется по адресу, на который он пришёл, а не по мемо. Поэтому никто не оплатит чужой пропуск, вписав чужое мемо.",
         sees: {
           chain: "Что был экранированный платёж. Не кто, кому и сколько, если вы платите с экранированного баланса.",
-          telegram: "Чат с ботом: цену, точную сумму и адрес оплаты.",
-          creator: "Номера пропусков, суммы и даты. Никогда ваш кошелёк.",
+          telegram: "Что вы вступили, и чат с ботом: цену, точную сумму, адрес оплаты и когда платёж замечен.",
+          creator: "Номера пропусков, суммы и даты. Не ваш кошелёк, если вы платите с экранированного баланса.",
         },
       },
       deal: {
@@ -476,7 +476,7 @@ export const content = defineDict({
             links: "Ссылки на ваш пропуск и сделку (это ключи)",
             end: "Дату окончания пропуска",
           },
-          never: { wallet: "С какого кошелька заплатили" },
+          never: { wallet: "С какого кошелька заплатили (с экранированного баланса)" },
         },
         creator: {
           name: "Панель автора",
@@ -497,7 +497,7 @@ export const content = defineDict({
         },
         ai: {
           name: "ИИ-бухгалтер",
-          summary: "Отчёты Esep и черновики сделок, через Overpay.",
+          summary: "Отчёты Esep и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini).",
           sees: { rows: "Строки платежей: дата, ZEC, тенге", plan: "Названия планов (название вашего канала)", totals: "Итоги периода", text: "Текст, который вы пишете для сделки" },
           never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", pass: "Номера пропусков" },
         },
@@ -529,13 +529,13 @@ export const content = defineDict({
       },
       forget: {
         title: "Удаление данных",
-        body: "Пока не сделано. Telegram-аккаунт удаляется из пропуска автоматически, когда пропуск заканчивается, или через 30 дней после последнего действия, если его не оплатили. Чтобы удалить раньше, откройте issue без ссылки, и оператор удалит вручную.",
+        body: "На странице пропуска кнопка «Delete my data» сразу стирает ваш Telegram-аккаунт, ссылку и мемо ваших платежей. Это работает, когда пропуск уже не даёт доступа: пока пропуск активен или в льготном периоде, Telegram-аккаунт хранится до его окончания и потом удаляется сам. Пропуск, который так и не оплатили, очищается через 30 дней после последнего действия. Для сделки откройте issue без ссылки, и оператор удалит данные вручную.",
         cta: "Открыть issue",
       },
       limits: {
         title: "Что мы не можем защитить",
         items: {
-          telegram: "Telegram знает, кто в какой канал вступил, и видит суммы в чате с ботом.",
+          telegram: "Telegram знает, кто в какой канал вступил, и видит суммы в чате с ботом. Бот впускает вас сразу после первого подтверждения платежа, поэтому тот, кто следит и за каналом, и за блокчейном, может сопоставить время.",
           operator: "Оператор Kepil видит каждую сделку и держит деньги, пока она открыта.",
           creator: "Автор владеет каналом в Telegram и видит, кто в нём состоит. Его собственный кошелёк показывает сумму и мемо каждого платежа.",
           testnet: "Только тестовая сеть: суммы в тенге считаются по реальным курсам, но описывают тестовые монеты.",

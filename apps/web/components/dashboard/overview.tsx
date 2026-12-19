@@ -68,7 +68,7 @@ export function Overview() {
           value={unit === "kzt" ? formatKzt(s.dealFees.kzt) : `${formatZec(s.dealFees.zec)} ZEC`}
           sub={unit === "kzt" ? `${formatZec(s.dealFees.zec)} ZEC` : formatKzt(s.dealFees.kzt)}
         />
-        <Tile label="AI spend vs revenue" value={`${s.aiShareOfRevenuePct.toLocaleString("ru-KZ")}%`} sub={`$${(s.aiSpendCents / 100).toFixed(2)} on Overpay, paid in ZEC`}>
+        <Tile label="AI spend vs revenue" value={`${s.aiShareOfRevenuePct.toLocaleString("ru-KZ")}%`} sub={`$${(s.aiSpendCents / 100).toFixed(2)} in Overpay credits`}>
           <div
             className="h-1.5 overflow-hidden rounded-full bg-stroke"
             role="meter"

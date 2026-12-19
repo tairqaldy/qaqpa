@@ -10,12 +10,12 @@ import { USE_MOCKS } from "@/lib/config";
 
 /** spec/architecture.md §6 and deals.md §11, condensed for people. */
 const WHO_SEES = [
-  { who: "The blockchain", sees: "That a shielded transaction happened, and its fee", never: "Sender, receiver, amount, memo" },
-  { who: "Telegram", sees: "Channel membership and the bot's messages", never: "Anything about the payment" },
-  { who: "The creator", sees: "Pass numbers, amounts and dates, totals in ZEC and ₸", never: "Your wallet, address, balance or other payments" },
-  { who: "The AI accountant", sees: "Dates, plans and amounts for the chosen period", never: "Addresses, txids, Telegram ids, memos" },
+  { who: "The blockchain", sees: "That a shielded transaction happened, and its fee. A payment from a transparent address also shows that address and the amount", never: "Receiver and memo. Sender and amount too, when you pay from a shielded balance" },
+  { who: "Telegram", sees: "Channel membership and the bot's messages: amounts, the pass address, payout transaction ids", never: "Your wallet or its balance, when you pay from a shielded balance" },
+  { who: "The creator", sees: "Who is in the channel; pass numbers, amounts and dates; totals in ZEC and ₸", never: "Your wallet, balance or other payments, when you pay from a shielded balance" },
+  { who: "The AI accountant (Overpay and its model)", sees: "Dates, plan names, amounts and totals for the chosen period; the text you type for a deal", never: "Addresses, txids, Telegram ids, memos, pass numbers" },
   { who: "Each side of a deal", sees: "The other side's Telegram account and the deal's terms", never: "The other side's wallet or payout address" },
-  { who: "Kepil, while a deal is open", sees: "Terms, amounts, payout and refund addresses", never: "Either side's balance or wallet history" },
+  { who: "Kepil, while a deal is open", sees: "Terms, amounts, both Telegram accounts, payout and refund addresses, txids", never: "Either side's balance or wallet history" },
 ];
 
 const PARTS = [
@@ -23,7 +23,7 @@ const PARTS = [
     icon: KeyRound,
     title: "Passes",
     lead: "Paid access to a private channel.",
-    body: "Ask to join, pay one QR in shielded ZEC, and the bot lets you in. No card, no account, no KYC. Renew from the same page.",
+    body: "Ask to join, pay one QR code in ZEC from a shielded wallet, and the bot lets you in. No card, no sign-up. Renew from the same page.",
     href: "/p/demo",
     cta: "Try the checkout",
   },
@@ -39,16 +39,16 @@ const PARTS = [
     icon: FileText,
     title: "Esep",
     lead: "An AI accountant for shielded income.",
-    body: "Your income turned into a tenge ledger, a monthly report and a tax draft for your accountant. You see exactly what the AI sees, and it runs on Overpay, paid in ZEC.",
+    body: "Your income turned into a tenge ledger, a monthly report and a tax draft for your accountant. You see exactly what the AI sees. It runs through Overpay, paid for with Overpay credits.",
     href: "/dashboard/esep",
     cta: "Open a report",
   },
 ];
 
 const FAQ = [
-  ["Is this anonymous?", "Payments are shielded: the chain doesn't show who paid whom or how much. Telegram still knows who is in the channel, and the creator can prove their income. That's the point: private access, provable income."],
-  ["Do I need an account?", "No. You get a link from the bot. That link is your pass; bookmark it to renew."],
-  ["Who holds the money in a deal?", "Kepil does, in a shielded escrow wallet, until the bot confirms the transfer or the deadline passes. We say it plainly: it's custody, not a smart contract."],
+  ["Is this anonymous?", "Not fully. When you pay from a shielded balance, the chain doesn't show who paid whom or how much; a payment from a transparent address shows the sender and the amount. Telegram knows who is in the channel and sees the bot's messages, the server keeps your Telegram account while your pass runs, and the creator can prove their income."],
+  ["Do I need an account?", "No Qaqpa account: you need Telegram and a Zcash wallet. You get a link from the bot. That link is your pass; bookmark it to renew."],
+  ["Who holds the money in a deal?", "The operator's Kepil escrow wallet holds it until the handover is confirmed, the deadline passes or the operator settles a dispute. We say it plainly: it's custody, not a smart contract."],
   ["Is the tax part official?", "No. Esep gives a draft for your accountant, with the regime rules it used and the sources of every rate. There is no official guidance yet on crypto income in Kazakhstan."],
   ["Is this real money?", "This demo runs on Zcash testnet. Test coins have no value."],
 ];
@@ -122,7 +122,7 @@ export function Landing() {
         <section id="privacy" className="mx-auto grid max-w-6xl gap-6 px-4 pb-20 sm:px-6">
           <div className="grid gap-2">
             <p className="eyebrow">Who sees what</p>
-            <h2 className="font-serif text-4xl leading-none sm:text-5xl">Private by default, honest about the rest</h2>
+            <h2 className="font-serif text-4xl leading-none sm:text-5xl">What stays private, and what doesn&apos;t</h2>
           </div>
           <div className="grid gap-2">
             <div className="hidden grid-cols-[1fr_1.4fr_1.4fr] gap-4 px-5 font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase md:grid">

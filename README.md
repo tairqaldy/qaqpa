@@ -32,7 +32,7 @@ More detail: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## 3. Zcash Integration
 
-**What Zcash does here.** Every payment is shielded, on Zcash testnet. Zcash is the whole payment layer: no card, no stablecoin, no second chain.
+**What Zcash does here.** Every payment goes to a shielded address on Zcash testnet; the chain hides the sender and the amount when the payer pays from a shielded balance. Zcash is the whole payment layer: no card, no stablecoin, no second chain.
 
 **Orchard address, Ironwood pool.** Qaqpa asks zecd only for addresses with an Orchard receiver. Since the NU6.3 upgrade, money sent to an Orchard receiver lands in the Ironwood shielded pool, while the address format stays the same ([zecd documentation](https://zecd.org/)). We did not save a raw zecd response that shows the pool of our live payments, so this is the documented behaviour, not one we checked.
 
@@ -44,13 +44,13 @@ More detail: [docs/how-it-works.md](docs/how-it-works.md).
 
 Details and the reasoning: [docs/zcash.md](docs/zcash.md).
 
-**What stays private.** The chain shows that a shielded transaction happened, and its fee. It does not show the sender, the receiver, the amount or the memo. The AI sees only per-payment rows (date, plan, ZEC, tenge) and totals, never addresses, transaction ids, Telegram ids or memos. The accountant sees the income export, not who paid.
+**What stays private.** The chain shows that a shielded transaction happened, and its fee. It does not show the receiver or the memo, nor the sender and the amount when the payer pays from a shielded balance (a payment from a transparent address shows that address and the amount). The AI sees only per-payment rows (date, plan, ZEC, tenge) and totals, never addresses, transaction ids, Telegram ids or memos. The accountant sees the income export, not who paid.
 
 **Who can see what.**
 
 | Party | Sees | Does not see |
 | --- | --- | --- |
-| Anyone on the chain | A shielded transaction and its fee | Sender, receiver, amount, memo |
+| Anyone on the chain | A shielded transaction and its fee; for a payment from a transparent address, also that address and the amount | Receiver and memo; sender and amount too, when paid from a shielded balance |
 | The creator's Qaqpa server | Pass number, amount, time; the subscriber's Telegram ID from the join request until the pass expires (a never-paid pass: until 30 days after its last activity; a partially paid pass: until it is paid in full and then expires, or the operator clears it by hand; no job clears it) | The payer's wallet, address or other transactions |
 | Telegram | Channel membership and the bot's messages: exact ZEC and tenge amounts, the pass or deal address, when a payment was seen, deal prices and payout txids, and any address a user types into the chat | Which wallet sent a payment |
 | The AI model (through Overpay) | Payment rows and totals for the month; the text a user types to describe a deal | Addresses, transaction ids, Telegram ids, memos |

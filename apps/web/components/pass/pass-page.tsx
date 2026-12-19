@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { RotateCcw, Send, Trash2, Wallet } from "lucide-react";
 import type { PassDTO, PassStatus } from "@/lib/dto";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { USE_MOCKS } from "@/lib/config";
 import { usePoll } from "@/lib/use-poll";
 import { formatDate, formatDateTime, formatKzt, formatZec, periodLabel, periodOptions } from "@/lib/format";
@@ -108,7 +108,7 @@ function Checkout({ token, pass, replace, refresh }: Mutators) {
         </div>
       </GlassCard>
 
-      <PayPanel address={pass.address} zec={owed.zec} uri={uri} />
+      <PayPanel address={pass.address} zec={owed.zec} uri={uri} testnet={pass.testnet} />
 
       <PaymentStatus pass={pass} />
 
@@ -118,8 +118,8 @@ function Checkout({ token, pass, replace, refresh }: Mutators) {
         <AccordionItem value="zec" className="border-b-0">
           <AccordionTrigger className="text-ink-2">How do I get ZEC?</AccordionTrigger>
           <AccordionContent className="grid gap-2 text-[13px] text-ink-3">
-            <p>Buy ZEC on an exchange that serves Kazakhstan, then withdraw it to a shielded wallet such as Zashi or Zingo. Send from that wallet by scanning the code.</p>
-            {pass.testnet && <p>This is testnet: get free test coins from the faucet at faucet.testnet.valargroup.dev.</p>}
+            {pass.testnet && <p>This is testnet: get free test coins (TAZ) from the faucet at faucet.testnet.valargroup.dev, in a testnet wallet such as Zingo, Zkool or Vizor. They have no value.</p>}
+            <p>For real ZEC on mainnet: Qaqpa doesn&apos;t sell or exchange coins; you need ZEC in your own shielded wallet, and we found no licensed platform in Kazakhstan that lists ZEC: check your local rules.</p>
             <p>Qaqpa never asks for a card, a name or an email.</p>
           </AccordionContent>
         </AccordionItem>
@@ -130,7 +130,7 @@ function Checkout({ token, pass, replace, refresh }: Mutators) {
           </AccordionContent>
         </AccordionItem>
       </Accordion>
-      <p className="text-center text-[11.5px] text-ink-3">Shielded payment: Qaqpa sees that pass {pass.number} was paid, not who paid it.</p>
+      <p className="text-center text-[11.5px] text-ink-3">When you pay from a shielded balance, Qaqpa sees that pass {pass.number} was paid, not which wallet paid it.</p>
     </>
   );
 }
@@ -177,14 +177,14 @@ function PeriodPicker({ pass, onPick }: { pass: PassDTO; onPick: (periods: numbe
 }
 
 /** QR + copyable address and amount + wallet deep link (design.md §7: every QR has copyable text). */
-function PayPanel({ address, zec, uri, title }: { address: string; zec: string; uri: string; title?: string }) {
+function PayPanel({ address, zec, uri, title, testnet }: { address: string; zec: string; uri: string; title?: string; testnet: boolean }) {
   return (
     <GlassCard className="grid gap-3 p-4" spotlight={false}>
       {title && <p className="font-medium">{title}</p>}
       <div className="grid grid-cols-[132px_1fr] items-center gap-3.5 max-[360px]:grid-cols-1 max-[360px]:justify-items-center">
         <QrCode value={uri} label={`QR code: pay ${zec} ZEC`} className="w-[132px] p-2" />
         <div className="grid gap-1.5">
-          <span className="text-[13px] text-ink-2">Scan in Zashi or Zingo</span>
+          <span className="text-[13px] text-ink-2">{testnet ? "Pay from a testnet wallet: Zingo, Zkool or Vizor" : "Pay from the shielded balance of a Zcash wallet"}</span>
           <span className="text-xs text-ink-3">The code holds the address, the amount and the memo. The same details are below as text.</span>
         </div>
       </div>
@@ -260,7 +260,7 @@ function YoureIn({ pass }: { pass: PassDTO }) {
       </div>
       <OpenTelegram url={pass.telegramUrl} />
       <PassCard pass={pass} />
-      <Note>Bookmark this page: it is your pass. To renew, pay the same address again from here. We don&apos;t store your name or wallet.</Note>
+      <Note>Bookmark this page: it is your pass. To renew, pay the same address again from here. Qaqpa keeps your Telegram account linked to the pass while the pass gives access; it doesn&apos;t store your name or wallet.</Note>
       <button type="button" onClick={() => setReplay((r) => r + 1)} className="justify-self-center text-[13px] text-ink-2 underline underline-offset-4">
         Replay the gate
       </button>
@@ -405,7 +405,7 @@ function ForgetMe({ token }: { token: string }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Delete your data?</AlertDialogTitle>
           <AlertDialogDescription>
-            Qaqpa forgets your Telegram account and this link. The creator keeps the payment amounts and dates for their books, with no name attached. You lose access when the pass ends and can&apos;t renew from this page.
+            Qaqpa forgets your Telegram account, this link and your payment memos. The creator keeps the amounts, dates and transaction IDs for their books, with no name attached. The bot&apos;s messages already in your chat stay. This works once the pass gives no access; while it is active or in grace, Qaqpa needs your Telegram account to remove you when it ends (a lifetime pass keeps it while it is active).
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -416,8 +416,8 @@ function ForgetMe({ token }: { token: string }) {
               try {
                 await api.forgetPass(token);
                 setDone(true);
-              } catch {
-                toast.error("Couldn't delete right now. Try again later.");
+              } catch (e) {
+                toast.error(e instanceof ApiError && e.code === "conflict" ? e.message : "Couldn't delete right now. Try again later.");
               }
             }}
           >

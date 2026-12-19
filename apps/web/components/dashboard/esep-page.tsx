@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Download, Eye, Printer, Sparkles, TriangleAlert, Info } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { EsepRun } from "@/lib/view-types";
 import { FIXED_NOTES, LANGS, PRINT_KEY, REGIMES, periodOptions, type EsepParams } from "@/lib/esep";
 import { formatKzt } from "@/lib/format";
@@ -41,8 +41,9 @@ export function EsepPage() {
     setRunning(true);
     try {
       setRun({ key, run: await api.admin.esepReport(params) });
-    } catch {
-      toast.error("Esep couldn't make the report. Your credits were not charged twice; try again.");
+    } catch (e) {
+      // AppError messages (e.g. "AI credits are empty") are written for people; an unhandled 500 is not.
+      toast.error(e instanceof ApiError && e.status !== 500 ? e.message : "Esep couldn't make the report. Try again in a moment.");
     } finally {
       setRunning(false);
     }
@@ -137,7 +138,7 @@ export function EsepPage() {
               <Skeleton className="h-9 w-3/4" />
               <Skeleton className="h-20" />
               <Skeleton className="h-28" />
-              <p className="text-sm text-ink-2">Esep is reading the payload. One call, about 2 cents, paid from Overpay credits.</p>
+              <p className="text-sm text-ink-2">Esep is reading the payload. Up to 2 calls of at most 5 US cents each (our live reports cost 0.6 to 1.3 cents), paid from Overpay credits.</p>
             </GlassCard>
           ) : current ? (
             <ReportCard run={current} />
@@ -195,7 +196,7 @@ export function ReportCard({ run, paper = false }: { run: EsepRun; paper?: boole
       {r.flags.length > 0 && (
         <ul className="grid gap-2">
           {r.flags.map((f) => (
-            <li key={f.text} className={cn("flex gap-2 rounded-xl px-3 py-2.5 text-[13.5px]", f.level === "warn" ? (paper ? "border border-amber-600 bg-amber-50 text-amber-900" : "border border-warn/50 bg-warn/10 text-warn") : paper ? "border border-neutral-300" : "border border-stroke")}>
+            <li key={f.text} className={cn("flex gap-2 rounded-xl px-3 py-2.5 text-[13.5px]", f.level === "warn" ? (paper ? "border border-neutral-900 font-medium text-neutral-900" : "border border-stroke-strong bg-glass-strong text-ink") : paper ? "border border-neutral-300" : "border border-stroke")}>
               {f.level === "warn" ? <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> : <Info className="mt-0.5 size-4 shrink-0" aria-hidden />}
               {f.text}
             </li>
@@ -216,7 +217,7 @@ export function ReportCard({ run, paper = false }: { run: EsepRun; paper?: boole
         <p>
           {run.simulated
             ? "Written by a simulated AI (no Overpay key set): no credits were spent."
-            : `Written through Overpay · cost $${(run.costCents / 100).toFixed(2)}, paid in ZEC`}
+            : `Written through Overpay · cost $${(run.costCents / 100).toFixed(2)}, paid from Overpay credits`}
         </p>
       </div>
     </>
