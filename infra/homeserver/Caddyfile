@@ -11,13 +11,14 @@
 		trusted_proxies_strict
 		client_ip_headers X-Forwarded-For
 	}
-	# Caddy's error entries carry the whole request (URI and headers). Pass and deal tokens ride in paths and in
-	# Referer, so the default logger drops both, the same as the access log below.
+	# Caddy's error entries carry the whole request (URI, headers, client IP). Pass and deal tokens ride in paths and
+	# in Referer, so the default logger drops them, and the visitor's IP too, the same as the access log below.
 	log default {
 		output stdout
 		format filter {
 			request>uri delete
 			request>headers delete
+			request>client_ip delete
 		}
 	}
 }
