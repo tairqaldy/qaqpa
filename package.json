@@ -16,7 +16,8 @@
     "lint:web": "pnpm --filter web lint",
     "demo": "DEMO_MODE=1 pnpm --filter @qaqpa/server dev",
     "demo:all": "bash scripts/demo-all.sh",
-    "demo:deal": "bash scripts/demo-deal.sh"
+    "demo:deal": "bash scripts/demo-deal.sh",
+    "verify": "node --import tsx scripts/verify.ts"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

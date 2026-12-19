@@ -1,6 +1,6 @@
 # How Qaqpa uses Zcash
 
-Qaqpa takes every payment as a shielded Orchard payment on Zcash testnet and never touches a transparent address. This page lists exactly what it asks of Zcash and why. The network is set by `NETWORK=testnet`; test coins have no value.
+Qaqpa takes every payment as a shielded payment to an Orchard receiver on Zcash testnet, which since NU6.3 lands in the Ironwood pool (section 8), and never touches a transparent address. This page lists exactly what it asks of Zcash and why. The network is set by `NETWORK=testnet`; test coins have no value.
 
 ## 1. One address per pass, from a viewing key
 
@@ -83,6 +83,7 @@ Four zecd 0.11.0-rc1 wallets ran in Docker against `testnet.zec.rocks`: a creato
 - Payouts spend notes from any address of the escrow account, not only from the send-from address: 0.01 TAZ was sent to the escrow's address at index 900 (tx `553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c`), and a 0.045 TAZ payout, more than the other notes held, went through (tx `a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f`). Deal addresses (index 1001 and up) are therefore spendable.
 - zecd will not spend money received from another wallet before 10 confirmations, whatever `minconf` says: at 1 and 2 confirmations the send failed with "Insufficient funds: 0 zatoshis spendable", at 10 it went through. `getbalance` reports exactly this spendable amount. Qaqpa therefore keeps `ESCROW_SPEND_CONFS` at 10 and treats that error as "not yet" and retries, not as a failed payout.
 - **Kepil deal №1**, a 0.02 TAZ service deal run through Qaqpa: the buyer funded the deal address (tx `60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3`); the deposit stopped counting at 4 confirmations because `listsinceblock` no longer returned it, which led to the `gettransaction` fix in section 5; then, after 10 confirmations, Kepil paid the seller 0.0198 TAZ (tx `e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483`). The 1% fee stays in the escrow wallet. The seller side ran in the bot; the buyer side ran through the HTTP API with a second testnet wallet, before the single-use invite existed.
+- **Ironwood pool, checked on 19 Dec.** The six transactions above and the 0.05 TAZ that funded the escrow for the smoke tests (`3c2bb4ab…af8690`) are version 6 transactions with an Ironwood bundle of 2 actions, no transparent inputs or outputs, no Orchard, Sapling or Sprout parts, and a 10,000 zat fee, on two explorers ([testnet.zcashexplorer.app](https://testnet.zcashexplorer.app) and [CipherScan](https://testnet.cipherscan.app)). zecd's `listsinceblock` on the watch-only and escrow wallets lists every receive and send with `pool: "ironwood"`. The explorer JSON and the zecd listings are in [api-examples/ironwood](api-examples/ironwood/README.md); [verify.md](verify.md) shows how to check them, and `node --import tsx scripts/verify.ts` does it in one command.
 
 ## Specifications used
 

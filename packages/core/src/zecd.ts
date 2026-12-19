@@ -75,7 +75,8 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
           addrIndex: typeof e.diversifier_index === "number" ? e.diversifier_index : null,
           memo: typeof e.memoStr === "string" ? e.memoStr : null,
           blockHeight: typeof e.blockheight === "number" ? e.blockheight : null,
-          // Bitcoin Core's field for the block's time (zecd keeps Core's field names); not yet seen on the live testnet.
+          // Bitcoin Core's field for the block's time; zecd 0.11.0-rc1 adds it to mined entries when it knows the block's
+          // time (push_wallet_tx_fields in zecd's src/rpc/wallet_methods.rs), and our 19 Dec listings carry it.
           ...(typeof e.blocktime === "number" ? { blockTime: e.blocktime } : {}),
         });
       }

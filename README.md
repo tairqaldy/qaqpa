@@ -4,7 +4,7 @@ Qaqpa sells access to private Telegram channels for shielded ZEC, holds money fo
 
 **Entries:** Category I, Payments, Finance & Commerce, plus the Overpay challenge "Open for Business".
 
-Read next: [how it works](docs/how-it-works.md) (flows, money rules, state machines), [how we use Zcash](docs/zcash.md), [who sees what](docs/privacy.md), [security model](docs/security.md), [run and self-host](docs/deploy.md), the [demo video script](docs/demo-script.md).
+Read next: [how it works](docs/how-it-works.md) (flows, money rules, state machines), [how we use Zcash](docs/zcash.md), [who sees what](docs/privacy.md), [security model](docs/security.md), [run and self-host](docs/deploy.md), [check our claims](docs/verify.md), the [demo video script](docs/demo-script.md).
 
 ## 1. Team
 
@@ -34,7 +34,7 @@ More detail: [docs/how-it-works.md](docs/how-it-works.md).
 
 **What Zcash does here.** Every payment goes to a shielded address on Zcash testnet; the chain hides the sender and the amount when the payer pays from a shielded balance. Zcash is the whole payment layer: no card, no stablecoin, no second chain.
 
-**Orchard address, Ironwood pool.** Qaqpa asks zecd only for addresses with an Orchard receiver. Since the NU6.3 upgrade, money sent to an Orchard receiver lands in the Ironwood shielded pool, while the address format stays the same ([zecd documentation](https://zecd.org/)). We did not save a raw zecd response that shows the pool of our live payments, so this is the documented behaviour, not one we checked.
+**Orchard address, Ironwood pool, checked on 19 Dec.** Qaqpa asks zecd only for addresses with an Orchard receiver. Since the NU6.3 upgrade, money sent to an Orchard receiver lands in the Ironwood shielded pool, while the address format stays the same ([zecd documentation](https://zecd.org/)). We checked all seven transactions in Qaqpa's two wallets on 19 Dec on two explorers, [testnet.zcashexplorer.app](https://testnet.zcashexplorer.app) and [CipherScan](https://testnet.cipherscan.app): each is a version 6 transaction with an Ironwood bundle of 2 actions, no transparent inputs or outputs and a 10,000 zat fee. Our zecd wallets list every receive and send with `pool: "ironwood"`. The explorer JSON and the redacted zecd listings are in [docs/api-examples/ironwood](docs/api-examples/ironwood/README.md); `node --import tsx scripts/verify.ts` checks the transactions again, and [docs/verify.md](docs/verify.md) explains every check and its limits.
 
 - **Per-pass addresses from a viewing key.** The creator's unified full viewing key (UFVK, [ZIP-316](https://zips.z.cash/zip-0316)) is loaded into a watch-only zecd. For each pass the server calls zecd's `z_getaddressforaccount` with only the Orchard receiver and a fixed index, starting at 1001. Every pass has its own address, and a payment is matched to its pass by the address it arrived at, not by a memo.
 - **Payment requests.** The API gives every pass and deal payment a [ZIP-321](https://zips.z.cash/zip-0321) link with a base64url memo (`Pass 1001`, `Kepil 1`). The bot's "Pay right here" message gives the address and amount on their own, for wallets that drop the memo.
