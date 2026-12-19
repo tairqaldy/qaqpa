@@ -1,0 +1,5 @@
+# Who reviews what. Everyone may open PRs anywhere; the owner approves.
+*                     @tairqaldy
+/apps/web/            @omodotori
+/packages/core/src/texts.ts @tairqaldy @dameo111
+/README.md            @tairqaldy @dameo111

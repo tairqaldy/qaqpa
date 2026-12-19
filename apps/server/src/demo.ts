@@ -1,0 +1,54 @@
+// DEMO_MODE helpers: seed data and a route that opens a deal without Telegram, so judges can
+// run the whole product locally with no wallet, no bot token and no AI key.
+import { Hono } from "hono";
+import type { Ctx } from "@qaqpa/core/ports";
+import { FakeTelegram } from "@qaqpa/core/fake-telegram";
+import { createPlan, listPlans } from "@qaqpa/core/passes";
+import { createDeal, acceptDeal } from "@qaqpa/core/deals";
+import { AppError, links } from "@qaqpa/core/common";
+import { zecToZat } from "@qaqpa/core/money";
+
+export const DEMO_SELLER = "100001";
+export const DEMO_BUYER = "100002";
+const DEMO_CHAT = "-1009990001";
+
+/** With the in-memory escrow wallet, wait 3 confirmations instead of 10 so a deal releases in about 15 s on camera. */
+export function tuneDemo(ctx: Ctx): void {
+  if (ctx.cfg.DEMO_MODE && ctx.escrow?.simulated) ctx.cfg.ESCROW_SPEND_CONFS = Math.min(ctx.cfg.ESCROW_SPEND_CONFS, 3);
+}
+
+/** Plans and a demo channel the fake bot can see. Safe to call on every start. */
+export async function seedDemo(ctx: Ctx): Promise<void> {
+  if (ctx.tg instanceof FakeTelegram) {
+    ctx.tg.addChat({ id: DEMO_CHAT, title: "Qaqpa Demo Channel", username: "qaqpa_demo_channel", members: 1240, ownerId: DEMO_SELLER, botIsAdmin: true });
+  }
+  if (listPlans(ctx).length > 0) return;
+  const chatId = ctx.cfg.TELEGRAM_CHANNEL_ID || DEMO_CHAT;
+  await createPlan(ctx, { slug: "insider", title: "Insider KZ", chatId, priceTiyn: 200_000, periodSec: 30 * 86400, graceSec: 2 * 86400, maxPeriods: 12 });
+  await createPlan(ctx, { slug: "forever", title: "Insider KZ · forever", chatId, priceTiyn: 1_500_000, periodSec: null, graceSec: 0, maxPeriods: 1 });
+  await createPlan(ctx, { slug: "demo10", title: "Demo · 10 minutes", chatId, priceTiyn: 50_000, periodSec: 600, graceSec: 120, maxPeriods: 3 });
+  ctx.log.info("demo: seeded plans", { plans: 3 });
+}
+
+/** POST /api/demo/deals {kind?, price?} → both sides' links, already accepted, waiting for payment. */
+export function demoRoutes(ctx: Ctx): Hono {
+  const app = new Hono();
+  app.post("/api/demo/deals", async (c) => {
+    if (!ctx.cfg.DEMO_MODE) throw new AppError("not_found", "Not found");
+    const b = (await c.req.json().catch(() => ({}))) as { kind?: string; price?: string };
+    const kind = b.kind === "service" ? "service" : "tg_channel";
+    const priceZat = zecToZat(typeof b.price === "string" ? b.price : "0.05");
+    const now = ctx.clock.now();
+    const seller = await ctx.escrow!.addressAt(900_001);
+    const buyer = await ctx.escrow!.addressAt(900_002);
+    const d = await createDeal(ctx, {
+      role: "seller", tgUserId: DEMO_SELLER, address: seller,
+      terms: kind === "tg_channel"
+        ? { kind, assetRef: "@qaqpa_demo_channel", what: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer", priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang: "ru" }
+        : { kind, assetRef: null, what: "Logo design, three options", priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang: "ru" },
+    });
+    await acceptDeal(ctx, d.buyerToken, { address: buyer, tgUserId: DEMO_BUYER });
+    return c.json({ dealId: d.dealId, seller: links.deal(ctx, d.sellerToken), buyer: links.deal(ctx, d.buyerToken), sellerToken: d.sellerToken, buyerToken: d.buyerToken });
+  });
+  return app;
+}

@@ -1,9 +1,194 @@
 // Ledger, summary tiles and CSV for the dashboard. Owner: W-AI. Spec: tz.md F-DASH-*, architecture.md §5.5.
 import type { Ctx } from "./ports.ts";
 import type { LedgerRowDTO, SummaryDTO, HealthDTO } from "./dto.ts";
+import { all, one } from "./db.ts";
+import { almatyDate, iso, microsToDecimal, tiynToKzt, zatToTiyn, zatToZec } from "./money.ts";
+
+/** One income item with its rate. Internal; esep.ts reuses it so both agree on the numbers. */
+export interface IncomeItem {
+  at: number;                       // Unix seconds
+  date: string;                     // Almaty date
+  source: "pass" | "deal_fee" | "other";
+  plan: string | null;
+  planPriceTiyn: number | null;
+  passNumber: number | null;
+  dealId: number | null;
+  zat: number;
+  tiyn: number;
+  zecUsdMicros: number;
+  usdKztMicros: number;
+  rateDate: string;
+  stale: boolean;
+  confirmations: number;
+  simulated: boolean;
+}
+
+interface ReceiptRow {
+  seen_at: number; mined_at: number | null; zat: number; confirmations: number; simulated: number;
+  value_tiyn: number; zec_usd_micros: number | null; usd_kzt_micros: number | null; rate_date: string | null; rate_stale: number | null;
+  addr_index: number | null; pass_id: number | null; plan_title: string | null; plan_price: number | null;
+}
+
+/** Pass receipts (≥ 1 conf, valued), released deal fees and other income whose Almaty date is in [from, to]. Sorted by time. */
+export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
+  const out: IncomeItem[] = [];
+  const rows = all<ReceiptRow>(ctx.db,
+    `SELECT r.seen_at, r.mined_at, r.zat, r.confirmations, r.simulated, r.value_tiyn, r.zec_usd_micros, r.usd_kzt_micros, r.rate_date, r.rate_stale,
+            p.addr_index AS addr_index, r.pass_id, pl.title AS plan_title, pl.price_tiyn AS plan_price
+       FROM receipts r
+       LEFT JOIN passes p ON p.id = r.pass_id
+       LEFT JOIN plans pl ON pl.id = p.plan_id
+      WHERE r.wallet = 'watch' AND r.confirmations >= 1 AND r.value_tiyn IS NOT NULL`);
+  for (const r of rows) {
+    const at = r.mined_at ?? r.seen_at;
+    const date = almatyDate(at);
+    if (date < from || date > to) continue;
+    out.push({
+      at, date, source: r.pass_id !== null ? "pass" : "other",
+      plan: r.plan_title, planPriceTiyn: r.plan_price, passNumber: r.pass_id !== null ? r.addr_index : null, dealId: null,
+      zat: r.zat, tiyn: r.value_tiyn,
+      zecUsdMicros: r.zec_usd_micros ?? 0, usdKztMicros: r.usd_kzt_micros ?? 0, rateDate: r.rate_date ?? date, stale: !!r.rate_stale,
+      confirmations: r.confirmations, simulated: !!r.simulated,
+    });
+  }
+
+  const deals = all<{ id: number; fee_zat: number; created_at: number; confirmed_at: number | null; simulated: number }>(ctx.db,
+    `SELECT d.id, d.fee_zat, o.created_at, o.confirmed_at, o.simulated
+       FROM deal_payouts o JOIN deals d ON d.id = o.deal_id
+      WHERE o.kind = 'release' AND o.status = 'confirmed'`);
+  for (const d of deals) {
+    const at = d.confirmed_at ?? d.created_at;
+    const date = almatyDate(at);
+    if (date < from || date > to) continue;
+    // Rate: the deal's funding receipts if they carry one, else the stored daily rates for the release day.
+    const f = one<{ z: number; u: number; d: string | null; s: number | null }>(ctx.db,
+      `SELECT zec_usd_micros AS z, usd_kzt_micros AS u, rate_date AS d, rate_stale AS s FROM receipts
+        WHERE deal_id = ? AND zec_usd_micros IS NOT NULL AND usd_kzt_micros IS NOT NULL ORDER BY seen_at LIMIT 1`, d.id);
+    let z = f?.z ?? 0, u = f?.u ?? 0, rateDate = f?.d ?? date, stale = !!f?.s;
+    if (!f) {
+      const zr = one<{ value_micros: number; stale: number }>(ctx.db, "SELECT value_micros, stale FROM rates WHERE pair = 'ZECUSD' AND date <= ? ORDER BY date DESC LIMIT 1", date);
+      const ur = one<{ value_micros: number; stale: number }>(ctx.db, "SELECT value_micros, stale FROM rates WHERE pair = 'USDKZT' AND date <= ? ORDER BY date DESC LIMIT 1", date);
+      z = zr?.value_micros ?? 0; u = ur?.value_micros ?? 0; stale = !zr || !ur || !!zr.stale || !!ur.stale;
+      if (!z || !u) {
+        // Last resort: the newest rate any receipt carries, flagged stale.
+        const any = one<{ z: number; u: number; d: string | null }>(ctx.db,
+          "SELECT zec_usd_micros AS z, usd_kzt_micros AS u, rate_date AS d FROM receipts WHERE zec_usd_micros IS NOT NULL AND usd_kzt_micros IS NOT NULL ORDER BY rate_date DESC LIMIT 1");
+        if (any) { z = any.z; u = any.u; rateDate = any.d ?? date; stale = true; }
+      }
+    }
+    out.push({
+      at, date, source: "deal_fee", plan: null, planPriceTiyn: null, passNumber: null, dealId: d.id,
+      zat: d.fee_zat, tiyn: z && u ? zatToTiyn(d.fee_zat, z, u) : 0,
+      zecUsdMicros: z, usdKztMicros: u, rateDate, stale, confirmations: 1, simulated: !!d.simulated,
+    });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
 
 /** Income rows in [from, to] (YYYY-MM-DD, Almaty dates): pass receipts ≥ 1 conf, released deal fees, other income. */
-export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRowDTO[] { throw new Error("not implemented"); }
-export function summary(ctx: Ctx, month: string): SummaryDTO { throw new Error("not implemented"); }
-export function ledgerCsv(ctx: Ctx, from: string, to: string): string { throw new Error("not implemented"); }
-export async function health(ctx: Ctx): Promise<HealthDTO> { throw new Error("not implemented"); }
+export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRowDTO[] {
+  return incomeItems(ctx, from, to).map((i) => ({
+    at: iso(i.at),
+    source: i.source,
+    plan: i.plan,
+    passNumber: i.passNumber,
+    dealId: i.dealId,
+    zec: zatToZec(i.zat),
+    kzt: tiynToKzt(i.tiyn),
+    rate: { zecUsd: microsToDecimal(i.zecUsdMicros), usdKzt: microsToDecimal(i.usdKztMicros), date: i.rateDate, stale: i.stale },
+    confirmations: i.confirmations,
+    simulated: i.simulated,
+  }));
+}
+
+function monthBounds(month: string): { from: string; to: string } {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("month must be YYYY-MM");
+  return { from: `${month}-01`, to: `${month}-31` };
+}
+
+function sum(items: IncomeItem[]): { zat: number; tiyn: number } {
+  return items.reduce((a, i) => ({ zat: a.zat + i.zat, tiyn: a.tiyn + i.tiyn }), { zat: 0, tiyn: 0 });
+}
+
+/** USD cents of an item: zat × zec_usd / 1e8 / 1e6 × 100, half up, BigInt-safe. */
+function usdCents(i: IncomeItem): number {
+  const num = BigInt(i.zat) * BigInt(i.zecUsdMicros);
+  const den = 10n ** 12n;
+  return Number((num + den / 2n) / den);
+}
+
+export function summary(ctx: Ctx, month: string): SummaryDTO {
+  const { from, to } = monthBounds(month);
+  const items = incomeItems(ctx, from, to);
+  const rev = sum(items.filter((i) => i.source !== "deal_fee"));
+  const fees = sum(items.filter((i) => i.source === "deal_fee"));
+  const now = ctx.clock.now();
+  const active = one<{ n: number }>(ctx.db,
+    "SELECT COUNT(*) AS n FROM passes WHERE status = 'active' AND (expires_at IS NULL OR expires_at > ?) OR status = 'grace'", now)?.n ?? 0;
+  const inMonth = (ts: number) => { const d = almatyDate(ts); return d >= from && d <= to; };
+  const ev = (type: string) => all<{ ts: number }>(ctx.db, "SELECT ts FROM events WHERE type = ?", type).filter((e) => inMonth(e.ts)).length;
+  const aiSpendCents = all<{ created_at: number; cost_cents: number }>(ctx.db, "SELECT created_at, cost_cents FROM ai_runs")
+    .filter((r) => inMonth(r.created_at)).reduce((a, r) => a + r.cost_cents, 0);
+  const revenueUsdCents = items.reduce((a, i) => a + usdCents(i), 0);
+  const aiShareOfRevenuePct = revenueUsdCents > 0 ? Math.round((aiSpendCents / revenueUsdCents) * 1000) / 10 : 0;
+  return {
+    testnet: ctx.cfg.NETWORK === "testnet", demo: ctx.cfg.DEMO_MODE,
+    month,
+    activeMembers: active,
+    revenue: { zat: String(rev.zat), zec: zatToZec(rev.zat), tiyn: String(rev.tiyn), kzt: tiynToKzt(rev.tiyn) },
+    dealFees: { zat: String(fees.zat), zec: zatToZec(fees.zat), tiyn: String(fees.tiyn), kzt: tiynToKzt(fees.tiyn) },
+    renewals: ev("pass.renewed"),
+    newMembers: ev("pass.activated"),
+    aiSpendCents,
+    aiShareOfRevenuePct,
+  };
+}
+
+function csvCell(v: string | number | boolean | null): string {
+  const s = v === null ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Header row plus one row per income item. Almaty dates, no personal data (no addresses, txids, Telegram ids). */
+export function ledgerCsv(ctx: Ctx, from: string, to: string): string {
+  const head = ["date", "source", "plan", "pass_number", "deal_id", "zec", "zec_usd", "usd_kzt", "rate_date", "rate_stale", "kzt", "confirmations", "simulated"];
+  const lines = [head.join(",")];
+  for (const i of incomeItems(ctx, from, to)) {
+    lines.push([
+      i.date, i.source, i.plan, i.passNumber, i.dealId, zatToZec(i.zat), microsToDecimal(i.zecUsdMicros), microsToDecimal(i.usdKztMicros),
+      i.rateDate, i.stale ? 1 : 0, tiynToKzt(i.tiyn), i.confirmations, i.simulated ? 1 : 0,
+    ].map(csvCell).join(","));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+const OPEN_DEAL_STATUSES = ["funded", "awaiting_transfer", "in_progress", "delivered", "verified", "disputed", "releasing", "refunding"];
+
+export async function health(ctx: Ctx): Promise<HealthDTO> {
+  let height: number | null = null;
+  try { height = await ctx.watch.blockCount(); } catch { height = null; }
+
+  let escrow: HealthDTO["escrow"] = null;
+  if (ctx.escrow) {
+    const open = one<{ n: number }>(ctx.db,
+      `SELECT COALESCE(SUM(funded_zat), 0) AS n FROM deals WHERE status IN (${OPEN_DEAL_STATUSES.map(() => "?").join(",")})`, ...OPEN_DEAL_STATUSES)?.n ?? 0;
+    try {
+      const spendable = await ctx.escrow.spendableZat();
+      escrow = { ok: spendable >= open, spendableZec: zatToZec(spendable), openDealsZec: zatToZec(open) };
+    } catch {
+      escrow = { ok: false, spendableZec: "0", openDealsZec: zatToZec(open) };
+    }
+  }
+
+  let credit: number | null = null;
+  let overpayOk = true;
+  try { credit = await ctx.ai.creditCents(); } catch { overpayOk = false; }
+
+  return {
+    testnet: ctx.cfg.NETWORK === "testnet", demo: ctx.cfg.DEMO_MODE,
+    network: ctx.cfg.NETWORK,
+    zecd: { ok: height !== null, height, lag: null },
+    escrow,
+    overpay: { ok: overpayOk, creditCents: credit },
+  };
+}

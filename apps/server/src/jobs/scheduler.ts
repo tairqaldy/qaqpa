@@ -1,0 +1,64 @@
+// Runs the core jobs on timers. Each job never overlaps itself; errors are logged and the job runs again next time.
+import type { Ctx } from "@qaqpa/core/ports";
+import { pollWallet, bumpSimulatedConfirmations } from "@qaqpa/core/receipts";
+import { settlePasses, runPassLifecycle } from "@qaqpa/core/passes";
+import { settleDeals, verifyDeals, dealDeadlines, runPayouts } from "@qaqpa/core/deals";
+import { MemZecd } from "@qaqpa/core/mem-zecd";
+import { deliverOutbox } from "../bot/notifier.ts";
+
+type Job = { name: string; everySec: number; run: () => Promise<void> | void };
+
+export function jobList(ctx: Ctx): Job[] {
+  const demo = ctx.cfg.DEMO_MODE;
+  const poll = demo ? Math.min(ctx.cfg.POLL_INTERVAL_SEC, 3) : ctx.cfg.POLL_INTERVAL_SEC;
+  const jobs: Job[] = [
+    {
+      name: "passes", everySec: poll, run: async () => {
+        if (demo) bumpSimulatedConfirmations(ctx);
+        await pollWallet(ctx, "watch");
+        await settlePasses(ctx);
+      },
+    },
+    { name: "lifecycle", everySec: demo ? 5 : 30, run: () => runPassLifecycle(ctx) },
+    { name: "notifier", everySec: 2, run: async () => { await deliverOutbox(ctx); } },
+  ];
+  if (ctx.escrow) {
+    jobs.push(
+      {
+        name: "deals", everySec: poll, run: async () => {
+          if (demo && ctx.escrow instanceof MemZecd) ctx.escrow.mine(1); // the in-memory chain grows, so payouts confirm
+          await pollWallet(ctx, "escrow");
+          await settleDeals(ctx);
+          dealDeadlines(ctx);
+          await runPayouts(ctx);
+        },
+      },
+      { name: "deal_verify", everySec: demo ? 5 : 30, run: () => verifyDeals(ctx) },
+    );
+  }
+  return jobs;
+}
+
+export function startJobs(ctx: Ctx): { stop(): void } {
+  const timers: NodeJS.Timeout[] = [];
+  for (const job of jobList(ctx)) {
+    let running = false;
+    const tick = async () => {
+      if (running) return;
+      running = true;
+      const t0 = Date.now();
+      try {
+        await job.run();
+      } catch (e) {
+        ctx.log.error("job failed", { job: job.name, error: e instanceof Error ? e.message.slice(0, 200) : "unknown" });
+      } finally {
+        running = false;
+        const ms = Date.now() - t0;
+        if (ms > job.everySec * 1000) ctx.log.warn("job slow", { job: job.name, ms });
+      }
+    };
+    timers.push(setInterval(tick, job.everySec * 1000));
+    void tick();
+  }
+  return { stop: () => timers.forEach(clearInterval) };
+}

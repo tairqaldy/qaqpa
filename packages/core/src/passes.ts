@@ -1,46 +1,416 @@
 // Passes: plans, checkout quotes, settling payments, and the pass lifecycle. Owner: W-PASS.
 // Spec: architecture.md §3, §4, §5 and tz.md F-PASS-*. Money rules are in architecture.md §5.
 import type { Ctx } from "./ports.ts";
-import type { PassDTO, PlanDTO, QuoteDTO } from "./dto.ts";
+import type { PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
+import { AppError, enqueue, links, logEvent, newToken } from "./common.ts";
+import { all, one, run, tx } from "./db.ts";
+import { almatyDate, iso, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
+import { reminderOffsets } from "./config.ts";
+import { zip321 } from "./zip321.ts";
+import { insertSimulatedReceipt } from "./receipts.ts";
 
 export interface NewPlan { slug: string; title: string; chatId: string; priceTiyn: number; periodSec: number | null; graceSec: number; maxPeriods: number }
 export interface PlanRow { id: number; slug: string; title: string; chat_id: string; invite_link: string | null; price_tiyn: number; period_sec: number | null; grace_sec: number; max_periods: number; active: number; created_at: number }
 export interface PassRow { id: number; plan_id: number; addr_index: number; address: string; token: string; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; status: string; expires_at: number | null; credit_tiyn: number; reminders_sent: string; created_at: number; updated_at: number }
 
+interface QuoteRow { id: number; pass_id: number; periods: number; zat: number; price_tiyn: number; zec_usd_micros: number; usd_kzt_micros: number; created_at: number; expires_at: number }
+interface ReceiptRow { wallet: string; txid: string; vout: number; pass_id: number | null; zat: number; confirmations: number; seen_at: number; settle_tiyn: number | null; simulated: number }
+
+const DAY = 86400;
+const QUOTE_TTL = 1800;
+const TOLERANCE_PCT = 98;
+
+// ---------------------------------------------------------------- plans
 /** Creates a plan; asks Telegram for its join-request link (stored in plans.invite_link). Slug: [a-z0-9-]{2,40}. */
-export async function createPlan(ctx: Ctx, p: NewPlan): Promise<PlanDTO> { throw new Error("not implemented"); }
-export function listPlans(ctx: Ctx): PlanDTO[] { throw new Error("not implemented"); }
-export function getPlan(ctx: Ctx, slug: string): PlanDTO | null { throw new Error("not implemented"); }
-export function planDTO(ctx: Ctx, row: PlanRow): PlanDTO { throw new Error("not implemented"); }
+export async function createPlan(ctx: Ctx, p: NewPlan): Promise<PlanDTO> {
+  if (!/^[a-z0-9-]{2,40}$/.test(p.slug)) throw new AppError("invalid", "Plan name must be 2-40 characters: a-z, 0-9, dash.");
+  if (!p.title.trim() || p.title.length > 120) throw new AppError("invalid", "Plan title is required (up to 120 characters).");
+  if (!p.chatId.trim()) throw new AppError("invalid", "Telegram channel is required.");
+  if (!Number.isSafeInteger(p.priceTiyn) || p.priceTiyn <= 0) throw new AppError("invalid", "Price must be above zero.");
+  if (!Number.isSafeInteger(p.maxPeriods) || p.maxPeriods < 1 || p.maxPeriods > 36) throw new AppError("invalid", "Periods must be between 1 and 36.");
+  if (p.periodSec !== null && (!Number.isSafeInteger(p.periodSec) || p.periodSec <= 0)) throw new AppError("invalid", "Period is not valid.");
+  if (!Number.isSafeInteger(p.graceSec) || p.graceSec < 0) throw new AppError("invalid", "Grace period is not valid.");
+  if (one(ctx.db, "SELECT 1 AS x FROM plans WHERE slug = ?", p.slug)) throw new AppError("conflict", "A plan with this name already exists.");
+
+  let link: string | null = null;
+  try {
+    link = await ctx.tg.createJoinRequestLink(p.chatId, p.title);
+  } catch (e) {
+    ctx.log.warn("plan join link failed", { slug: p.slug, error: e instanceof Error ? e.message : String(e) });
+  }
+  run(ctx.db,
+    "INSERT INTO plans(slug, title, chat_id, invite_link, price_tiyn, period_sec, grace_sec, max_periods, active, created_at) VALUES (?,?,?,?,?,?,?,?,1,?)",
+    p.slug, p.title.trim(), p.chatId.trim(), link, p.priceTiyn, p.periodSec, p.graceSec, p.maxPeriods, ctx.clock.now());
+  return planDTO(ctx, one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE slug = ?", p.slug)!);
+}
+
+export function listPlans(ctx: Ctx): PlanDTO[] {
+  return all<PlanRow>(ctx.db, "SELECT * FROM plans WHERE active = 1 ORDER BY id").map((r) => planDTO(ctx, r));
+}
+
+export function getPlan(ctx: Ctx, slug: string): PlanDTO | null {
+  const r = one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE slug = ? AND active = 1", slug);
+  return r ? planDTO(ctx, r) : null;
+}
+
+export function planDTO(_ctx: Ctx, row: PlanRow): PlanDTO {
+  return {
+    slug: row.slug,
+    title: row.title,
+    price: { tiyn: String(row.price_tiyn), kzt: tiynToKzt(row.price_tiyn) },
+    periodDays: row.period_sec === null ? null : row.period_sec / DAY,
+    graceDays: row.grace_sec / DAY,
+    maxPeriods: row.max_periods,
+    joinUrl: row.invite_link,
+  };
+}
+
+function planOf(ctx: Ctx, planId: number): PlanRow {
+  return one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE id = ?", planId)!;
+}
+
+// ---------------------------------------------------------------- quotes
+function checkPeriods(plan: PlanRow, periods: number): number {
+  if (plan.period_sec === null) return 1; // lifetime: always one payment
+  if (!Number.isInteger(periods) || periods < 1 || periods > plan.max_periods) throw new AppError("invalid", `Choose between 1 and ${plan.max_periods} periods.`);
+  return periods;
+}
+
+async function liveRates(ctx: Ctx): Promise<{ zec: number; kzt: number }> {
+  try {
+    const [z, k] = await Promise.all([ctx.rates.liveZecUsd(), ctx.rates.liveUsdKzt()]);
+    return { zec: z.micros, kzt: k.micros };
+  } catch (e) {
+    ctx.log.warn("live rates failed", { error: e instanceof Error ? e.message : String(e) });
+    throw new AppError("unavailable", "Exchange rates are not available right now. Try again in a minute.");
+  }
+}
+
+function insertQuote(ctx: Ctx, passId: number, plan: PlanRow, periods: number, rates: { zec: number; kzt: number }): QuoteRow {
+  const now = ctx.clock.now();
+  const price = plan.price_tiyn * periods;
+  const zat = quoteZat(price, rates.zec, rates.kzt);
+  const r = run(ctx.db,
+    "INSERT INTO quotes(pass_id, periods, zat, price_tiyn, zec_usd_micros, usd_kzt_micros, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+    passId, periods, zat, price, rates.zec, rates.kzt, now, now + QUOTE_TTL);
+  return one<QuoteRow>(ctx.db, "SELECT * FROM quotes WHERE id = ?", r.lastId)!;
+}
+
+function latestQuote(ctx: Ctx, passId: number): QuoteRow | undefined {
+  return one<QuoteRow>(ctx.db, "SELECT * FROM quotes WHERE pass_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", passId);
+}
+
+function quoteDTO(pass: PassRow, q: QuoteRow): QuoteDTO {
+  return {
+    zat: String(q.zat),
+    zec: zatToZec(q.zat),
+    kzt: tiynToKzt(q.price_tiyn),
+    periods: q.periods,
+    uri: zip321({ address: pass.address, zat: q.zat, memo: `Pass ${pass.addr_index}` }),
+    expiresAt: iso(q.expires_at),
+  };
+}
+
+/** New 30-minute quote for `periods` (1..maxPeriods; lifetime plans: always 1). */
+export async function newQuote(ctx: Ctx, token: string, periods: number): Promise<QuoteDTO> {
+  const pass = passByToken(ctx, token);
+  if (!pass) throw new AppError("not_found", "Pass not found.");
+  const plan = planOf(ctx, pass.plan_id);
+  const n = checkPeriods(plan, periods);
+  const rates = await liveRates(ctx);
+  const q = insertQuote(ctx, pass.id, plan, n, rates);
+  return quoteDTO(pass, q);
+}
+
+// ---------------------------------------------------------------- passes
+function nextIndex(ctx: Ctx): number {
+  const m = one<{ m: number | null }>(ctx.db, "SELECT MAX(addr_index) AS m FROM passes")?.m ?? 0;
+  return Math.max(m + 1, ctx.cfg.ADDRESS_INDEX_OFFSET + 1);
+}
 
 /**
  * Creates a pass with its own address (next free index ≥ ADDRESS_INDEX_OFFSET + 1) and a quote for `periods`.
  * From the bot (join request): tgUserId, tgUserChatId and joinRequest = true. From the web (/join/<slug>): none.
  * Throws AppError("not_found") for an unknown or inactive plan, ("invalid") for periods outside 1..maxPeriods.
  */
-export async function createPass(ctx: Ctx, p: { planSlug: string; periods?: number; tgUserId?: string; tgUserChatId?: string; joinRequest?: boolean }): Promise<{ passId: number; token: string; number: number; url: string }> { throw new Error("not implemented"); }
+export async function createPass(ctx: Ctx, p: { planSlug: string; periods?: number; tgUserId?: string; tgUserChatId?: string; joinRequest?: boolean }): Promise<{ passId: number; token: string; number: number; url: string }> {
+  const plan = one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE slug = ? AND active = 1", p.planSlug);
+  if (!plan) throw new AppError("not_found", "Plan not found.");
+  const periods = checkPeriods(plan, p.periods ?? 1);
+  const rates = await liveRates(ctx);
+  const token = newToken();
 
-export function passByToken(ctx: Ctx, token: string): PassRow | null { throw new Error("not implemented"); }
-export function passById(ctx: Ctx, id: number): PassRow | null { throw new Error("not implemented"); }
+  for (let attempt = 0; ; attempt++) {
+    const index = nextIndex(ctx);
+    const address = await ctx.watch.addressAt(index);
+    try {
+      const out = tx(ctx.db, () => {
+        const now = ctx.clock.now();
+        const r = run(ctx.db,
+          "INSERT INTO passes(plan_id, addr_index, address, token, tg_user_id, tg_user_chat_id, join_request_pending, status, expires_at, credit_tiyn, reminders_sent, created_at, updated_at) VALUES (?,?,?,?,?,?,?, 'awaiting', NULL, 0, '', ?, ?)",
+          plan.id, index, address, token, p.tgUserId ?? null, p.tgUserChatId ?? null, p.joinRequest ? 1 : 0, now, now);
+        insertQuote(ctx, r.lastId, plan, periods, rates);
+        logEvent(ctx, { type: "pass.created", passId: r.lastId, data: { plan: plan.slug, periods } });
+        return r.lastId;
+      });
+      return { passId: out, token, number: index, url: links.pass(ctx, token) };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (attempt === 0 && /UNIQUE/i.test(msg) && /addr_index/.test(msg)) continue;
+      throw e;
+    }
+  }
+}
+
+export function passByToken(ctx: Ctx, token: string): PassRow | null {
+  return one<PassRow>(ctx.db, "SELECT * FROM passes WHERE token = ?", token) ?? null;
+}
+export function passById(ctx: Ctx, id: number): PassRow | null {
+  return one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", id) ?? null;
+}
 
 /** The checkout/pass page. Refreshes an expired quote (same periods) before answering. null = unknown token. */
-export async function getPassDTO(ctx: Ctx, token: string): Promise<PassDTO | null> { throw new Error("not implemented"); }
+export async function getPassDTO(ctx: Ctx, token: string): Promise<PassDTO | null> {
+  const pass = passByToken(ctx, token);
+  if (!pass) return null;
+  const planRow = planOf(ctx, pass.plan_id);
+  let q = latestQuote(ctx, pass.id);
+  if (!q || q.expires_at <= ctx.clock.now()) {
+    const rates = await liveRates(ctx);
+    q = insertQuote(ctx, pass.id, planRow, q?.periods ?? 1, rates);
+  }
+  const quote = q;
 
-/** New 30-minute quote for `periods` (1..maxPeriods; lifetime plans: always 1). */
-export async function newQuote(ctx: Ctx, token: string, periods: number): Promise<QuoteDTO> { throw new Error("not implemented"); }
+  const status = pass.status as PassStatus;
+  let remaining: PassDTO["remaining"] = null;
+  if (status === "partial") {
+    const zat = quoteZat(Math.max(0, quote.price_tiyn - pass.credit_tiyn), quote.zec_usd_micros, quote.usd_kzt_micros);
+    remaining = { zat: String(zat), zec: zatToZec(zat), uri: zip321({ address: pass.address, zat, memo: `Pass ${pass.addr_index}` }) };
+  }
+
+  const receipts = all<ReceiptRow>(ctx.db, "SELECT * FROM receipts WHERE wallet = 'watch' AND pass_id = ? ORDER BY seen_at, rowid", pass.id);
+  const payments: PaymentDTO[] = receipts.map((r) => ({
+    at: iso(r.seen_at),
+    zec: zatToZec(r.zat),
+    kzt: tiynToKzt(r.settle_tiyn ?? zatToTiyn(r.zat, quote.zec_usd_micros, quote.usd_kzt_micros)),
+    confirmations: r.confirmations,
+    simulated: r.simulated === 1,
+  }));
+
+  const open = status === "active" || status === "grace";
+  return {
+    testnet: ctx.cfg.NETWORK === "testnet",
+    demo: ctx.cfg.DEMO_MODE,
+    number: pass.addr_index,
+    status,
+    plan: planDTO(ctx, planRow),
+    lifetime: planRow.period_sec === null,
+    expiresAt: iso(pass.expires_at),
+    address: pass.address,
+    quote: quoteDTO(pass, quote),
+    remaining,
+    payments,
+    telegramUrl: open ? links.botStart(ctx, pass.token) : null,
+  };
+}
 
 /**
  * /start <token> in the bot: binds the Telegram user to a pass made on the web (F-BOT-6).
  * Returns the pass and, if it is active, a single-use invite link (1 h). A pass already bound to
  * another Telegram user is refused (AppError "conflict").
  */
-export async function bindTelegram(ctx: Ctx, token: string, tg: { userId: string; chatId: string }): Promise<{ passId: number; status: string; inviteLink: string | null }> { throw new Error("not implemented"); }
+export async function bindTelegram(ctx: Ctx, token: string, tg: { userId: string; chatId: string }): Promise<{ passId: number; status: string; inviteLink: string | null }> {
+  const pass = passByToken(ctx, token);
+  if (!pass) throw new AppError("not_found", "Pass not found.");
+  if (pass.tg_user_id !== null && pass.tg_user_id !== tg.userId) throw new AppError("conflict", "This pass is already linked to another Telegram account.");
+  if (pass.tg_user_id === null) {
+    tx(ctx.db, () => {
+      run(ctx.db, "UPDATE passes SET tg_user_id = ?, tg_user_chat_id = ?, updated_at = ? WHERE id = ? AND tg_user_id IS NULL", tg.userId, tg.chatId, ctx.clock.now(), pass.id);
+      logEvent(ctx, { type: "pass.bound", passId: pass.id });
+    });
+  } else if (pass.tg_user_chat_id !== tg.chatId) {
+    run(ctx.db, "UPDATE passes SET tg_user_chat_id = ? WHERE id = ?", tg.chatId, pass.id);
+  }
+  const fresh = passById(ctx, pass.id)!;
+  if (fresh.tg_user_id !== tg.userId) throw new AppError("conflict", "This pass is already linked to another Telegram account.");
+  let inviteLink: string | null = null;
+  if (fresh.status === "active" || fresh.status === "grace") {
+    const plan = planOf(ctx, fresh.plan_id);
+    try {
+      inviteLink = await ctx.tg.createSingleUseInvite(plan.chat_id, ctx.clock.now() + 3600);
+    } catch (e) {
+      ctx.log.warn("single-use invite failed", { passId: fresh.id, error: e instanceof Error ? e.message : String(e) });
+      throw new AppError("unavailable", "Could not create the invite link. Try again in a minute.");
+    }
+  }
+  return { passId: fresh.id, status: fresh.status, inviteLink };
+}
+
+// ---------------------------------------------------------------- settle
+interface Prepared { r: ReceiptRow; value: number; zecUsd: number; usdKzt: number; date: string; sources: string; stale: boolean; settle: number }
+
+function threshold(priceTiyn: number): number {
+  return Math.floor((priceTiyn * TOLERANCE_PCT + 99) / 100);
+}
 
 /** Applies watch-wallet receipts with ≥ 1 confirmation that are not applied yet (money rules §5); sets "seen" for 0-conf ones. Emits outbox messages. Idempotent. */
-export async function settlePasses(ctx: Ctx): Promise<void> { throw new Error("not implemented"); }
+export async function settlePasses(ctx: Ctx): Promise<void> {
+  // 0 confirmations: awaiting -> seen
+  const zero = all<{ pass_id: number }>(ctx.db,
+    "SELECT DISTINCT pass_id FROM receipts WHERE wallet = 'watch' AND applied = 0 AND confirmations = 0 AND pass_id IS NOT NULL");
+  for (const z of zero) {
+    tx(ctx.db, () => {
+      const ch = run(ctx.db, "UPDATE passes SET status = 'seen', updated_at = ? WHERE id = ? AND status = 'awaiting'", ctx.clock.now(), z.pass_id).changes;
+      if (ch) logEvent(ctx, { type: "pass.seen", passId: z.pass_id });
+    });
+  }
 
+  const pending = all<ReceiptRow>(ctx.db,
+    "SELECT * FROM receipts WHERE wallet = 'watch' AND applied = 0 AND confirmations >= 1 ORDER BY seen_at, rowid");
+  for (const r of pending) {
+    let prep: Prepared;
+    try {
+      prep = await prepare(ctx, r);
+    } catch (e) {
+      ctx.log.warn("receipt rates failed, will retry", { error: e instanceof Error ? e.message : String(e) });
+      continue;
+    }
+    tx(ctx.db, () => applyReceipt(ctx, prep));
+  }
+}
+
+async function prepare(ctx: Ctx, r: ReceiptRow): Promise<Prepared> {
+  const date = almatyDate(r.seen_at);
+  const [z, k] = await Promise.all([ctx.rates.zecUsdOn(date), ctx.rates.usdKztOn(date)]);
+  const value = zatToTiyn(r.zat, z.micros, k.micros);
+  let settle = value;
+  if (r.pass_id !== null) {
+    const q = one<QuoteRow>(ctx.db, "SELECT * FROM quotes WHERE pass_id = ? AND created_at <= ? ORDER BY created_at DESC, id DESC LIMIT 1", r.pass_id, r.seen_at);
+    if (q && r.seen_at <= q.expires_at) settle = zatToTiyn(r.zat, q.zec_usd_micros, q.usd_kzt_micros);
+  }
+  return {
+    r, value, settle, zecUsd: z.micros, usdKzt: k.micros, date,
+    sources: JSON.stringify({ zecUsd: z.source, usdKzt: k.source }),
+    stale: z.stale || k.stale,
+  };
+}
+
+function applyReceipt(ctx: Ctx, x: Prepared): void {
+  const { r } = x;
+  const cur = one<{ applied: number; confirmations: number; pass_id: number | null }>(ctx.db,
+    "SELECT applied, confirmations, pass_id FROM receipts WHERE wallet = 'watch' AND txid = ? AND vout = ?", r.txid, r.vout);
+  if (!cur || cur.applied || cur.confirmations < 1) return;
+
+  const upd = (settle: number | null) => run(ctx.db,
+    "UPDATE receipts SET settle_tiyn = ?, value_tiyn = ?, zec_usd_micros = ?, usd_kzt_micros = ?, rate_date = ?, rate_sources = ?, rate_stale = ?, applied = 1 WHERE wallet = 'watch' AND txid = ? AND vout = ?",
+    settle, x.value, x.zecUsd, x.usdKzt, x.date, x.sources, x.stale ? 1 : 0, r.txid, r.vout);
+
+  if (cur.pass_id === null) { upd(null); return; } // other income: valued, never grants access
+
+  const pass = passById(ctx, cur.pass_id)!;
+  const plan = planOf(ctx, pass.plan_id);
+  const now = ctx.clock.now();
+  upd(x.settle);
+
+  let credit = pass.credit_tiyn + x.settle;
+  let expires = pass.expires_at;
+  let granted = 0;
+  const need = threshold(plan.price_tiyn);
+  if (plan.period_sec === null) {
+    if (pass.status !== "active" && credit >= need) { granted = 1; credit = Math.max(0, credit - plan.price_tiyn); expires = null; }
+  } else {
+    while (credit >= need) {
+      expires = Math.max(now, expires ?? 0) + plan.period_sec;
+      credit = Math.max(0, credit - plan.price_tiyn);
+      granted++;
+    }
+  }
+
+  const was = pass.status;
+  if (granted > 0) {
+    run(ctx.db, "UPDATE passes SET status = 'active', expires_at = ?, credit_tiyn = ?, reminders_sent = '', updated_at = ? WHERE id = ?", expires, credit, now, pass.id);
+    if (was === "active" || was === "grace") {
+      logEvent(ctx, { type: "pass.renewed", passId: pass.id, data: { periods: granted } });
+      enqueue(ctx, { kind: "pass_renewed", passId: pass.id });
+    } else {
+      logEvent(ctx, { type: "pass.activated", passId: pass.id, data: { periods: granted } });
+      enqueue(ctx, { kind: "pass_activated", passId: pass.id });
+    }
+  } else if (was === "active" || was === "grace") {
+    run(ctx.db, "UPDATE passes SET credit_tiyn = ?, updated_at = ? WHERE id = ?", credit, now, pass.id); // credit toward the next period
+  } else if (credit > 0) {
+    run(ctx.db, "UPDATE passes SET status = 'partial', credit_tiyn = ?, updated_at = ? WHERE id = ?", credit, now, pass.id);
+    logEvent(ctx, { type: "pass.partial", passId: pass.id });
+    enqueue(ctx, { kind: "pass_partial", passId: pass.id });
+  }
+}
+
+// ---------------------------------------------------------------- lifecycle
 /** active → grace → expired, reminders, removal (forget Telegram ids). Idempotent; run every 30 s. */
-export function runPassLifecycle(ctx: Ctx): void { throw new Error("not implemented"); }
+export function runPassLifecycle(ctx: Ctx): void {
+  const now = ctx.clock.now();
+  tx(ctx.db, () => {
+    // active -> grace (or straight to expired when the plan has no grace)
+    const due = all<PassRow & { grace_sec: number }>(ctx.db,
+      "SELECT p.*, pl.grace_sec AS grace_sec FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE p.status = 'active' AND p.expires_at IS NOT NULL AND p.expires_at < ?", now);
+    for (const p of due) {
+      if (p.grace_sec > 0) {
+        run(ctx.db, "UPDATE passes SET status = 'grace', updated_at = ? WHERE id = ?", now, p.id);
+        logEvent(ctx, { type: "pass.grace", passId: p.id });
+        enqueue(ctx, { kind: "pass_grace", passId: p.id });
+      } else {
+        expire(ctx, p, now);
+      }
+    }
+    // grace -> expired
+    const over = all<PassRow>(ctx.db,
+      "SELECT p.* FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE p.status = 'grace' AND p.expires_at IS NOT NULL AND p.expires_at + pl.grace_sec < ?", now);
+    for (const p of over) expire(ctx, p, now);
 
+    // reminders: only the closest due offset is sent; older ones are marked as sent
+    const offsets = reminderOffsets(ctx.cfg);
+    const active = all<PassRow & { period_sec: number | null }>(ctx.db,
+      "SELECT p.*, pl.period_sec AS period_sec FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE p.status = 'active' AND p.expires_at IS NOT NULL AND p.expires_at >= ?", now);
+    for (const p of active) {
+      if (p.period_sec === null) continue;
+      const sent = new Set(p.reminders_sent.split(",").filter(Boolean).map(Number));
+      const dueOffsets = offsets.filter((o) => o < p.period_sec! && !sent.has(o) && now >= p.expires_at! - o);
+      if (dueOffsets.length === 0) continue;
+      const closest = Math.min(...dueOffsets);
+      for (const o of dueOffsets) sent.add(o);
+      run(ctx.db, "UPDATE passes SET reminders_sent = ? WHERE id = ?", [...sent].sort((a, b) => b - a).join(","), p.id);
+      logEvent(ctx, { type: "pass.reminder", passId: p.id, data: { offsetSec: closest } });
+      enqueue(ctx, { kind: "pass_reminder", passId: p.id, offsetSec: closest });
+    }
+  });
+}
+
+function expire(ctx: Ctx, p: PassRow, now: number): void {
+  const plan = planOf(ctx, p.plan_id);
+  run(ctx.db, "UPDATE passes SET status = 'expired', tg_user_id = NULL, tg_user_chat_id = NULL, join_request_pending = 0, updated_at = ? WHERE id = ?", now, p.id);
+  logEvent(ctx, { type: "pass.expired", passId: p.id });
+  if (p.tg_user_id !== null) {
+    enqueue(ctx, { kind: "pass_removed", passId: p.id, chatId: plan.chat_id, tgUserId: p.tg_user_id, tgUserChatId: p.tg_user_chat_id });
+  }
+}
+
+// ---------------------------------------------------------------- demo
 /** DEMO_MODE: a simulated payment to the pass's index (default: the open quote's amount, or the remaining amount). */
-export function simulatePassPayment(ctx: Ctx, token: string, zec?: string): { txid: string } { throw new Error("not implemented"); }
+export function simulatePassPayment(ctx: Ctx, token: string, zec?: string): { txid: string } {
+  if (!ctx.cfg.DEMO_MODE) throw new AppError("not_found", "Not found.");
+  const pass = passByToken(ctx, token);
+  if (!pass) throw new AppError("not_found", "Pass not found.");
+  const q = latestQuote(ctx, pass.id);
+  let zat: number;
+  if (zec !== undefined && zec !== "") {
+    try { zat = zecToZat(zec); } catch { throw new AppError("invalid", "Amount is not valid."); }
+    if (zat <= 0) throw new AppError("invalid", "Amount must be above zero.");
+  } else if (!q) {
+    throw new AppError("invalid", "No quote to pay.");
+  } else if (pass.status === "partial") {
+    zat = quoteZat(Math.max(0, q.price_tiyn - pass.credit_tiyn), q.zec_usd_micros, q.usd_kzt_micros);
+  } else {
+    zat = q.zat;
+  }
+  return insertSimulatedReceipt(ctx, { wallet: "watch", addrIndex: pass.addr_index, zat });
+}

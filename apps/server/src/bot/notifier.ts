@@ -1,0 +1,183 @@
+// Delivers the outbox: every queued Telegram side effect once, oldest first.
+// Core writes the rows in the same transaction as the state change; this file only reads rows and calls ctx.tg.
+import type { Ctx, TgButton } from "@qaqpa/core/ports";
+import { all, one, run } from "@qaqpa/core/db";
+import { links } from "@qaqpa/core/common";
+import { fmtDate, t, type Lang, type TextKey } from "@qaqpa/core/texts";
+
+const MAX_ATTEMPTS = 5;
+
+interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
+interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
+interface PlanRow { id: number; title: string; chat_id: string; grace_sec: number }
+interface DealRow { id: number; seller_token: string; buyer_token: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; price_zat: number }
+
+type Role = "seller" | "buyer";
+interface Msg { chatId: string; text: string; buttons?: TgButton[][] }
+
+const running = new WeakSet<object>();
+
+/** Strips anything that looks like a bot token or a long id from an error string before it is stored. */
+function scrub(e: unknown): string {
+  const s = e instanceof Error ? e.message : String(e);
+  return s.replace(/\d{6,}:[\w-]{20,}/g, "<token>").replace(/-?\d{7,}/g, "<id>").slice(0, 160);
+}
+
+/** Delivers up to `max` pending rows. Returns how many were sent. Safe against overlapping calls. */
+export async function deliverOutbox(ctx: Ctx, max = 20): Promise<number> {
+  if (running.has(ctx.db)) return 0;
+  running.add(ctx.db);
+  let sent = 0;
+  try {
+    const rows = all<OutboxRow>(ctx.db, "SELECT * FROM outbox WHERE sent_at IS NULL ORDER BY id LIMIT ?", max);
+    for (const row of rows) {
+      try {
+        const done = await deliverOne(ctx, row);
+        markSent(ctx, row);
+        if (done) sent++;
+      } catch (e) {
+        const attempts = row.attempts + 1;
+        const give = attempts >= MAX_ATTEMPTS;
+        run(ctx.db, "UPDATE outbox SET attempts = ?, last_error = ?, sent_at = ?, payload = CASE WHEN ? AND kind = 'pass_removed' THEN '{}' ELSE payload END WHERE id = ?",
+          attempts, give ? "gave up" : scrub(e), give ? ctx.clock.now() : null, give ? 1 : 0, row.id);
+        ctx.log.warn("outbox delivery failed", { id: row.id, kind: row.kind, attempts, error: scrub(e) });
+      }
+    }
+  } finally {
+    running.delete(ctx.db);
+  }
+  return sent;
+}
+
+function markSent(ctx: Ctx, row: OutboxRow): void {
+  // pass_removed carried Telegram ids: forget them once delivered.
+  run(ctx.db, "UPDATE outbox SET sent_at = ?, payload = CASE WHEN kind = 'pass_removed' THEN '{}' ELSE payload END WHERE id = ?", ctx.clock.now(), row.id);
+}
+
+/** True when something was sent; false when there was nothing to do (row still gets closed). Throws to retry. */
+async function deliverOne(ctx: Ctx, row: OutboxRow): Promise<boolean> {
+  const p = JSON.parse(row.payload) as Record<string, unknown>;
+  if (row.kind.startsWith("pass_")) return deliverPass(ctx, row, p);
+  if (row.kind.startsWith("deal_")) return deliverDeal(ctx, row, p);
+  run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id);
+  return false;
+}
+
+async function send(ctx: Ctx, m: Msg): Promise<void> {
+  const ok = await ctx.tg.sendMessage(m.chatId, m.text, m.buttons ? { buttons: m.buttons } : undefined);
+  if (!ok) throw new Error("telegram refused the message");
+}
+
+// ---------------------------------------------------------------- passes
+async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>): Promise<boolean> {
+  const pass = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", Number(p.passId));
+  const plan = pass ? one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE id = ?", pass.plan_id) : undefined;
+  if (!pass || !plan) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
+  const lang: Lang = ctx.cfg.DEFAULT_LANG;
+  const vars = { title: plan.title, number: pass.addr_index };
+  const passUrl = links.pass(ctx, pass.token);
+  const pageBtn = (key: TextKey = "btn.pass_page"): TgButton[][] => [[{ text: t(lang, key), url: passUrl }]];
+
+  if (row.kind === "pass_removed") {
+    const chatId = String(p.chatId ?? ""); const userId = String(p.tgUserId ?? "");
+    if (!chatId || !userId || userId === "undefined") return false;
+    const dmTo = p.tgUserChatId ? String(p.tgUserChatId) : userId;
+    // Kicking is idempotent. A refused kick (already gone) is not an error.
+    await ctx.tg.removeMember(chatId, userId);
+    await send(ctx, { chatId: dmTo, text: t(lang, "pass.removed", vars), buttons: pageBtn("btn.renew") });
+    return true;
+  }
+
+  const to = pass.tg_user_chat_id ?? pass.tg_user_id;
+  if (row.kind === "pass_activated" && pass.join_request_pending && pass.tg_user_id) {
+    const ok = await ctx.tg.approveJoinRequest(plan.chat_id, pass.tg_user_id);
+    if (!ok) throw new Error("approve join request refused");
+    run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", pass.id);
+  }
+  if (!to) return false; // paid on the web and never opened the bot: nothing to send
+
+  let text: string;
+  let buttons: TgButton[][] | undefined = pageBtn();
+  switch (row.kind) {
+    case "pass_activated":
+      text = pass.expires_at == null
+        ? t(lang, "pass.welcome_lifetime", vars)
+        : t(lang, "pass.welcome", { ...vars, date: fmtDate(pass.expires_at) });
+      break;
+    case "pass_renewed":
+      text = t(lang, "pass.renewed", { ...vars, date: pass.expires_at == null ? "∞" : fmtDate(pass.expires_at) });
+      break;
+    case "pass_partial":
+      text = t(lang, "pass.partial", vars);
+      break;
+    case "pass_reminder":
+      text = t(lang, "pass.reminder", { ...vars, days: Math.max(1, Math.round(Number(p.offsetSec) / 86400)) });
+      buttons = pageBtn("btn.renew");
+      break;
+    case "pass_grace":
+      text = t(lang, "pass.grace", { ...vars, date: fmtDate((pass.expires_at ?? ctx.clock.now()) + plan.grace_sec) });
+      buttons = pageBtn("btn.renew");
+      break;
+    default:
+      run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id);
+      return false;
+  }
+  await send(ctx, { chatId: to, text, buttons });
+  return true;
+}
+
+// ---------------------------------------------------------------- deals
+function dealMessages(ctx: Ctx, kind: string, d: DealRow, p: Record<string, unknown>, lang: Lang): Partial<Record<Role, { text: string; buttons?: TgButton[][] }>> {
+  const v = { id: d.id, txid: String(p.txid ?? "") };
+  const pl = (token: string) => links.deal(ctx, token);
+  const both = (key: TextKey) => ({ seller: { text: t(lang, key, { ...v, pageLink: pl(d.seller_token) }) }, buyer: { text: t(lang, key, { ...v, pageLink: pl(d.buyer_token) }) } });
+  switch (kind) {
+    case "deal_accepted": return both("deal.accepted");
+    case "deal_cancelled": return both("deal.cancelled");
+    case "deal_payment_seen": return both("deal.payment_seen");
+    case "deal_owner_confirmed": return both("deal.owner_confirmed");
+    case "deal_disputed": return both("deal.disputed");
+    case "deal_released": return both("deal.released");
+    case "deal_refunded": return both("deal.refunded");
+    case "deal_expired": return both("deal.expired");
+    case "deal_funded": {
+      const sellerKey: TextKey = d.kind === "service" ? "deal.funded_seller_service" : "deal.funded_seller_channel";
+      const steps = d.kind === "service" ? "" : `\n\n${t(lang, "deal.transfer_steps")}\n${t(lang, "deal.remove_old_owner_hint")}`;
+      return {
+        seller: { text: t(lang, sellerKey, v) + steps, buttons: d.kind === "service" ? [[{ text: t(lang, "btn.delivered"), data: `d:dlv:${d.seller_token}` }]] : undefined },
+        buyer: { text: t(lang, "deal.funded_buyer", v) },
+      };
+    }
+    case "deal_delivered":
+      return { buyer: { text: t(lang, "deal.delivered_prompt", v), buttons: [[
+        { text: t(lang, "btn.received"), data: `d:rcv:${d.buyer_token}` },
+        { text: t(lang, "btn.problem"), data: `d:prb:${d.buyer_token}` },
+      ]] } };
+    default: return {};
+  }
+}
+
+async function deliverDeal(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>): Promise<boolean> {
+  const d = one<DealRow>(ctx.db, "SELECT * FROM deals WHERE id = ?", Number(p.dealId));
+  if (!d) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
+  let lang: Lang = ctx.cfg.DEFAULT_LANG;
+  try { const l = (JSON.parse(d.terms_json) as { lang?: Lang }).lang; if (l === "ru" || l === "en" || l === "kk") lang = l; } catch { /* keep default */ }
+
+  const msgs = dealMessages(ctx, row.kind, d, p, lang);
+  const done = new Set<string>(Array.isArray(p.done) ? (p.done as string[]) : []);
+  let any = false; let failed = false;
+  for (const role of ["seller", "buyer"] as const) {
+    const m = msgs[role];
+    const chatId = role === "seller" ? d.seller_tg_id : d.buyer_tg_id;
+    if (!m || !chatId || done.has(role)) continue;
+    const token = role === "seller" ? d.seller_token : d.buyer_token;
+    const pageBtn: TgButton = { text: t(lang, "btn.deal_page"), url: links.deal(ctx, token) };
+    const buttons = [...(m.buttons ?? []), [pageBtn]];
+    const ok = await ctx.tg.sendMessage(chatId, m.text, { buttons });
+    if (ok) { done.add(role); any = true; } else failed = true;
+    // Remember who already got it so a retry does not message them twice.
+    run(ctx.db, "UPDATE outbox SET payload = ? WHERE id = ?", JSON.stringify({ ...p, done: [...done] }), row.id);
+  }
+  if (failed) throw new Error("telegram refused a deal message");
+  return any;
+}

@@ -1,2 +1,93 @@
 // Kazakh tax rules as data. Owner: W-AI. Spec: ai-and-tax.md §2.
-export {};
+// All amounts are integer tiyn (1 KZT = 100 tiyn). Rates are integer basis points.
+// Regime ids follow the esep.ts type: "simplified" is the ИП 910 simplified declaration,
+// "general" is the ledger-only mode (no tax computed).
+
+export type RegimeId = "self_employed" | "simplified" | "general";
+
+/** MRP 2026 = 4,325 KZT. */
+export const MRP_2026_TIYN = 4325 * 100;
+
+export interface RegimeRule {
+  id: RegimeId;
+  label: Record<"ru" | "en" | "kk", string>;
+  filing: string;
+  rateBps: number;                 // 400 = 4%
+  /** Self-employed: income limit per calendar month, in tiyn. */
+  monthlyLimitTiyn: number | null;
+  /** ИП 910: income limit per calendar year, in tiyn. */
+  yearlyLimitTiyn: number | null;
+  /** The creator may edit the rate (the local council sets 2–6% for 910). */
+  rateEditable: boolean;
+}
+
+export const REGIMES: Record<RegimeId, RegimeRule> = {
+  self_employed: {
+    id: "self_employed",
+    label: { ru: "Самозанятый (4%)", en: "Self-employed (4%)", kk: "Өзін-өзі жұмыспен қамтыған (4%)" },
+    filing: "self-employed regime (through the regime's app or bank; UNVERIFIED for crypto income)",
+    rateBps: 400,
+    monthlyLimitTiyn: 300 * MRP_2026_TIYN,   // 1,297,500 KZT
+    yearlyLimitTiyn: null,
+    rateEditable: false,
+  },
+  simplified: {
+    id: "simplified",
+    label: { ru: "ИП, упрощённая декларация 910 (4%)", en: "Sole proprietor, simplified declaration 910 (4%)", kk: "ЖК, оңайлатылған декларация 910 (4%)" },
+    filing: "form 910.00, twice a year",
+    rateBps: 400,
+    monthlyLimitTiyn: null,
+    yearlyLimitTiyn: 600_000 * MRP_2026_TIYN, // ≈ 2.595 bn KZT
+    rateEditable: true,
+  },
+  general: {
+    id: "general",
+    label: { ru: "Только учёт, без налога", en: "Ledger only, no tax", kk: "Тек есеп, салықсыз" },
+    filing: "none",
+    rateBps: 0,
+    monthlyLimitTiyn: null,
+    yearlyLimitTiyn: null,
+    rateEditable: false,
+  },
+};
+
+/** Fixed notes shown with every report (ai-and-tax.md §2). */
+export const TAX_NOTES: string[] = [
+  "No official guidance exists on recording crypto income for a sole proprietor.",
+  "Unbacked crypto is not recognized as a means of payment (Law on Digital Assets, Art. 12-1(2)).",
+  "Selling ZEC later is property income (form 270.00); Esep does not compute it.",
+];
+
+export type TaxFlag = "self_employed_limit_exceeded" | "ip910_limit_exceeded" | "stale_rate" | "testnet_valuation";
+
+export interface TaxInput {
+  /** Income per calendar month "YYYY-MM" (tiyn), for the self-employed monthly limit. */
+  monthlyIncomeTiyn?: Record<string, number>;
+  /** Income since 1 Jan of the period's year (tiyn), for the 910 yearly limit. */
+  yearToDateTiyn?: number;
+  /** Override for the editable 910 rate, in basis points (200..600). */
+  rateBps?: number;
+  anyStaleRate?: boolean;
+  testnet?: boolean;
+}
+
+export interface TaxResult { baseTiyn: number; taxTiyn: number; rateBps: number; flags: TaxFlag[] }
+
+/** Pure: tax = round half up (base × rate). Flags per ai-and-tax.md §2. */
+export function computeTax(regime: RegimeId, incomeTiyn: number, input: TaxInput = {}): TaxResult {
+  const rule = REGIMES[regime];
+  if (!Number.isSafeInteger(incomeTiyn)) throw new Error("income must be an integer number of tiyn");
+  const rateBps = rule.rateEditable && input.rateBps !== undefined && Number.isInteger(input.rateBps) && input.rateBps >= 0 && input.rateBps <= 1000
+    ? input.rateBps : rule.rateBps;
+  const taxTiyn = Math.floor((incomeTiyn * rateBps + 5000) / 10_000);
+  const flags: TaxFlag[] = [];
+  if (regime === "self_employed" && rule.monthlyLimitTiyn !== null) {
+    if (Object.values(input.monthlyIncomeTiyn ?? {}).some((v) => v > rule.monthlyLimitTiyn!)) flags.push("self_employed_limit_exceeded");
+  }
+  if (regime === "simplified" && rule.yearlyLimitTiyn !== null) {
+    if ((input.yearToDateTiyn ?? incomeTiyn) > rule.yearlyLimitTiyn) flags.push("ip910_limit_exceeded");
+  }
+  if (input.anyStaleRate) flags.push("stale_rate");
+  if (input.testnet) flags.push("testnet_valuation");
+  return { baseTiyn: incomeTiyn, taxTiyn, rateBps, flags };
+}

@@ -1,0 +1,28 @@
+# Local or home-server run. `docker compose -f infra/docker-compose.yml up` starts the server in demo mode.
+# `--profile chain` also starts the zecd wallets (testnet); zecd needs a Zebra node (ZEBRA_URL) and its own config; see docs/spec/architecture.md §8.1.
+services:
+  server:
+    build: { context: .., dockerfile: infra/Dockerfile }
+    env_file: [../.env]
+    environment:
+      API_HOST: 0.0.0.0
+    ports: ["127.0.0.1:3101:3101"]
+    volumes: [qaqpa-data:/data]
+    restart: unless-stopped
+
+  zecd-watch:
+    profiles: [chain]
+    image: ${ZECD_IMAGE:-ghcr.io/zecrocks/zecd:0.11.0-rc1}
+    volumes: [zecd-watch:/data]
+    restart: unless-stopped
+
+  zecd-escrow:
+    profiles: [chain]
+    image: ${ZECD_IMAGE:-ghcr.io/zecrocks/zecd:0.11.0-rc1}
+    volumes: [zecd-escrow:/data]
+    restart: unless-stopped
+
+volumes:
+  qaqpa-data:
+  zecd-watch:
+  zecd-escrow:

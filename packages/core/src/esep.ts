@@ -1,11 +1,203 @@
 // Esep: the AI accountant. Owner: W-AI. Spec: ai-and-tax.md §1–6.
+import { z } from "zod";
 import type { Ctx } from "./ports.ts";
+import { AppError, sha256 } from "./common.ts";
+import { all, one, run } from "./db.ts";
+import { almatyDate, tiynToKzt, zatToZec } from "./money.ts";
+import { computeTax, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
+import { incomeItems } from "./ledger.ts";
 
-export type Regime = "self_employed" | "simplified" | "general";
+export type Regime = RegimeId;
 export type Lang = "ru" | "en" | "kk";
 
+type Params = { from: string; to: string; regime: Regime; lang: Lang };
+
+const MAX_ROWS = 200;
+const kzt = (tiyn: number): number => Number(tiynToKzt(tiyn));
+
+function isoWeek(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  const w = Math.ceil(((d.getTime() - Date.UTC(y, 0, 1)) / 86_400_000 + 1) / 7);
+  return `${y}-W${String(w).padStart(2, "0")}`;
+}
+
+function checkDates(p: Params): void {
+  const ok = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+  if (!ok(p.from) || !ok(p.to) || p.from > p.to) throw new AppError("invalid", "Invalid period");
+  if (!REGIMES[p.regime]) throw new AppError("invalid", "Unknown tax regime");
+}
+
 /** The exact JSON the AI sees (F-ESEP-1). No addresses, txids, Telegram ids or memos. */
-export function buildEsepPayload(ctx: Ctx, p: { from: string; to: string; regime: Regime; lang: Lang }): Record<string, unknown> { throw new Error("not implemented"); }
+export function buildEsepPayload(ctx: Ctx, p: Params): Record<string, unknown> {
+  checkDates(p);
+  const items = incomeItems(ctx, p.from, p.to);
+  const rule = REGIMES[p.regime];
+
+  const total = items.reduce((a, i) => a + i.tiyn, 0);
+  const totalZat = items.reduce((a, i) => a + i.zat, 0);
+  const otherTiyn = items.filter((i) => i.source === "other").reduce((a, i) => a + i.tiyn, 0);
+  const feesTiyn = items.filter((i) => i.source === "deal_fee").reduce((a, i) => a + i.tiyn, 0);
+
+  const monthly: Record<string, number> = {};
+  for (const i of items) monthly[i.date.slice(0, 7)] = (monthly[i.date.slice(0, 7)] ?? 0) + i.tiyn;
+  let ytd: number | undefined;
+  if (p.regime === "simplified") ytd = incomeItems(ctx, `${p.to.slice(0, 4)}-01-01`, p.to).reduce((a, i) => a + i.tiyn, 0);
+  const tax = computeTax(p.regime, total, {
+    monthlyIncomeTiyn: monthly, yearToDateTiyn: ytd,
+    anyStaleRate: items.some((i) => i.stale), testnet: ctx.cfg.NETWORK === "testnet",
+  });
+
+  const inRange = (ts: number) => { const d = almatyDate(ts); return d >= p.from && d <= p.to; };
+  const evCount = (type: string) => all<{ ts: number }>(ctx.db, "SELECT ts FROM events WHERE type = ?", type).filter((e) => inRange(e.ts)).length;
+  const activeEnd = one<{ n: number }>(ctx.db,
+    "SELECT COUNT(*) AS n FROM passes WHERE (status = 'active' AND (expires_at IS NULL OR expires_at > ?)) OR status = 'grace'", ctx.clock.now())?.n ?? 0;
+
+  const planMap = new Map<string, { plan: string; price_kzt: number | null; payments: number; tiyn: number }>();
+  const weekMap = new Map<string, number>();
+  for (const i of items) {
+    const name = i.source === "pass" ? (i.plan ?? "Pass") : i.source === "deal_fee" ? "Kepil fees" : "Other income";
+    const e = planMap.get(name) ?? { plan: name, price_kzt: i.planPriceTiyn !== null ? kzt(i.planPriceTiyn) : null, payments: 0, tiyn: 0 };
+    e.payments++; e.tiyn += i.tiyn; planMap.set(name, e);
+    const w = isoWeek(i.date);
+    weekMap.set(w, (weekMap.get(w) ?? 0) + i.tiyn);
+  }
+
+  const payload: Record<string, unknown> = {
+    lang: p.lang,
+    period: { from: p.from, to: p.to, timezone: "Asia/Almaty" },
+    network: ctx.cfg.NETWORK,
+    valuation: "ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan, official) on each payment's day",
+    regime: {
+      id: rule.id, label: rule.label[p.lang], rate: tax.rateBps / 10_000,
+      monthly_limit_kzt: rule.monthlyLimitTiyn !== null ? kzt(rule.monthlyLimitTiyn) : null, filing: rule.filing,
+    },
+    computed: {
+      income_kzt: kzt(total), income_zec: zatToZec(totalZat), tax_kzt: kzt(tax.taxTiyn),
+      payments: items.filter((i) => i.source === "pass").length,
+      new_passes: evCount("pass.activated"), renewals: evCount("pass.renewed"), active_members_end: activeEnd,
+      other_income_kzt: kzt(otherTiyn), deal_fees_kzt: kzt(feesTiyn),
+      flags: tax.flags,
+    },
+    notes: TAX_NOTES,
+    by_plan: [...planMap.values()].map((e) => ({ plan: e.plan, price_kzt: e.price_kzt, payments: e.payments, income_kzt: kzt(e.tiyn) })),
+    by_week: [...weekMap.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([week, t]) => ({ week, income_kzt: kzt(t) })),
+  };
+  // Rows are capped; beyond the cap only the aggregates go.
+  if (items.length <= MAX_ROWS) {
+    payload.payments = items.map((i) => ({
+      date: i.date, plan: i.source === "pass" ? i.plan : i.source, zec: zatToZec(i.zat), kzt: kzt(i.tiyn),
+    }));
+  }
+  return payload;
+}
+
+// ---------------------------------------------------------------- output schema and checks
+const EsepReport = z.object({
+  headline: z.string().max(140),
+  summary: z.string().max(900),
+  highlights: z.array(z.string().max(200)).max(5),
+  tax: z.object({ base_kzt: z.number(), tax_kzt: z.number(), regime_label: z.string(), explanation: z.string().max(600) }),
+  flags: z.array(z.object({ level: z.enum(["info", "warn"]), text: z.string().max(300) })).max(6),
+  next_steps: z.array(z.string().max(200)).max(4),
+  disclaimer: z.string().max(300),
+});
+export type EsepReportT = z.infer<typeof EsepReport>;
+
+const SYSTEM = `You are Esep, a careful bookkeeping assistant for a creator in Kazakhstan who is paid in shielded Zcash (ZEC).
+You receive JSON. Income is already converted to tenge and tax is already computed by code.
+Rules:
+1. Never compute, round or change a number. Copy numbers exactly from "computed", "by_plan" and "by_week".
+2. Write in the language given by "lang": ru = Russian, kk = Kazakh, en = English. Plain words, short sentences, no jargon.
+3. Say what was earned, from which plan, how many new subscribers versus renewals, and what the chosen regime means in practice.
+4. Explain every flag in "computed.flags". You may add observations about the rows (for example one payment far above the plan price, or renewals falling week to week), phrased as questions for the creator, not conclusions.
+5. Do not give legal certainty. Do not tell the user to hide income. If "network" is "testnet", say the tenge values are illustrative.
+6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.`;
+
+function extractJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { /* fall through to the first {…} block */ }
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try { return JSON.parse(text.slice(a, b + 1)); } catch { return null; }
+}
+
+function collectNumbers(v: unknown, into: Set<number>): void {
+  if (typeof v === "number") { into.add(v); into.add(Math.round(v)); }
+  else if (Array.isArray(v)) v.forEach((x) => collectNumbers(x, into));
+  else if (v && typeof v === "object") Object.values(v).forEach((x) => collectNumbers(x, into));
+}
+
+/** Null when the report's numbers match the payload; else a reason. */
+export function checkEsepNumbers(report: EsepReportT, payload: Record<string, unknown>): string | null {
+  const c = payload.computed as { income_kzt: number; tax_kzt: number };
+  if (report.tax.base_kzt !== c.income_kzt) return "base_kzt differs";
+  if (report.tax.tax_kzt !== c.tax_kzt) return "tax_kzt differs";
+  const known = new Set<number>();
+  collectNumbers({ computed: payload.computed, by_plan: payload.by_plan, by_week: payload.by_week, regime: payload.regime, payments: payload.payments }, known);
+  const texts = [report.summary, report.headline, report.tax.explanation, ...report.highlights];
+  // A number is checked when it sits next to a currency marker (₸, KZT, тг, тенге, теңге).
+  const re = /(\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(?:₸|KZT|kzt|тг\b|тенге|теңге)/g;
+  for (const t of texts) {
+    for (const m of t.matchAll(re)) {
+      const n = Number(m[1]!.replace(/[\s\u00a0]/g, "").replace(",", "."));
+      if (Number.isFinite(n) && !known.has(n)) return `number ${n} not in payload`;
+    }
+  }
+  return null;
+}
+
+const L = {
+  headline: { ru: (k: number) => `Доход за период: ${k} ₸`, en: (k: number) => `Income for the period: ${k} KZT`, kk: (k: number) => `Кезең табысы: ${k} ₸` },
+  label: { ru: "ИИ-пояснение недоступно (AI explanation unavailable)", en: "AI explanation unavailable", kk: "ЖИ түсіндірмесі қолжетімсіз (AI explanation unavailable)" },
+  taxExp: { ru: (t: number) => `Налог по выбранному режиму: ${t} ₸ (расчёт программы).`, en: (t: number) => `Tax under the chosen regime: ${t} KZT (computed by the program).`, kk: (t: number) => `Таңдалған режим бойынша салық: ${t} ₸ (бағдарлама есептеген).` },
+  disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
+  testnet: { ru: "Тестовая сеть: суммы в тенге условные.", en: "Testnet: tenge values are illustrative.", kk: "Тест желісі: теңге сомалары шартты." },
+};
+
+function fallbackReport(payload: Record<string, unknown>, lang: Lang): EsepReportT {
+  const c = payload.computed as { income_kzt: number; tax_kzt: number; payments: number; new_passes: number; renewals: number; flags: string[] };
+  const regime = payload.regime as { label: string };
+  return {
+    headline: L.headline[lang](c.income_kzt),
+    summary: `${L.label[lang]}. ${c.payments} / ${c.new_passes} / ${c.renewals}`,
+    highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${r.plan}: ${r.income_kzt}`),
+    tax: { base_kzt: c.income_kzt, tax_kzt: c.tax_kzt, regime_label: regime.label, explanation: L.taxExp[lang](c.tax_kzt) },
+    flags: c.flags.slice(0, 6).map((f) => ({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" as const : "warn" as const, text: f === "testnet_valuation" ? L.testnet[lang] : f })),
+    next_steps: [],
+    disclaimer: `${L.label[lang]}. ${L.disclaimer[lang]}`,
+  };
+}
 
 /** Runs the report through ctx.ai, validates it (numbers must match the payload), records ai_runs. Falls back to a labelled deterministic report. */
-export async function runEsepReport(ctx: Ctx, p: { from: string; to: string; regime: Regime; lang: Lang }): Promise<{ report: unknown; payload: Record<string, unknown>; costCents: number; simulated: boolean; fallback: boolean }> { throw new Error("not implemented"); }
+export async function runEsepReport(ctx: Ctx, p: Params): Promise<{ report: unknown; payload: Record<string, unknown>; costCents: number; simulated: boolean; fallback: boolean }> {
+  const payload = buildEsepPayload(ctx, p);
+  const body = JSON.stringify(payload);
+  let cost = 0, simulated = ctx.ai.simulated, model: string | null = null;
+  let report: EsepReportT | null = null;
+  let lastProblem = "";
+
+  for (let attempt = 0; attempt < 2 && !report; attempt++) {
+    const user = attempt === 0 ? body : `${body}\n\nYour numbers did not match "computed" (${lastProblem}). Copy them exactly.`;
+    try {
+      const out = await ctx.ai.complete({ kind: "esep", system: SYSTEM, user, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL });
+      cost += out.chargedCents; simulated = out.simulated; model = out.model;
+      const parsed = EsepReport.safeParse(extractJson(out.text));
+      if (!parsed.success) { lastProblem = "invalid JSON shape"; continue; }
+      const bad = checkEsepNumbers(parsed.data, payload);
+      if (bad) { lastProblem = bad; continue; }
+      report = parsed.data;
+    } catch (e) {
+      if (e instanceof AppError) throw e;   // e.g. "AI credits are empty": the dashboard shows "top up AI"
+      lastProblem = "request failed";
+    }
+  }
+
+  const fallback = report === null;
+  const final = report ?? fallbackReport(payload, p.lang);
+  run(ctx.db,
+    "INSERT INTO ai_runs(kind, period_from, period_to, lang, regime, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('esep',?,?,?,?,?,?,?,?,?,?,?)",
+    p.from, p.to, p.lang, p.regime, model, sha256(body), JSON.stringify(final), cost, simulated ? 1 : 0, fallback ? 0 : 1, ctx.clock.now());
+  return { report: final, payload, costCents: cost, simulated, fallback };
+}
