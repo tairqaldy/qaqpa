@@ -223,6 +223,8 @@ function PaymentStatus({ pass }: { pass: PassDTO }) {
 function DemoControls({ token, pass, refresh }: { token: string; pass: PassDTO; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   if (!pass.demo && !USE_MOCKS) return null;
+  // Once a payment is in the mempool, another simulated one would only overpay.
+  if (pass.status === "seen") return null;
   const run = async (fraction: number) => {
     setBusy(true);
     try {
