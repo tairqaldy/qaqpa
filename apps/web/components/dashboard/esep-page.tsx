@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
-import { Download, Eye, Printer, Sparkles, TriangleAlert, Info } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Eye, Printer, Sparkles, TriangleAlert, Info } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { EsepRun } from "@/lib/view-types";
@@ -16,7 +16,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { downloadText } from "./ledger-page";
+import { LedgerExportMenu } from "./ledger-export";
+import { ReconcileBadge } from "./ledger-reconcile";
 import { useAdmin } from "./use-admin";
 
 // The demo data is December 2026; a real instance would start from the current month.
@@ -31,7 +32,14 @@ export function EsepPage() {
   const key = JSON.stringify(params);
 
   const load = useCallback(() => api.admin.esepPayload(JSON.parse(key) as EsepParams), [key]);
-  const { data: payload, error } = useAdmin(load);
+  const { data: payload, error, refresh } = useAdmin(load);
+  // useAdmin loads once on mount; a new period, regime or language loads the payload again.
+  const loadedKey = useRef(key);
+  useEffect(() => {
+    if (loadedKey.current === key) return;
+    loadedKey.current = key;
+    void refresh();
+  }, [key, refresh]);
 
   const [run, setRun] = useState<{ key: string; run: EsepRun } | null>(null);
   const [running, setRunning] = useState(false);
@@ -63,18 +71,7 @@ export function EsepPage() {
         sub="Your shielded income as a tenge report and a tax draft. You see exactly what the AI sees before it runs."
         actions={
           <>
-            <Button
-              variant="outline"
-              onClick={async () => {
-                try {
-                  downloadText(`qaqpa-${period.from}-${period.to}.csv`, await api.admin.exportCsv(period.from, period.to));
-                } catch {
-                  toast.error("Export failed.");
-                }
-              }}
-            >
-              <Download aria-hidden /> Export CSV
-            </Button>
+            <LedgerExportMenu from={period.from} to={period.to} name="qaqpa" />
             <Button variant="outline" asChild disabled={!current}>
               <Link href="/dashboard/esep/print" onClick={toPrint} aria-disabled={!current} className={cn(!current && "pointer-events-none opacity-50")}>
                 <Printer aria-hidden /> Print
@@ -113,6 +110,9 @@ export function EsepPage() {
           <Sparkles aria-hidden /> {running ? "Esep is reading…" : current ? "Generate again" : "Generate report"}
         </Button>
       </div>
+
+      {/* G11b: does this period's ledger equal what the watch-only wallet received? Remounts per period. */}
+      <ReconcileBadge key={`${period.from}:${period.to}`} from={period.from} to={period.to} />
 
       <div className="grid gap-3.5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
         <GlassCard as="section" spotlight={false} aria-labelledby="ai-sees">
