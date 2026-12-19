@@ -54,7 +54,9 @@ export const MOCK_DEALS: Record<string, DealDTO> = {
   "demo-buyer-disputed": dealBuyerDisputed as DealDTO,
 };
 
-export class MockNotFound extends Error {}
+export class MockNotFound extends Error {
+  name = "MockNotFound";
+}
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const nowIso = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
