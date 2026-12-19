@@ -10,7 +10,7 @@ Threats, the controls that enforce these rules and their limits are in [security
 | --- | --- | --- |
 | Anyone reading the chain | that a shielded transaction happened, and its fee | sender, receiver, amount, memo |
 | Telegram | that a user asked to join and was let in or removed; the bot's messages to that user, which carry the tenge price, the exact ZEC amount and the pass address ("Pay right here"), when the payment was seen, and the expiry date (bot chats are not end-to-end encrypted) | which wallet sent the payment |
-| The creator's Qaqpa server | each pass's number, amount and time; the subscriber's Telegram user and chat ID (how long: below); the creator's own incoming payments with their memos (it holds a viewing key) | the payer's wallet, address, balance or other transactions |
+| The creator's Qaqpa server | each pass's number, amount and time; the subscriber's Telegram user and chat ID (how long: below); the creator's own incoming payments with their memos, read from the watch-only zecd (zecd holds the viewing key; the server process never reads it) | the payer's wallet, address, balance or other transactions |
 | The creator's dashboard (admin API) | member count, payments by pass number, totals in ZEC and tenge | Telegram IDs, memos, payers' wallets |
 | The AI accountant (through Overpay) | per-payment rows (date, plan, ZEC, tenge) and totals for the chosen period | addresses, transaction IDs, memos, Telegram IDs, pass numbers |
 | Rate sources (National Bank, CoinGecko) | the server's IP and the dates it asks about | anything about payments |

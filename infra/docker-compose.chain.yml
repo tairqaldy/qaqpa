@@ -5,7 +5,7 @@
 # Use it on top of docker-compose.yml, from the repo root, with --env-file .env so the passwords below resolve
 # (Compose otherwise looks for infra/.env):
 #   docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.chain.yml up -d --build
-# Create both wallets once BEFORE the first `up`, because zecd locks its data folder: docs/deploy.md, section 4.
+# Create both wallets once BEFORE the first `up`, because zecd locks its data folder: docs/deploy.md, section 3.
 # RPC stays on the compose network. No zecd port is published on the host.
 services:
   zecd-watch:

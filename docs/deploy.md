@@ -13,7 +13,7 @@ pnpm demo                      # API on http://127.0.0.1:3101
 curl -s localhost:3101/api/health
 ```
 
-Real testnet: set up the two wallets (section 3), then in `.env` set `DEMO_MODE=0`, `ADMIN_TOKEN` (16+ characters), `ZECD_URL=http://127.0.0.1:18232/`, `ESCROW_ZECD_URL=http://127.0.0.1:18233/`, both RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. Start with `pnpm start`. The database lands in `apps/server/data/qaqpa.db`, because `DATABASE_PATH` is relative to `apps/server`. `/api/health` shows `zecd.ok`, the block height and `escrow.ok` once the wallets answer.
+Real testnet: set up the two wallets (section 3), then in `.env` set `DEMO_MODE=0`, `ADMIN_TOKEN` (16+ characters), `ZECD_URL=http://127.0.0.1:18232/`, `ESCROW_ZECD_URL=http://127.0.0.1:18233/`, both RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. Start with `pnpm start`. The database lands in `apps/server/data/qaqpa.db`, because `DATABASE_PATH` is relative to `apps/server`. `/api/health` shows `zecd.ok`, the block height and `escrow.ok` once the wallets answer. `escrow.ok` is true when the escrow wallet answers and its spendable balance covers every open deal it could pay out now: deals whose funding has 10 confirmations and whose payout has not left (no payout row, a `failed` one, or one not yet handed to `z_sendmany`). A deal funded in the last 10 blocks does not count yet, because zecd does not count its notes as spendable. A `failed` payout counts as owed until the operator deals with it. `/api/admin/health` also gives `spendableZec` and `openDealsZec`, the total held for all open deals; the two can differ while `escrow.ok` is true.
 
 ## 2. Run with Docker
 
@@ -87,6 +87,11 @@ qdc run --rm zecd-escrow --datadir /data --testnet --server zecrocks init
   ```
 
   In Docker, run the same with `docker compose -f infra/docker-compose.yml exec server node -e "..." /data/qaqpa.db /data/backup.db`, copy it out with `docker compose -f infra/docker-compose.yml cp server:/data/backup.db .`, then delete it from the volume. Or stop the server and copy `qaqpa.db` with its `-wal` and `-shm` files. To restore, stop the server, put the file back and start it.
+- **The database and the wallets belong together.** Never delete, replace or roll back the database while keeping the two wallets, and never run two databases against one wallet at the same time. Restoring an older backup is a rollback: deals and passes made after it are lost to the server, though their money is in the wallets. If it happens anyway, the server limits the damage ([security.md](security.md)):
+  - Before it hands out its first pass or deal address, a database with no wallet cursor reads that wallet's whole history. Payments to the old database's addresses are stored with no owner, and new addresses leave a gap of 1,000 indexes above the highest paid one, so pass numbers jump. Addresses the old database handed out that nobody paid leave no trace in zecd; only that gap protects them.
+  - Payout memos end with the database's tag, six hex characters made once (`Kepil 7 release #a1b2c3`), so a new database's deal 7 does not take the old deal 7's payout for its own. A wallet note with the right memo counts only if it also pays the row's address and amount, where zecd lists them; otherwise the payout is marked `failed` with "memo clash", and you pay or refund that deal by hand.
+  - At start the server logs one warning with the deal ids of Kepil payouts in the escrow wallet that this database did not make. Check those deals by hand.
+  - A restored or copied database keeps its tag. Its own deals' payouts are found again, but a deal the old copy made after the backup is told apart only by the address and amount check.
 - **Watch-only wallet:** nothing to back up beyond the UFVK and birthday; `init` rebuilds it from the chain.
 - **Escrow wallet:** the offline mnemonic is the backup. zecd documents `init --restore` for recovery (**untested** by us).
 
