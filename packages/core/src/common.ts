@@ -26,6 +26,7 @@ export function logEvent(ctx: Ctx, e: { type: string; passId?: number | null; de
 // Core writes an outbox row in the same transaction as the state change; the bot's notifier
 // delivers it (approve, DM, kick) and marks it sent. That survives restarts and Telegram errors.
 export type OutboxMsg =
+  | { kind: "pass_seen"; passId: number }               // DM: payment seen, waiting for 1 confirmation
   | { kind: "pass_activated"; passId: number }          // approve the join request if pending, DM welcome + expiry + link
   | { kind: "pass_renewed"; passId: number }            // DM: renewed until …
   | { kind: "pass_partial"; passId: number }            // DM: received part, remaining amount + link

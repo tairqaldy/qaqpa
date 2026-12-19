@@ -23,6 +23,18 @@ const outbox = () => all<{ id: number; kind: string; payload: string; sent_at: n
 beforeEach(() => { k = makeTestKit(); });
 
 describe("deliverOutbox: passes", () => {
+  it("tells the subscriber the payment is seen, without approving anything yet", async () => {
+    seedPass({ pending: 1 });
+    run(k.ctx.db, "UPDATE passes SET status = 'seen', expires_at = NULL WHERE id = 1");
+    enqueue(k.ctx, { kind: "pass_seen", passId: 1 });
+    expect(await deliverOutbox(k.ctx)).toBe(1);
+    expect(k.tg.calls.map((c) => c.op)).toEqual(["send"]);
+    const dm = k.tg.calls[0]!;
+    expect(dm).toMatchObject({ op: "send", chatId: "777" });
+    if (dm.op === "send") { expect(dm.text).toContain("1001"); expect(dm.buttons).toBeUndefined(); }
+    expect(one<{ p: number }>(k.ctx.db, "SELECT join_request_pending AS p FROM passes WHERE id = 1")!.p).toBe(1);
+  });
+
   it("approves a pending join request, then DMs the welcome with expiry and the pass link", async () => {
     seedPass({ pending: 1 });
     enqueue(k.ctx, { kind: "pass_activated", passId: 1 });

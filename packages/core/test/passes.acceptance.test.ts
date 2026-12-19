@@ -57,6 +57,9 @@ describe("passes", () => {
     await tick(k);
     const dto = (await getPassDTO(k.ctx, p.token))!;
     expect(dto.status).toBe("active");
+    const kinds = all<{ kind: string }>(k.ctx.db, "SELECT kind FROM outbox ORDER BY id").map((r) => r.kind);
+    expect(kinds.indexOf("pass_seen")).toBeGreaterThanOrEqual(0);
+    expect(kinds.indexOf("pass_seen")).toBeLessThan(kinds.indexOf("pass_activated"));
     expect(dto.expiresAt).toBe(new Date((k.clock.now() + 30 * DAY) * 1000).toISOString().replace(".000Z", "Z"));
     expect(dto.payments).toHaveLength(1);
     expect(dto.payments[0]!.confirmations).toBe(1);

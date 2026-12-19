@@ -99,6 +99,10 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, p: Record<string, unknown>)
   let text: string;
   let buttons: TgButton[][] | undefined = pageBtn();
   switch (row.kind) {
+    case "pass_seen":
+      text = t(lang, "pass.seen", vars);
+      buttons = undefined;
+      break;
     case "pass_activated":
       text = pass.expires_at == null
         ? t(lang, "pass.welcome_lifetime", vars)

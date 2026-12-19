@@ -261,7 +261,7 @@ export async function settlePasses(ctx: Ctx): Promise<void> {
   for (const z of zero) {
     tx(ctx.db, () => {
       const ch = run(ctx.db, "UPDATE passes SET status = 'seen', updated_at = ? WHERE id = ? AND status = 'awaiting'", ctx.clock.now(), z.pass_id).changes;
-      if (ch) logEvent(ctx, { type: "pass.seen", passId: z.pass_id });
+      if (ch) { logEvent(ctx, { type: "pass.seen", passId: z.pass_id }); enqueue(ctx, { kind: "pass_seen", passId: z.pass_id }); }
     });
   }
 
