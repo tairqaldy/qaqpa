@@ -88,4 +88,15 @@ describe("URL buttons Telegram would refuse", () => {
     const html = moveLocalLinksToText([[{ text: "Page", url: "http://localhost:3100/p?a=1&b=2" }]], "<b>Hi</b>", true);
     expect(html.body).toBe("<b>Hi</b>\n\nPage: http://localhost:3100/p?a=1&amp;b=2");
   });
+
+  it("in HTML mode finds the escaped link already in the text and escapes the label", () => {
+    const url = "http://localhost:3100/p?a=1&b=2";
+    const there = moveLocalLinksToText([[{ text: "Page", url }]], 'Open <a href="http://localhost:3100/p?a=1&amp;b=2">it</a>', true);
+    expect(there.body).toBe('Open <a href="http://localhost:3100/p?a=1&amp;b=2">it</a>');
+    expect(there.buttons).toEqual([]);
+    const label = moveLocalLinksToText([[{ text: "Deal <A&B>", url }]], "<b>Hi</b>", true);
+    expect(label.body).toBe("<b>Hi</b>\n\nDeal &lt;A&amp;B&gt;: http://localhost:3100/p?a=1&amp;b=2");
+    const plain = moveLocalLinksToText([[{ text: "Deal <A&B>", url }]], "Hi", false);
+    expect(plain.body).toBe(`Hi\n\nDeal <A&B>: ${url}`);
+  });
 });

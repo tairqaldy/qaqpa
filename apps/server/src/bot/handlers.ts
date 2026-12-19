@@ -10,6 +10,7 @@ import { draftDealTerms } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
+import { markLiveDirty, renderDealPayInChat, sendLive } from "./live-message.ts";
 
 const CONV_TTL_SEC = 30 * 60;
 /** New /deal conversations per Telegram user in any hour, kept in kv so a restart does not reset it. */
@@ -77,8 +78,10 @@ export async function handleJoinRequest(ctx: Ctx, i: { chatId: string; userId: s
   const existing = one<PassLite>(ctx.db,
     "SELECT id, token, status, addr_index, expires_at FROM passes WHERE plan_id = ? AND tg_user_id = ? AND status != 'expired' ORDER BY id DESC LIMIT 1", plan.id, i.userId);
   let token: string;
+  let passId: number;
   if (existing) {
     token = existing.token;
+    passId = existing.id;
     run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1 WHERE id = ?", dm, existing.id);
     if (existing.status === "active" || existing.status === "grace") {
       if (await ctx.tg.approveJoinRequest(plan.chat_id, i.userId)) {
@@ -89,10 +92,11 @@ export async function handleJoinRequest(ctx: Ctx, i: { chatId: string; userId: s
       }
     }
   } else {
-    token = (await createPass(ctx, { planSlug: plan.slug, tgUserId: i.userId, tgUserChatId: dm, joinRequest: true })).token;
+    ({ token, passId } = await createPass(ctx, { planSlug: plan.slug, tgUserId: i.userId, tgUserChatId: dm, joinRequest: true }));
   }
-  await say(ctx, dm, t(lang, "pass.join_dm", { title: plan.title, price: `${tiynToKzt(plan.price_tiyn)} ₸` }),
-    [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }], [btn(t(lang, "btn.pay_in_chat"), `p:chat:${token}`)]]);
+  // The pay message is the pass's live message: the notifier edits it to "Receiving…" and then "Paid · You're in".
+  await sendLive(ctx, { kind: "pass", passId }, dm, t(lang, "pass.join_dm", { title: plan.title, price: `${tiynToKzt(plan.price_tiyn)} ₸` }),
+    [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }], [btn(t(lang, "btn.pay_in_chat"), `p:chat:${token}`)]], lang);
   return "checkout";
 }
 
@@ -111,14 +115,20 @@ export async function handlePassCallback(ctx: Ctx, i: Input & { data: string }):
       await say(ctx, i.chatId, t(lang, "pass.already_paid", { number: pass.number }));
       return;
     }
+    if (pass.status === "seen") {
+      // The money is on its way: the address again would invite a second payment.
+      await say(ctx, i.chatId, t(lang, "pass.seen", { number: pass.number }));
+      return;
+    }
     const zec = pass.remaining?.zec ?? pass.quote.zec;
     const until = Date.parse(pass.quote.expiresAt) / 1000;
-    await say(ctx, i.chatId,
+    // The newest pay instructions become the pass's live message.
+    await sendLive(ctx, { kind: "pass", passId: row.id }, i.chatId,
       t(lang, pass.remaining ? "pass.pay_in_chat_rest" : "pass.pay_in_chat", {
         zec, kzt: pass.quote.kzt, number: pass.number, address: pass.address, until: fmtDateTime(until).slice(11),
       }) + (pass.testnet ? "\n\n" + t(lang, "pass.testnet_note") : ""),
       [[{ text: t(lang, "btn.copy_amount"), copy: zec }, { text: t(lang, "btn.copy_address"), copy: pass.address }],
-       [{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, token) }]]);
+       [{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, token) }]], lang);
   });
 }
 
@@ -143,7 +153,9 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
     if (bound.inviteLink) {
       await say(ctx, i.chatId, t(lang, "pass.bind_active", { title }), [[{ text: t(lang, "btn.join"), url: bound.inviteLink }]]);
     } else {
-      await say(ctx, i.chatId, t(lang, "pass.bind_pending", { title }), [[{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, param) }]]);
+      // Not paid yet: this message is the pass's live message, edited when the payment is seen and confirmed.
+      await sendLive(ctx, { kind: "pass", passId: bound.passId }, i.chatId, t(lang, "pass.bind_pending", { title }),
+        [[{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, param) }]], lang);
     }
   });
 }
@@ -338,7 +350,7 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
 }
 
 // ---------------------------------------------------------------- deals: buttons on a deal
-/** "d:<action>:<token>" with action acc | dec | dlv | rcv | prb. The token names the side; the sender must be that side. */
+/** "d:<action>:<token>" with action acc | dec | pay | dlv | rcv | prb. The token names the side; the sender must be that side. */
 export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
@@ -358,6 +370,13 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
         await say(ctx, i.chatId, t(lang, "deal.declined", { id: deal.id }));
         return;
       }
+      case "pay": {
+        // "Pay right here" on the buyer's live message: the amount left and the escrow address, only when asked.
+        const { deal } = side(ctx, token, i.userId, "buyer");
+        const m = renderDealPayInChat(ctx, deal.id, lang);
+        if (m) await say(ctx, i.chatId, m.text, m.buttons);
+        return;
+      }
       case "dlv": {
         side(ctx, token, i.userId, "seller");
         markDelivered(ctx, token);
@@ -365,8 +384,10 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
         return;
       }
       case "rcv": {
-        side(ctx, token, i.userId, "buyer");
+        const { deal } = side(ctx, token, i.userId, "buyer");
         confirmReceived(ctx, token);
+        // No outbox event for "verified": both live messages move to "Payout sending…" at the notifier's next run.
+        markLiveDirty(ctx, [{ kind: "deal", dealId: deal.id, role: "seller" }, { kind: "deal", dealId: deal.id, role: "buyer" }]);
         await say(ctx, i.chatId, t(lang, "deal.thanks"));
         return;
       }

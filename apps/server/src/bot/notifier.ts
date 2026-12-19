@@ -4,13 +4,14 @@ import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { all, one, run } from "@qaqpa/core/db";
 import { links, type OutboxMsg } from "@qaqpa/core/common";
 import { fmtDate, t, type Lang, type TextKey } from "@qaqpa/core/texts";
+import { flushLive, forgetLive, liveTg, markLiveJoined, showLive } from "./live-message.ts";
 
 const MAX_ATTEMPTS = 5;
 
 interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
 interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
 interface PlanRow { id: number; title: string; chat_id: string; grace_sec: number }
-interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; price_zat: number }
+interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; price_zat: number; dispute_json: string | null }
 
 type Role = "seller" | "buyer";
 interface Msg { chatId: string; text: string; buttons?: TgButton[][] }
@@ -56,6 +57,8 @@ export async function deliverOutbox(ctx: Ctx, max = 20): Promise<number> {
         ctx.log.warn("outbox delivery failed", { id: row.id, kind: row.kind, attempts, error: scrub(e) });
       }
     }
+    // Deferred edits of live pay messages (live-message.ts); a no-op for a port that cannot edit.
+    await flushLive(ctx).catch((e: unknown) => ctx.log.warn("live flush failed", { error: scrub(e) }));
   } finally {
     running.delete(ctx.db);
   }
@@ -84,6 +87,8 @@ async function send(ctx: Ctx, m: Msg): Promise<void> {
 
 // ---------------------------------------------------------------- passes
 async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<boolean> {
+  // A removed pass's live message entry holds a chat id: it goes even when the pass row is already gone.
+  if (msg.kind === "pass_removed") forgetLive(ctx, { kind: "pass", passId: Number(msg.passId) });
   const pass = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", Number(msg.passId));
   const plan = pass ? one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE id = ?", pass.plan_id) : undefined;
   if (!pass || !plan) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
@@ -104,12 +109,24 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<bool
   }
 
   const to = pass.tg_user_chat_id ?? pass.tg_user_id;
+  let joined = false;
   if (msg.kind === "pass_activated" && pass.join_request_pending && pass.tg_user_id) {
-    const ok = await ctx.tg.approveJoinRequest(plan.chat_id, pass.tg_user_id);
-    if (!ok) throw new Error("approve join request refused");
+    // Refused: the request was withdrawn or already handled, or the person is already in. The pass is paid either way:
+    // the message goes on, with [Open channel], which files a new request that handleJoinRequest approves at once.
+    joined = await ctx.tg.approveJoinRequest(plan.chat_id, pass.tg_user_id);
+    if (!joined) ctx.log.warn("approve join request refused", { passId: pass.id });
     run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", pass.id);
+    if (joined) markLiveJoined(ctx, pass.id);
   }
   if (!to) return false; // paid on the web and never opened the bot: nothing to send
+
+  // Live pay message (live-message.ts): "Receiving…" edits the one message the payer has; paid and part paid come as a
+  // new message, which notifies, and the old one becomes a stub.
+  if (liveTg(ctx.tg) && (msg.kind === "pass_seen" || msg.kind === "pass_partial" || msg.kind === "pass_activated")) {
+    const outcome = await showLive(ctx, { kind: "pass", passId: pass.id }, to, lang, { joined });
+    if (outcome === "refused") throw new Error("telegram refused the message");
+    return true;
+  }
 
   let text: string;
   let buttons: TgButton[][] | undefined = pageBtn();
@@ -216,6 +233,7 @@ async function deliverDeal(ctx: Ctx, row: OutboxRow, msg: DealMsg, p: Record<str
 
   const msgs = dealMessages(ctx, msg, d, lang);
   if (!msgs) { run(ctx.db, "UPDATE outbox SET last_error = 'unknown kind' WHERE id = ?", row.id); return false; }
+  if (liveTg(ctx.tg) && LIVE_DEAL_KINDS.has(msg.kind)) return deliverDealLive(ctx, row, d, p, lang);
   const done = new Set<string>(Array.isArray(p.done) ? (p.done as string[]) : []);
   let any = false; let failed = false;
   for (const role of ["seller", "buyer"] as const) {
@@ -228,6 +246,29 @@ async function deliverDeal(ctx: Ctx, row: OutboxRow, msg: DealMsg, p: Record<str
     const ok = await ctx.tg.sendMessage(chatId, m.text, { buttons });
     if (ok) { done.add(role); any = true; } else failed = true;
     // Remember who already got it so a retry does not message them twice.
+    run(ctx.db, "UPDATE outbox SET payload = ? WHERE id = ?", JSON.stringify({ ...p, done: [...done] }), row.id);
+  }
+  if (failed) throw new Error("telegram refused a deal message");
+  return any;
+}
+
+// ---------------------------------------------------------------- deals: live messages
+/** Deal events that move each side's live message (live-message.ts) instead of sending a new message each. */
+const LIVE_DEAL_KINDS: ReadonlySet<string> = new Set(["deal_accepted", "deal_payment_seen", "deal_funded", "deal_owner_confirmed", "deal_delivered", "deal_disputed", "deal_released", "deal_refunded", "deal_expired"]);
+
+/**
+ * Each side's live message follows the deal (live-message.ts decides edit or new message: a side hears, as a new
+ * message, of money held, delivery to check, a dispute it did not open, the payout or refund, and expiry).
+ */
+async function deliverDealLive(ctx: Ctx, row: OutboxRow, d: DealRow, p: Record<string, unknown>, lang: Lang): Promise<boolean> {
+  const done = new Set<string>(Array.isArray(p.done) ? (p.done as string[]) : []);
+  let any = false; let failed = false;
+  for (const role of ["seller", "buyer"] as const) {
+    const chatId = role === "seller" ? d.seller_tg_id : d.buyer_tg_id;
+    if (!chatId || done.has(role)) continue;
+    const outcome = await showLive(ctx, { kind: "deal", dealId: d.id, role }, chatId, lang);
+    if (outcome !== "refused") { done.add(role); any = true; } else failed = true;
+    // Remember who is done so a retry does not message them again.
     run(ctx.db, "UPDATE outbox SET payload = ? WHERE id = ?", JSON.stringify({ ...p, done: [...done] }), row.id);
   }
   if (failed) throw new Error("telegram refused a deal message");

@@ -2,15 +2,19 @@
 // so the notifier counts an attempt and retries. Never logs ids or the token.
 import { Api, GrammyError } from "grammy";
 import type { TelegramPort, TgButton } from "@qaqpa/core/ports";
+import type { LiveTelegramPort } from "./live-message.ts";
 
 const chatArg = (id: string): number | string => (/^-?\d+$/.test(id) ? Number(id) : id);
+
+/** editMessageText 400s that mean the message itself is no longer there to edit. */
+const EDIT_GONE = /message to edit not found|message can't be edited|MESSAGE_ID_INVALID|chat not found|bot was blocked|user is deactivated|bot was kicked|have no rights to send/i;
 
 /** 400 and 403 mean "Telegram refused": the caller gets false, not an exception. */
 function refused(e: unknown): boolean {
   return e instanceof GrammyError && (e.error_code === 400 || e.error_code === 403);
 }
 
-export function createGrammyTelegram(api: Api, botUsername: string): TelegramPort {
+export function createGrammyTelegram(api: Api, botUsername: string): TelegramPort & LiveTelegramPort {
   let botId: number | null = null;
   const myId = async () => (botId ??= (await api.getMe()).id);
 
@@ -33,6 +37,40 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
         });
         return true;
       }, false);
+    },
+
+    // Live pay messages (live-message.ts): the same local-link rule as sendMessage, for the edit's keyboard too.
+    sendTracked(chatId, text, opts) {
+      const { buttons, body } = moveLocalLinksToText(opts?.buttons ?? [], text, false);
+      const rows = buttons.map((row) => row.map(toInline));
+      return guard(async () => {
+        const m = await api.sendMessage(chatArg(chatId), body, {
+          link_preview_options: { is_disabled: true },
+          ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}),
+        });
+        return m.message_id;
+      }, null);
+    },
+
+    async editTracked(chatId, messageId, text, opts) {
+      const { buttons, body } = moveLocalLinksToText(opts?.buttons ?? [], text, false);
+      const rows = buttons.map((row) => row.map(toInline));
+      try {
+        // Always a reply_markup: an empty keyboard removes the old buttons (Pay after the payment).
+        await api.editMessageText(chatArg(chatId), messageId, body, {
+          link_preview_options: { is_disabled: true },
+          reply_markup: { inline_keyboard: rows },
+        });
+        return "ok";
+      } catch (e) {
+        if (!(e instanceof GrammyError)) throw e;
+        if (e.error_code === 400 && /message is not modified/i.test(e.description)) return "unchanged";
+        // Deleted, can't be edited, chat closed, bot blocked: the caller sends a new message.
+        if (e.error_code === 403 || (e.error_code === 400 && EDIT_GONE.test(e.description))) return "gone";
+        // Any other 400 is about this content (a bad button): a new message would fail the same way.
+        if (e.error_code === 400) return "invalid";
+        throw e;
+      }
     },
 
     approveJoinRequest: (chatId, userId) => guard(async () => { await api.approveChatJoinRequest(chatArg(chatId), Number(userId)); return true; }, false),
@@ -74,17 +112,25 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
 /** Telegram answers 400 to an inline button whose URL is localhost or a loopback address, and the whole
  * message is lost (seen live on 19 Dec 2026: a Kepil share message with PUBLIC_BASE_URL=http://localhost:3100).
  * The same goes for plain http and private hosts (http://homeserver:3100, a Tailscale 100.x address).
- * Such buttons become a line of text instead, unless the text already holds that link. */
+ * Such buttons become a line of text instead, unless the text already holds that link. In HTML mode the text holds
+ * the link escaped ("&amp;"), so that is what it is compared with, and the label is escaped too. */
 export function moveLocalLinksToText(rows: TgButton[][], text: string, html: boolean): { buttons: TgButton[][]; body: string } {
   const lines: string[] = [];
+  const esc = (s: string) => (html ? escapeHtml(s) : s);
   const buttons = rows
     .map((row) => row.filter((b) => {
       if (!b.url || !isRefusedButtonUrl(b.url)) return true;
-      if (!text.includes(b.url)) lines.push(`${b.text}: ${html ? b.url.replace(/&/g, "&amp;") : b.url}`);
+      const url = esc(b.url);
+      if (!text.includes(url)) lines.push(`${esc(b.text)}: ${url}`);
       return false;
     }))
     .filter((row) => row.length > 0);
   return { buttons, body: lines.length ? `${text}\n\n${lines.join("\n")}` : text };
+}
+
+/** The three characters Telegram's HTML parse mode needs escaped outside tags, plus the quote for attributes. */
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa"];
