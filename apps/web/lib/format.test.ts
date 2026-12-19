@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  durationLabel,
   formatCountdown,
   formatDate,
   formatDateTime,
@@ -99,6 +100,10 @@ describe("periods (F-PASS-7, F-PASS-9)", () => {
     expect(periodLabel(1, 600 / 86400)).toBe("10 minutes");
     expect(periodLabel(3, 600 / 86400)).toBe("30 minutes");
     expect(periodLabel(1, 0.5)).toBe("12 hours");
+  });
+  it("says None for a zero grace period", () => {
+    expect(durationLabel(0)).toBe("None");
+    expect(durationLabel(120 / 86400)).toBe("2 minutes");
   });
 });
 

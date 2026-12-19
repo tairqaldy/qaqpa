@@ -79,6 +79,7 @@ export function shortAddress(addr: string, head = 10, tail = 6): string {
 /** A length in days for people: 0.0069 → "10 minutes", 1 → "1 day", 365 → "365 days". */
 export function durationLabel(days: number): string {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (days <= 0) return "None";
   if (days < 1 / 24) return plural(Math.max(1, Math.round(days * 1440)), "minute");
   if (days < 1) return plural(Math.round(days * 24), "hour");
   return plural(Math.round(days * 100) / 100, "day");
