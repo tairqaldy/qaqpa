@@ -4,7 +4,7 @@ import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { AppError, links } from "@qaqpa/core/common";
 import { all, one, run } from "@qaqpa/core/db";
 import { dealFeeZat, tiynToKzt, zatToZec } from "@qaqpa/core/money";
-import { bindTelegram, createPass } from "@qaqpa/core/passes";
+import { bindTelegram, createPass, getPassDTO, passByToken } from "@qaqpa/core/passes";
 import { acceptDeal, createDeal, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived, markDelivered, openDispute, type DealTerms } from "@qaqpa/core/deals";
 import { draftDealTerms } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
@@ -85,8 +85,34 @@ export async function handleJoinRequest(ctx: Ctx, i: { chatId: string; userId: s
     token = (await createPass(ctx, { planSlug: plan.slug, tgUserId: i.userId, tgUserChatId: dm, joinRequest: true })).token;
   }
   await say(ctx, dm, t(lang, "pass.join_dm", { title: plan.title, price: `${tiynToKzt(plan.price_tiyn)} ₸` }),
-    [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }]]);
+    [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }], [btn(t(lang, "btn.pay_in_chat"), `p:chat:${token}`)]]);
   return "checkout";
+}
+
+// ---------------------------------------------------------------- pay inside Telegram
+/** "p:chat:<token>": the exact amount and the pass address in the chat, with copy buttons. Only for the pass's own user. */
+export async function handlePassCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
+  await guarded(ctx, i, async () => {
+    const lang = lg(ctx, i);
+    const [, action, token] = i.data.split(":");
+    if (action !== "chat" || !token) return;
+    const row = passByToken(ctx, token);
+    if (!row || row.tg_user_id !== i.userId) throw new AppError("unauthorized", "Not your pass.");
+    const pass = await getPassDTO(ctx, token);
+    if (!pass) throw new AppError("not_found", "Pass not found.");
+    if (pass.status === "active" || pass.status === "grace") {
+      await say(ctx, i.chatId, t(lang, "pass.already_paid", { number: pass.number }));
+      return;
+    }
+    const zec = pass.remaining?.zec ?? pass.quote.zec;
+    const until = Date.parse(pass.quote.expiresAt) / 1000;
+    await say(ctx, i.chatId,
+      t(lang, pass.remaining ? "pass.pay_in_chat_rest" : "pass.pay_in_chat", {
+        zec, kzt: pass.quote.kzt, number: pass.number, address: pass.address, until: fmtDateTime(until).slice(11),
+      }) + (pass.testnet ? "\n\n" + t(lang, "pass.testnet_note") : ""),
+      [[{ text: t(lang, "btn.copy_amount"), copy: zec }, { text: t(lang, "btn.copy_address"), copy: pass.address }],
+       [{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, token) }]]);
+  });
 }
 
 // ---------------------------------------------------------------- /start

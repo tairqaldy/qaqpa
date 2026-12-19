@@ -57,6 +57,9 @@ const RU = {
   "errors.not_yours": "Эта кнопка не для вашего аккаунта.",
   // buttons
   "btn.pay": "Оплатить доступ",
+  "btn.pay_in_chat": "Оплатить прямо здесь",
+  "btn.copy_amount": "Скопировать сумму",
+  "btn.copy_address": "Скопировать адрес",
   "btn.pass_page": "Страница пропуска",
   "btn.renew": "Продлить",
   "btn.join": "Войти в канал",
@@ -111,6 +114,18 @@ const RU = {
   "deal.list_item": "Kepil №{id} — {status}\n{pageLink}",
   "deal.cancel_ok": "Сделка не создана. Начать заново: /deal",
   "deal.expired_conversation": "Разговор устарел. Начните заново: /deal",
+  // bot profile (setMyDescription ≤ 512, setMyShortDescription ≤ 120, command descriptions ≤ 256)
+  "profile.short": "Платный доступ в закрытые каналы и безопасные сделки. Оплата в ZEC, закрыто. Сейчас testnet.",
+  "profile.description": "Qaqpa (қақпа, «ворота») — вход в закрытый Telegram-канал.\n\nПодписчикам: оплатите доступ в ZEC закрытым (shielded) платежом, без аккаунта и карты, и бот сам впустит вас в канал.\n\nАвторам: подключите канал за минуту, получайте оплату и отчёт о доходе в тенге.\n\nKepil: безопасная сделка. Деньги ждут у Kepil, пока продавец не передаст товар.\n\nСейчас testnet: тестовые монеты, без реальной стоимости.",
+  "pass.pay_in_chat": "Пропуск №{number}. Отправьте ровно {zec} ZEC ({kzt} ₸) на этот адрес:\n\n{address}\n\nСумма действует до {until}. Подойдёт любой кошелёк Zcash с закрытыми (shielded) платежами, например Zashi или Zingo. Как только платёж подтвердится, я сам впущу вас в канал.",
+  "pass.pay_in_chat_rest": "Пропуск №{number}: часть уже получена. Отправьте ещё {zec} ZEC на тот же адрес:\n\n{address}\n\nСумма действует до {until}.",
+  "pass.already_paid": "Пропуск №{number} уже оплачен. Если вы ещё не в канале, нажмите «Подать заявку» ещё раз, и я вас впущу.",
+  "pass.testnet_note": "Сейчас testnet: платите тестовыми монетами (TAZ), у них нет реальной стоимости.",
+  "cmd.start": "Начать",
+  "cmd.deal": "Новая сделка Kepil",
+  "cmd.deals": "Мои сделки",
+  "cmd.help": "Как это работает",
+  "cmd.cancel": "Отменить текущий шаг",
 } as const;
 
 export type TextKey = keyof typeof RU;
@@ -165,6 +180,9 @@ const EN: Record<TextKey, string> = {
   "errors.not_found": "This link was not found or has expired.",
   "errors.not_yours": "This button is not for your account.",
   "btn.pay": "Pay for access",
+  "btn.pay_in_chat": "Pay right here",
+  "btn.copy_amount": "Copy amount",
+  "btn.copy_address": "Copy address",
   "btn.pass_page": "Pass page",
   "btn.renew": "Renew",
   "btn.join": "Join the channel",
@@ -218,6 +236,17 @@ const EN: Record<TextKey, string> = {
   "deal.list_item": "Kepil no. {id}: {status}\n{pageLink}",
   "deal.cancel_ok": "No deal was created. Start again: /deal",
   "deal.expired_conversation": "That conversation timed out. Start again: /deal",
+  "profile.short": "Paid access to private channels and safe deals. Shielded ZEC payments. Testnet for now.",
+  "profile.description": "Qaqpa (қақпа, \"gate\") lets you into a private Telegram channel.\n\nSubscribers: pay for access with a shielded ZEC payment, no account and no card, and the bot lets you in by itself.\n\nCreators: connect your channel in a minute, get paid and get an income report in tenge.\n\nKepil: a safe deal. Kepil holds the money until the seller hands over the goods.\n\nTestnet for now: test coins, no real value.",
+  "pass.pay_in_chat": "Pass no. {number}. Send exactly {zec} ZEC ({kzt} ₸) to this address:\n\n{address}\n\nThis amount holds until {until}. Any Zcash wallet with shielded payments works, for example Zashi or Zingo. As soon as the payment is confirmed, I will let you into the channel.",
+  "pass.pay_in_chat_rest": "Pass no. {number}: part of it has arrived. Send {zec} ZEC more to the same address:\n\n{address}\n\nThis amount holds until {until}.",
+  "pass.already_paid": "Pass no. {number} is already paid. If you are not in the channel yet, request to join again and I will let you in.",
+  "pass.testnet_note": "Testnet for now: pay with test coins (TAZ), they have no real value.",
+  "cmd.start": "Start",
+  "cmd.deal": "New Kepil deal",
+  "cmd.deals": "My deals",
+  "cmd.help": "How it works",
+  "cmd.cancel": "Cancel the current step",
 };
 
 export const TEXTS: Record<"ru" | "en", Record<TextKey, string>> = { ru: RU, en: EN };

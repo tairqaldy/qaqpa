@@ -92,7 +92,7 @@ Real responses are saved in [docs/api-examples](docs/api-examples). The web app 
 ## 6. Testing
 
 ```bash
-pnpm test        # 162 tests, no network
+pnpm test        # 167 tests, no network
 pnpm typecheck   # core and server
 ```
 

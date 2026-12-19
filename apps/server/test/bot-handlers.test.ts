@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "@qaqpa/core/testing";
 import { one, run } from "@qaqpa/core/db";
-import { handleConvCallback, handleDealCallback, handleDealCommand, handleJoinRequest, handleStart, handleText } from "../src/bot/handlers.ts";
+import { handleConvCallback, handleDealCallback, handleDealCommand, handleJoinRequest, handlePassCallback, handleStart, handleText } from "../src/bot/handlers.ts";
 
 let k: TestKit;
 const T0 = 1797674400;
@@ -35,6 +35,44 @@ describe("join requests", () => {
     const dm = k.tg.calls.find((c) => c.op === "send");
     expect(dm && dm.op === "send" && dm.buttons?.[0]?.[0]?.url).toMatch(/\/p\//);
     expect(one<{ j: number }>(k.ctx.db, "SELECT join_request_pending AS j FROM passes")!.j).toBe(1);
+  });
+});
+
+describe("pay inside Telegram", () => {
+  async function requested() {
+    seedPlan();
+    await handleJoinRequest(k.ctx, { chatId: "-100500", userId: "777", userChatId: "777", langCode: "en" });
+    const dm = k.tg.calls.find((c) => c.op === "send");
+    const data = dm && dm.op === "send" ? dm.buttons?.[1]?.[0]?.data : undefined;
+    expect(data).toMatch(/^p:chat:/);
+    return data!;
+  }
+
+  it("shows the exact amount and the pass address with copy buttons", async () => {
+    const data = await requested();
+    await handlePassCallback(k.ctx, { ...U, data });
+    const pass = one<{ address: string; addr_index: number }>(k.ctx.db, "SELECT address, addr_index FROM passes")!;
+    const last = k.tg.calls.filter((c) => c.op === "send").at(-1)!;
+    expect(last.op === "send" && last.text).toContain(pass.address);
+    expect(last.op === "send" && last.text).toContain(`Pass no. ${pass.addr_index}`);
+    const copies = last.op === "send" ? last.buttons![0]!.map((b) => b.copy) : [];
+    expect(copies[1]).toBe(pass.address);
+    expect(copies[0]).toMatch(/^0\.\d{8}$/); // a dot, eight decimals: what wallets accept
+  });
+
+  it("refuses someone else's pass token", async () => {
+    const data = await requested();
+    await handlePassCallback(k.ctx, { userId: "999", chatId: "999", langCode: "en", data });
+    const last = k.tg.calls.filter((c) => c.op === "send").at(-1)!;
+    expect(last.op === "send" && last.chatId).toBe("999");
+    expect(last.op === "send" && last.text).not.toMatch(/utest|0\.\d{8}/);
+  });
+
+  it("says so when the pass is already paid", async () => {
+    const data = await requested();
+    run(k.ctx.db, "UPDATE passes SET status = 'active', expires_at = ?", T0 + 99999);
+    await handlePassCallback(k.ctx, { ...U, data });
+    expect(sent("777").at(-1)).toMatch(/already paid/);
   });
 });
 

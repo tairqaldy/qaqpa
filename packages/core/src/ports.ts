@@ -44,7 +44,8 @@ export interface ZecdClient {
 }
 
 // ---------------------------------------------------------------- Telegram
-export interface TgButton { text: string; url?: string; data?: string }
+/** One of: url (opens a link), data (callback), copy (Telegram copies this text, ≤ 256 chars). */
+export interface TgButton { text: string; url?: string; data?: string; copy?: string }
 
 export interface TelegramPort {
   readonly simulated: boolean;

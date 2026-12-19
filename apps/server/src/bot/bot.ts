@@ -1,8 +1,9 @@
 // grammY wiring: long polling, updates → handlers. The herder calls createBot(ctx, token) and start()/stop().
 import { Bot } from "grammy";
 import type { Ctx } from "@qaqpa/core/ports";
-import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handleText, handleWelcomeCallback } from "./handlers.ts";
+import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handlePassCallback, handleText, handleWelcomeCallback } from "./handlers.ts";
 import { handleBotAdded, handleSetupCallback } from "./setup.ts";
+import { applyProfile } from "./profile.ts";
 
 export const ALLOWED_UPDATES = ["chat_join_request", "chat_member", "my_chat_member", "message", "callback_query"] as const;
 
@@ -46,6 +47,7 @@ export function createBot(ctx: Ctx, token: string): { bot: Bot; start(): Promise
     else if (data.startsWith("d:")) await handleDealCallback(ctx, { ...i, data });
     else if (data.startsWith("w:")) await handleWelcomeCallback(ctx, { ...i, data });
     else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
+    else if (data.startsWith("p:")) await handlePassCallback(ctx, { ...i, data });
   });
 
   // The bot became an admin of a channel: the person who added it is the candidate creator.
@@ -76,6 +78,7 @@ export function createBot(ctx: Ctx, token: string): { bot: Bot; start(): Promise
     bot,
     async start() {
       await bot.init();
+      void applyProfile(ctx, bot.api);
       void bot.start({ allowed_updates: [...ALLOWED_UPDATES], drop_pending_updates: false }).catch(fail);
     },
     async stop() { await bot.stop(); },

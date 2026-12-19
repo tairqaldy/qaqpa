@@ -71,7 +71,9 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
 }
 
 function toInline(b: TgButton) {
-  return b.url ? { text: b.text, url: b.url } : { text: b.text, callback_data: b.data ?? "noop" };
+  if (b.url) return { text: b.text, url: b.url };
+  if (b.copy) return { text: b.text, copy_text: { text: b.copy.slice(0, 256) } };
+  return { text: b.text, callback_data: b.data ?? "noop" };
 }
 
 /** Resolves the bot's username with getMe and builds the port. Throws if the token is wrong. */
