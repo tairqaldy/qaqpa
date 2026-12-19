@@ -296,6 +296,7 @@ function NextStep({ deal }: { deal: DealDTO }) {
                 [`Open ${terms.assetRef ?? "the channel"} → Manage → Administrators`, "Keep the @username as it is: the bot checks it too."],
                 ["Add the buyer as an admin", "The bot sent you their @ in the chat."],
                 ["Tap the buyer → Transfer channel ownership", "Telegram asks for your two-step password."],
+                ["Leave the channel, or ask the buyer to dismiss you", "Kepil pays you only once you are no longer an admin."],
               ]
           ).map(([a, b]) => (
             <li key={a} className="grid grid-cols-[22px_1fr] gap-2.5 [counter-increment:s] before:grid before:size-[22px] before:place-items-center before:rounded-full before:border before:border-stroke-strong before:font-mono before:text-[11px] before:text-ink-2 before:content-[counter(s)]">
@@ -307,7 +308,7 @@ function NextStep({ deal }: { deal: DealDTO }) {
           ))}
         </ol>
         <div className="h-px bg-stroke" />
-        <p className="flex items-center gap-2 text-[13px] text-ink-2"><StatusDot tone="live" /> Bot checks the owner every 30 s</p>
+        <p className="flex items-center gap-2 text-[13px] text-ink-2"><StatusDot tone="live" /> Bot checks every 10 s</p>
       </GlassCard>
     );
   }
