@@ -5,16 +5,29 @@ import QRCode from "qrcode";
 import { cn } from "@/lib/utils";
 
 /**
- * SVG QR of a ZIP-321 URI (design.md §7: the QR is SVG, and the address and amount are
- * always shown as copyable text next to it). Dark modules on a light tile for scanners.
+ * SVG QR of a ZIP-321 URI on a white rounded card, in both themes (scanners want dark on light).
+ * The card's padding is the quiet zone (at least 4 modules at the default size). `label` is the
+ * accessible name, e.g. "QR code: pay 0.0063 TAZ to pass 1042". The address and amount must also be
+ * shown as copyable text next to it (CopyField).
  */
-export function QrCode({ value, label, className }: { value: string; label: string; className?: string }) {
+export function QrCode({ value, label, size = 224, className }: { value: string; label: string; size?: number; className?: string }) {
   const [svg, setSvg] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    QRCode.toString(value, { type: "svg", errorCorrectionLevel: "M", margin: 0, color: { dark: "#0a0a0aff", light: "#00000000" } })
-      .then((s) => alive && setSvg(s))
-      .catch(() => alive && setSvg(null));
+    QRCode.toString(value, { type: "svg", errorCorrectionLevel: "M", margin: 0, color: { dark: "#0a0a0aff", light: "#ffffff00" } })
+      .then((s) => {
+        if (alive) {
+          setSvg(s);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setSvg(null);
+          setFailed(true);
+        }
+      });
     return () => {
       alive = false;
     };
@@ -23,11 +36,20 @@ export function QrCode({ value, label, className }: { value: string; label: stri
     <div
       role="img"
       aria-label={label}
-      className={cn("aspect-square w-full max-w-[200px] rounded-2xl bg-[#f5f5f4] p-3 [&_svg]:size-full", className)}
-      // qrcode returns a self-contained <svg>; the input is our own URI, not user HTML.
-      dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
+      data-slot="qr"
+      className={cn(
+        "relative aspect-square w-full rounded-card bg-(--qr-paper) p-[7%] shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_10px_30px_-12px_rgba(0,0,0,0.5)] ring-1 ring-black/5",
+        "[&_svg]:block [&_svg]:size-full",
+        className,
+      )}
+      style={{ maxWidth: size }}
     >
-      {svg ? undefined : <div className="size-full animate-pulse rounded-lg bg-black/10" />}
+      {svg ? (
+        // qrcode returns a self-contained <svg>; the input is our own URI, not user HTML.
+        <div className="size-full" dangerouslySetInnerHTML={{ __html: svg }} />
+      ) : (
+        <div className={cn("size-full rounded-chip bg-black/[0.06]", !failed && "animate-[q-skel_1.4s_ease-in-out_3]")} />
+      )}
     </div>
   );
 }

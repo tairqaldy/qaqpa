@@ -1,34 +1,31 @@
 {
   "report": {
-    "headline": "Декабрь: 96 000 ₸ дохода, налог к уплате 3 840 ₸",
-    "summary": "За декабрь канал Insider KZ получил 20 оплат на 96 000 ₸. 11 подписчиков пришли впервые, 9 продлили доступ. Самая крупная оплата — пожизненный доступ за 30 000 ₸. Тенговые суммы иллюстративные: это тестовая сеть.",
+    "headline": "Доход за период: 2158.04 ₸",
+    "summary": "За период получено 2158.04 ₸. Платежей: 2, из них новых подписок: 1, продлений: 0.",
     "highlights": [
-      "96 000 ₸ дохода за месяц",
-      "11 новых подписчиков и 9 продлений",
-      "Один пожизненный доступ на 30 000 ₸"
+      "Insider KZ: 2000 ₸",
+      "Kepil fees: 158.04 ₸"
     ],
     "tax": {
-      "base_kzt": 96000,
-      "tax_kzt": 3840,
-      "regime_label": "Самозанятый, 4%",
-      "explanation": "Режим самозанятого: 4% от дохода, налог и взносы вместе. Лимит — 1 297 500 ₸ в месяц, декабрь в него укладывается."
+      "base_kzt": 2158.04,
+      "tax_kzt": 86.32,
+      "regime_label": "ИП, упрощённая декларация 910 (4%)",
+      "explanation": "Налог по режиму «ИП, упрощённая декларация 910 (4%)»: 86.32 ₸. Это черновик для бухгалтера."
     },
     "flags": [
       {
         "level": "info",
-        "text": "Тестовая сеть: суммы в тенге показаны для примера."
+        "text": "stale_rate: Проверьте отмеченные ограничения с бухгалтером."
       },
       {
-        "level": "warn",
-        "text": "17 декабря курс не обновился, использован сохранённый. Проверьте эту оплату."
+        "level": "info",
+        "text": "Тестовая сеть: суммы в тенге условные."
       }
     ],
     "next_steps": [
-      "Сверьте выписку с бухгалтером",
-      "Решите, как учитывать доход в криптовалюте: официальных разъяснений пока нет",
-      "Сохраните отчёт и CSV за декабрь"
+      "Покажите отчёт бухгалтеру."
     ],
-    "disclaimer": "Это черновик для вашего бухгалтера, а не налоговая декларация."
+    "disclaimer": "Черновик для бухгалтера, не налоговая консультация."
   },
   "payload": {
     "lang": "ru",
@@ -40,92 +37,74 @@
     "network": "testnet",
     "valuation": "ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan, official) on each payment's day",
     "regime": {
-      "id": "self_employed",
+      "id": "simplified",
+      "label": "ИП, упрощённая декларация 910 (4%)",
       "rate": 0.04,
-      "monthly_limit_kzt": 1297500,
-      "filing": "self-employed regime"
+      "monthly_limit_kzt": null,
+      "filing": "form 910.00, twice a year"
     },
     "computed": {
-      "income_kzt": 96000,
-      "income_zec": "0.30372768",
-      "tax_kzt": 3840,
-      "payments": 20,
-      "new_passes": 11,
-      "renewals": 9,
-      "active_members_end": 48,
+      "income_kzt": 2158.04,
+      "income_zec": "0.0068276",
+      "tax_kzt": 86.32,
+      "payments": 2,
+      "new_passes": 1,
+      "renewals": 0,
+      "active_members_end": 1,
       "other_income_kzt": 0,
+      "deal_fees_kzt": 158.04,
       "flags": [
-        "testnet_valuation",
-        "stale_rate"
+        "stale_rate",
+        "testnet_valuation"
       ]
     },
+    "notes": [
+      "No official guidance exists on recording crypto income for a sole proprietor.",
+      "Unbacked crypto is not recognized as a means of payment (Law on Digital Assets, Art. 12-1(2)).",
+      "Selling ZEC later is property income (form 270.00); Esep does not compute it."
+    ],
     "by_plan": [
       {
         "plan": "Insider KZ",
         "price_kzt": 2000,
-        "payments": 19,
-        "income_kzt": 66000
+        "payments": 2,
+        "income_kzt": 2000
       },
       {
-        "plan": "Insider KZ · Forever",
-        "price_kzt": 30000,
+        "plan": "Kepil fees",
+        "price_kzt": null,
         "payments": 1,
-        "income_kzt": 30000
+        "income_kzt": 158.04
       }
     ],
     "by_week": [
       {
-        "week": "2026-W49",
-        "income_kzt": 4000
-      },
-      {
-        "week": "2026-W50",
-        "income_kzt": 18000
-      },
-      {
         "week": "2026-W51",
-        "income_kzt": 74000
+        "income_kzt": 2158.04
       }
     ],
     "payments": [
       {
-        "date": "2026-12-03",
+        "date": "2026-12-19",
         "plan": "Insider KZ",
-        "zec": "0.00645161",
-        "kzt": 2000,
-        "renewal": true
-      },
-      {
-        "date": "2026-12-08",
-        "plan": "Insider KZ",
-        "zec": "0.00641026",
-        "kzt": 2000,
-        "renewal": false
-      },
-      {
-        "date": "2026-12-12",
-        "plan": "Insider KZ",
-        "zec": "0.01923077",
-        "kzt": 6000,
-        "renewal": true
-      },
-      {
-        "date": "2026-12-18",
-        "plan": "Insider KZ · Forever",
-        "zec": "0.0949149",
-        "kzt": 30000,
-        "renewal": false
+        "zec": "0.003",
+        "kzt": 948.23
       },
       {
         "date": "2026-12-19",
         "plan": "Insider KZ",
-        "zec": "0.00632766",
-        "kzt": 2000,
-        "renewal": false
+        "zec": "0.0033276",
+        "kzt": 1051.77
+      },
+      {
+        "date": "2026-12-19",
+        "plan": "deal_fee",
+        "zec": "0.0005",
+        "kzt": 158.04
       }
     ]
   },
-  "costCents": 2,
-  "simulated": false,
+  "costCents": 0,
+  "simulated": true,
   "fallback": false
 }

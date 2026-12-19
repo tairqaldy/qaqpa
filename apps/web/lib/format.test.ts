@@ -5,6 +5,7 @@ import {
   formatDate,
   formatDateTime,
   formatKzt,
+  formatKztApprox,
   formatTime,
   formatZec,
   periodLabel,
@@ -12,6 +13,8 @@ import {
   secondsUntil,
   shortAddress,
   zatToZec,
+  zecForWallet,
+  groupAddress,
 } from "./format";
 
 // Intl uses no-break spaces for grouping; compare with plain spaces.
@@ -28,6 +31,24 @@ describe("formatKzt", () => {
   });
   it("never prints NaN", () => {
     expect(plain(formatKzt("oops"))).toBe("— ₸");
+    expect(plain(formatKzt(undefined))).toBe("— ₸");
+    expect(plain(formatKzt(""))).toBe("— ₸");
+  });
+  it("groups with thin no-break spaces, so a number never wraps", () => {
+    expect(formatKzt("12450")).toBe("12\u202F450\u00A0₸");
+  });
+});
+
+describe("formatKztApprox", () => {
+  it("shows ≈ with the converted tenge", () => {
+    expect(plain(formatKztApprox("6238.27") ?? "")).toBe("≈ 6 238 ₸");
+  });
+  it("hides a missing rate instead of printing ≈ 0 ₸ (W14)", () => {
+    expect(formatKztApprox("")).toBeNull();
+    expect(formatKztApprox("0")).toBeNull();
+    expect(formatKztApprox(0)).toBeNull();
+    expect(formatKztApprox(undefined)).toBeNull();
+    expect(formatKztApprox("abc")).toBeNull();
   });
 });
 
@@ -44,9 +65,31 @@ describe("formatZec", () => {
   it("groups large integer parts", () => {
     expect(plain(formatZec("12345.5"))).toBe("12 345.5");
   });
+  it("is tolerant of missing values (W1: never throws on a public health payload)", () => {
+    expect(formatZec(undefined)).toBe("—");
+    expect(formatZec(null)).toBe("—");
+    expect(plain(formatZec(undefined, { unit: true }))).toBe("— ZEC");
+    expect(formatZec(0.05)).toBe("0.05");
+  });
+  it("takes a unit name for testnet", () => {
+    expect(plain(formatZec("0.001", { unit: "TAZ" }))).toBe("0.001 TAZ");
+  });
+  it("cuts at 8 decimals", () => {
+    expect(formatZec("0.123456789")).toBe("0.12345678");
+  });
   it("does not go through floats", () => {
     expect(formatZec("0.30372768")).toBe("0.30372768");
     expect(formatZec("123456789.12345678").endsWith(".12345678")).toBe(true);
+  });
+});
+
+describe("wallet values and addresses", () => {
+  it("gives wallets a plain decimal", () => {
+    expect(zecForWallet("0.05000")).toBe("0.05");
+    expect(zecForWallet("12345.5")).toBe("12345.5");
+  });
+  it("groups an address in fours for reading", () => {
+    expect(groupAddress("utest1abcdefgh").split("\u2009")).toEqual(["utes", "t1ab", "cdef", "gh"]);
   });
 });
 
@@ -64,6 +107,8 @@ describe("dates in Almaty time (UTC+5)", () => {
   it("formats times and dates", () => {
     expect(formatTime("2026-12-19T11:30:00Z")).toBe("16:30");
     expect(formatDateTime("2026-12-19T11:30:00Z")).toBe("19 Dec, 16:30");
+    expect(formatDateTime("2026-12-19T11:30:00Z", "ru")).toBe("19 дек., 16:30");
+    expect(formatDateTime("2026-12-19T11:30:00Z", "kk")).toBe("19 жел., 16:30");
     expect(formatDate("2027-01-18T11:31:00Z")).toBe("18.01.2027");
   });
   it("rolls over midnight correctly", () => {
@@ -92,18 +137,36 @@ describe("periods (F-PASS-7, F-PASS-9)", () => {
     expect(periodOptions(0)).toEqual([1]);
   });
   it("labels periods and lifetime", () => {
-    expect(periodLabel(1, 30)).toBe("1 month");
-    expect(periodLabel(12, 30)).toBe("12 months");
+    const n = (s: string) => s.replace(/\u00A0/g, " ");
+    expect(n(periodLabel(1, 30))).toBe("1 month");
+    expect(n(periodLabel(12, 30))).toBe("12 months");
     expect(periodLabel(1, null)).toBe("Forever");
-    expect(periodLabel(2, 7)).toBe("14 days");
+    expect(n(periodLabel(2, 7))).toBe("14 days");
     // the server's demo plan: 600 s periods
-    expect(periodLabel(1, 600 / 86400)).toBe("10 minutes");
-    expect(periodLabel(3, 600 / 86400)).toBe("30 minutes");
-    expect(periodLabel(1, 0.5)).toBe("12 hours");
+    expect(n(periodLabel(1, 600 / 86400))).toBe("10 minutes");
+    expect(n(periodLabel(3, 600 / 86400))).toBe("30 minutes");
+    expect(n(periodLabel(1, 0.5))).toBe("12 hours");
+    // the number never breaks from its unit
+    expect(periodLabel(3, 30)).toBe("3\u00A0months");
   });
   it("says None for a zero grace period", () => {
     expect(durationLabel(0)).toBe("None");
-    expect(durationLabel(120 / 86400)).toBe("2 minutes");
+    expect(durationLabel(120 / 86400).replace(/\u00A0/g, " ")).toBe("2 minutes");
+  });
+  it("speaks Russian and Kazakh with the right plural forms", () => {
+    const n = (s: string) => s.replace(/\u00A0/g, " ");
+    expect(n(periodLabel(1, 30, "ru"))).toBe("1 месяц");
+    expect(n(periodLabel(3, 30, "ru"))).toBe("3 месяца");
+    expect(n(periodLabel(12, 30, "ru"))).toBe("12 месяцев");
+    expect(n(durationLabel(1, "ru"))).toBe("1 день");
+    expect(n(durationLabel(21, "ru"))).toBe("21 день");
+    expect(n(durationLabel(1.5, "ru"))).toBe("1,5 дня");
+    expect(n(periodLabel(1, 600 / 86400, "ru"))).toBe("10 минут");
+    expect(n(periodLabel(3, 30, "kk"))).toBe("3 ай");
+    expect(n(durationLabel(5, "kk"))).toBe("5 күн");
+    expect(periodLabel(1, null, "ru")).toBe("Навсегда");
+    expect(periodLabel(1, null, "kk")).toBe("Мәңгілік");
+    expect(durationLabel(0, "kk")).toBe("Жоқ");
   });
 });
 

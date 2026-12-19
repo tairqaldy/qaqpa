@@ -43,7 +43,7 @@ const KIND_LABEL: Record<AdminDealRow["kind"], string> = {
 type Filter = "all" | "open" | "disputed" | "closed";
 
 export function DealsPage() {
-  const load = useCallback(() => Promise.all([api.admin.deals(), api.getHealth()]), []);
+  const load = useCallback(() => Promise.all([api.admin.deals(), api.admin.health()]), []);
   const { data, error, refresh } = useAdmin<[AdminDealRow[], HealthDTO]>(load);
   const [filter, setFilter] = useState<Filter>("all");
 

@@ -1,13 +1,24 @@
 // The one place the web talks to the backend. Endpoints: spec/architecture.md §7.1 and deals.md §9.
-// With NEXT_PUBLIC_USE_MOCKS=1 every call is answered by lib/mock-server.ts from apps/web/mocks.
+// With NEXT_PUBLIC_USE_MOCKS=1 every call is answered by lib/mock-server.ts from apps/web/mocks,
+// which fails the same way the server does (404 for routes the server doesn't have).
 
-import type { DealDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, QuoteDTO, SummaryDTO } from "./dto";
+import type {
+  CreatePassResponse,
+  DealDTO,
+  HealthDTO,
+  LedgerRowDTO,
+  PassDTO,
+  PlanDTO,
+  PublicHealthDTO,
+  QuoteDTO,
+  SummaryDTO,
+} from "./dto";
 import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { USE_MOCKS } from "./config";
 type Mock = typeof import("./mock-server");
-import { getAdminToken } from "./admin-token";
+import { getAdminToken, noteAdminRefused } from "./admin-token";
 
-export type ApiErrorCode = "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized";
+export type ApiErrorCode = "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized" | "too_large";
 
 export interface NewPlanInput {
   slug: string;
@@ -32,35 +43,38 @@ async function fromMock<T>(fn: (mock: Mock) => T): Promise<T> {
   try {
     return fn(mock);
   } catch (e) {
-    if (e instanceof Error && e.name === "MockNotFound") throw new ApiError("not_found", "Nothing at this link.", 404);
+    if (e instanceof Error && e.name === "MockNotFound") throw new ApiError("not_found", e.message || "Not found", 404);
     if (e instanceof Error && e.message === "conflict") throw new ApiError("conflict", "That already exists.", 409);
     throw new ApiError("unavailable", "Mock failed.", 500);
   }
 }
 
-async function http<T>(path: string, init: RequestInit & { admin?: boolean } = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-  if (init.admin) {
-    const t = getAdminToken();
-    if (t) headers.set("authorization", `Bearer ${t}`);
+async function http<T>(path: string, init: RequestInit & { admin?: boolean; token?: string } = {}): Promise<T> {
+  const { admin, token, ...rest } = init;
+  const headers = new Headers(rest.headers);
+  if (rest.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (admin) {
+    const t = token ?? getAdminToken();
+    // No token, no request: a token-less admin call would only count as a failed login on the server.
+    if (!t) throw new ApiError("unauthorized", "Sign in again.", 401);
+    headers.set("authorization", `Bearer ${t}`);
   }
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers, cache: "no-store" });
+    res = await fetch(path, { ...rest, headers, cache: "no-store" });
   } catch {
     throw new ApiError("unavailable", "Can't reach the server. Check your connection.", 0);
   }
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403) throw new ApiError("unauthorized", "Sign in again.", res.status);
-    let code: ApiErrorCode = "unavailable";
+    let code: ApiErrorCode = res.status === 401 || res.status === 403 ? "unauthorized" : res.status === 404 ? "not_found" : "unavailable";
     let message = `Request failed (${res.status}).`;
     try {
       const body = (await res.json()) as { error?: { code?: ApiErrorCode; message?: string } };
       if (body.error?.code) code = body.error.code;
       if (body.error?.message) message = body.error.message;
     } catch {}
+    if (admin && !token && code === "unauthorized") noteAdminRefused();
     throw new ApiError(code, message, res.status);
   }
   return (await res.json()) as T;
@@ -71,6 +85,15 @@ const enc = encodeURIComponent;
 export const api = {
   // ---------- passes (public)
   getPass: (token: string) => (USE_MOCKS ? fromMock((m) => m.getPass(token)) : http<PassDTO>(`/api/passes/${enc(token)}`)),
+
+  /** A new pass for a plan (the /start practice pass, join links). Returns { token, url }. */
+  createPass: (planSlug: string, periods?: number) =>
+    USE_MOCKS
+      ? fromMock((m) => m.createPass(planSlug))
+      : http<CreatePassResponse>(`/api/passes`, { method: "POST", body: JSON.stringify(periods ? { planSlug, periods } : { planSlug }) }),
+
+  /** Public plan list (GET /api/plans): slugs, prices, periods. */
+  plans: () => (USE_MOCKS ? fromMock((m) => m.getPlans()) : http<PlanDTO[]>(`/api/plans`)),
 
   /** New quote for N periods (F-PASS-7). The server returns the quote alone, not the whole pass. */
   requestQuote: (token: string, periods: number) =>
@@ -84,8 +107,12 @@ export const api = {
       ? fromMock((m) => m.simulatePass(token, fraction))
       : http<{ txid: string }>(`/api/demo/simulate`, { method: "POST", body: JSON.stringify({ token }) }),
 
+  /**
+   * Not built on the server yet (architecture.md: P1): both the server and the mock answer 404 not_found.
+   * Don't show a "delete my data" control until this resolves.
+   */
   forgetPass: (token: string) =>
-    USE_MOCKS ? fromMock(() => undefined) : http<void>(`/api/passes/${enc(token)}/forget`, { method: "POST" }),
+    USE_MOCKS ? fromMock((m) => m.forgetPass(token)) : http<void>(`/api/passes/${enc(token)}/forget`, { method: "POST" }),
 
   // ---------- deals (public, each side has its own token)
   getDeal: (token: string) => (USE_MOCKS ? fromMock((m) => m.getDeal(token)) : http<DealDTO>(`/api/deals/${enc(token)}`)),
@@ -95,14 +122,23 @@ export const api = {
       ? fromMock((m) => m.simulateDeal(token, step))
       : http<unknown>(`/api/demo/deals/${enc(token)}/simulate`, { method: "POST", body: JSON.stringify({ step }) }),
 
-  // ---------- health (public)
-  getHealth: () => (USE_MOCKS ? fromMock((m) => m.getHealth()) : http<HealthDTO>(`/api/health`)),
+  // ---------- health (public: ok flags and network only, never balances)
+  getHealth: () => (USE_MOCKS ? fromMock((m) => m.getHealth()) : http<PublicHealthDTO>(`/api/health`)),
 
   // ---------- creator / operator (Bearer ADMIN_TOKEN, F-DASH-1)
   admin: {
+    /** Balances and the Overpay credit (GET /api/admin/health). */
+    health: () => (USE_MOCKS ? fromMock((m) => m.getAdminHealth()) : http<HealthDTO>(`/api/admin/health`, { admin: true })),
+    /**
+     * Sign-in check: one admin GET (the plan list: a plain DB read, no zecd or Overpay call) with a token
+     * that is not stored yet. Throws ApiError "unauthorized"
+     * for a wrong token (or a server without ADMIN_TOKEN) and "rate_limited" with the server's message.
+     */
+    verifyToken: (token: string) =>
+      USE_MOCKS ? fromMock(() => undefined) : http<PlanDTO[]>(`/api/admin/plans`, { admin: true, token }).then(() => undefined),
     summary: (month: string) =>
       USE_MOCKS ? fromMock((m) => m.getSummary()) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
-    /** Both dates are required by the server (YYYY-MM-DD, inclusive). */
+    /** Both dates are required by the server (YYYY-MM-DD, inclusive). Rows come oldest first. */
     ledger: (from: string, to: string) =>
       USE_MOCKS
         ? fromMock((m) => m.getLedger())
@@ -126,11 +162,15 @@ export const api = {
     exportCsv: async (from: string, to: string) => {
       if (USE_MOCKS) return fromMock((m) => m.ledgerCsv());
       const t = getAdminToken();
+      if (!t) throw new ApiError("unauthorized", "Sign in again.", 401);
       const res = await fetch(`/api/admin/export.csv?${new URLSearchParams({ from, to })}`, {
-        headers: t ? { authorization: `Bearer ${t}` } : {},
+        headers: { authorization: `Bearer ${t}` },
         cache: "no-store",
       });
-      if (!res.ok) throw new ApiError(res.status === 401 ? "unauthorized" : "unavailable", "Export failed.", res.status);
+      if (!res.ok) {
+        if (res.status === 401) noteAdminRefused();
+        throw new ApiError(res.status === 401 ? "unauthorized" : "unavailable", "Export failed.", res.status);
+      }
       return res.text();
     },
   },

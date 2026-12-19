@@ -4,7 +4,7 @@
 //   deal: awaiting_payment → funded → awaiting_transfer → verified → releasing → released
 // Everything it produces is labelled simulated, like DEMO_MODE (F-DEMO-1, F-DEAL-14).
 
-import type { DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, QuoteDTO, SummaryDTO } from "./dto";
+import type { CreatePassResponse, DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, PublicHealthDTO, QuoteDTO, SummaryDTO } from "./dto";
 import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { zatToZec } from "./format";
 
@@ -25,6 +25,7 @@ import dealBuyerDisputed from "@/mocks/deal-buyer-disputed.json";
 import summary from "@/mocks/summary.json";
 import ledger from "@/mocks/ledger.json";
 import health from "@/mocks/health.json";
+import adminHealth from "@/mocks/admin-health.json";
 import plans from "@/mocks/plans.json";
 import esepPayload from "@/mocks/esep-payload.json";
 import esepReport from "@/mocks/esep-report.json";
@@ -141,6 +142,18 @@ export function simulatePass(token: string, fraction = 1): PassDTO {
   return clone(d);
 }
 
+/** The server has no forget route yet (architecture.md: P1), so the mock answers 404 like it does. */
+export function forgetPass(token: string): never {
+  void token;
+  throw new MockNotFound("Not found");
+}
+
+/** POST /api/passes { planSlug }: a fresh awaiting pass. In the mock every plan opens the demo checkout. */
+export function createPass(planSlug: string): CreatePassResponse {
+  if (!planList.some((p) => p.slug === planSlug)) throw new MockNotFound("Plan not found");
+  return { token: "demo", url: "/p/demo" };
+}
+
 // ---------- deals
 
 function dealState(token: string): DealState {
@@ -205,7 +218,10 @@ export function simulateDeal(token: string, step: "payment" | "transfer"): DealD
 
 export const getSummary = (): SummaryDTO => clone(summary as SummaryDTO);
 export const getLedger = (): LedgerRowDTO[] => clone(ledger as LedgerRowDTO[]);
-export const getHealth = (): HealthDTO => clone(health as HealthDTO);
+/** Public GET /api/health: ok flags only (docs/api-examples/health.json). */
+export const getHealth = (): PublicHealthDTO => clone(health as PublicHealthDTO);
+/** GET /api/admin/health: balances and the Overpay credit (docs/api-examples/admin-health.json). */
+export const getAdminHealth = (): HealthDTO => clone(adminHealth as HealthDTO);
 export const getAdminDeals = (): AdminDealRow[] => clone(adminDeals as AdminDealRow[]);
 
 const planList: PlanDTO[] = clone(plans as PlanDTO[]);
@@ -227,7 +243,7 @@ export function createPlan(input: { slug: string; title: string; priceKzt: strin
 }
 
 export function getEsepPayload(params: { from: string; to: string; regime: string; lang: string }): EsepPayload {
-  const p = clone(esepPayload as EsepPayload);
+  const p = clone(esepPayload as unknown as EsepPayload);
   p.period = { ...p.period, from: params.from, to: params.to };
   p.lang = params.lang as EsepPayload["lang"];
   const rate = params.regime === "general" ? 0 : 0.04;

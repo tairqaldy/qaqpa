@@ -31,7 +31,7 @@ export function Overview() {
       const m = currentMonth();
       const [y, mo] = m.split("-").map(Number);
       const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-      return Promise.all([api.admin.summary(m), api.admin.ledger(`${m}-01`, `${m}-${String(last).padStart(2, "0")}`), api.getHealth()]);
+      return Promise.all([api.admin.summary(m), api.admin.ledger(`${m}-01`, `${m}-${String(last).padStart(2, "0")}`), api.admin.health()]);
     },
     [],
   );

@@ -9,18 +9,42 @@
     "periodDays": 30,
     "graceDays": 2,
     "maxPeriods": 12,
-    "joinUrl": "https://t.me/+PLACEHOLDER"
+    "joinUrl": "https://t.me/+demoJoin990001"
   },
   {
-    "slug": "insider-forever",
-    "title": "Insider KZ · Forever",
+    "slug": "forever",
+    "title": "Insider KZ · forever",
     "price": {
-      "tiyn": "3000000",
-      "kzt": "30000.00"
+      "tiyn": "1500000",
+      "kzt": "15000.00"
     },
     "periodDays": null,
     "graceDays": 0,
     "maxPeriods": 1,
-    "joinUrl": "https://t.me/+PLACEHOLDER"
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  {
+    "slug": "demo10",
+    "title": "Demo · 10 minutes",
+    "price": {
+      "tiyn": "50000",
+      "kzt": "500.00"
+    },
+    "periodDays": 0.006944444444444444,
+    "graceDays": 0.001388888888888889,
+    "maxPeriods": 3,
+    "joinUrl": "https://t.me/+demoJoin990001"
+  },
+  {
+    "slug": "practice",
+    "title": "Practice pass",
+    "price": {
+      "tiyn": "10000",
+      "kzt": "100.00"
+    },
+    "periodDays": 1,
+    "graceDays": 0,
+    "maxPeriods": 1,
+    "joinUrl": "https://t.me/+2gp8VvyI9n1iZDhi"
   }
 ]

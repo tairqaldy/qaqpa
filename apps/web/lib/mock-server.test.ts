@@ -42,6 +42,24 @@ describe("fixtures (api-contract §3)", () => {
     expect(mock.getSummary().month).toBe("2026-12");
     expect(mock.getHealth().network).toBe("testnet");
   });
+  it("keep balances out of the public health shape (docs/api-examples/health.json)", () => {
+    expect(JSON.stringify(mock.getHealth())).not.toMatch(/spendableZec|openDealsZec|creditCents/);
+    const admin = mock.getAdminHealth();
+    expect(admin.escrow?.spendableZec).toBeDefined();
+    expect(admin.overpay.creditCents).not.toBeUndefined();
+  });
+  it("sort the ledger oldest first, like the server (W12)", () => {
+    const at = mock.getLedger().map((r) => r.at);
+    expect([...at].sort()).toEqual(at);
+  });
+  it("fail where the server has no route: forget answers not found (W4)", () => {
+    expect(() => mock.forgetPass("demo-active")).toThrowError(mock.MockNotFound);
+  });
+  it("create a practice pass from the public plan list", () => {
+    expect(mock.getPlans().some((p) => p.slug === "practice")).toBe(true);
+    expect(mock.createPass("practice").url).toBe("/p/demo");
+    expect(() => mock.createPass("nope")).toThrowError(mock.MockNotFound);
+  });
   it("never put addresses or Telegram ids in the AI payload", () => {
     const json = JSON.stringify(mock.getEsepPayload({ from: "2026-12-01", to: "2026-12-31", regime: "self_employed", lang: "ru" }));
     expect(json).not.toMatch(/utest1|zs1|u1[a-z0-9]{20}|t\.me|txid/i);

@@ -1,9 +1,12 @@
-import { formatKzt, formatZec } from "@/lib/format";
+"use client";
+
+import { formatKzt } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Money } from "./money";
 
 /**
- * Money for people: "2 000 ₸" and "0.05 ZEC", tabular numerals, mono for ZEC.
- * `confirmed` turns it gold — use it ONLY for money that has actually landed (design.md §1).
+ * Older helper kept for page files written before <Money>: a ZEC amount (now with the network's unit,
+ * TAZ on testnet) or a tenge amount. New code uses <Money> and <Tenge> from ./money.
  */
 export function MoneyText({
   zec,
@@ -18,10 +21,6 @@ export function MoneyText({
   minDecimals?: number;
   className?: string;
 }) {
-  const text = zec !== undefined ? formatZec(zec, { unit: true, minDecimals }) : formatKzt(kzt ?? 0);
-  return (
-    <span className={cn("num whitespace-nowrap", zec !== undefined && "font-mono", confirmed && "text-gold-ink", className)}>
-      {text}
-    </span>
-  );
+  if (zec !== undefined) return <Money zec={zec} confirmed={confirmed} minDecimals={minDecimals} size="inherit" className={className} />;
+  return <span className={cn("whitespace-nowrap tabular-nums", confirmed && "text-gold-ink", className)}>{formatKzt(kzt ?? 0)}</span>;
 }
