@@ -80,7 +80,7 @@ Every page and API call (pass, deal, Esep for hire, dashboard) goes through the 
 | Party | Sees | Does not see |
 | --- | --- | --- |
 | Tailscale's Funnel relays (run by Tailscale, outside Kazakhstan) | each visitor's IP address, the time, and the server's `ts.net` name | the pages and what you send: TLS ends on our server, not at the relay |
-| The edge (Caddy, `infra/homeserver/Caddyfile`) | each request's method, host, status and duration, in its access log (Docker logs, 3 files of 10 MB) | the path, the headers and the visitor's IP address: the log drops them. Caddy's error entries, written when the web app or the API does not answer, still hold the visitor's IP address |
+| The edge (Caddy, `infra/homeserver/Caddyfile`) | each request's method, host, status and duration, in its access log (Docker logs, 3 files of 10 MB) | the path, the headers and the visitor's IP address: the access log drops them, and so do Caddy's error entries (written when the web app or the API does not answer) |
 | The Qaqpa API server | the client address (an IPv6 address by its /64), in memory only, for the minute-long rate limits | nothing more: it writes no request log |
 
 ## Links are keys

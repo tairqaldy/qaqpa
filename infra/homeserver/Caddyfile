@@ -19,6 +19,7 @@
 			request>uri delete
 			request>headers delete
 			request>client_ip delete
+			request>remote_ip delete
 		}
 	}
 }
@@ -66,6 +67,7 @@
 			request>uri delete
 			request>headers delete
 			request>client_ip delete
+			request>remote_ip delete
 			resp_headers delete
 		}
 	}

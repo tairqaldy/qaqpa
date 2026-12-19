@@ -106,10 +106,10 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
 - **HSTS is stripped at the edge** for this host. Next sends one year with `includeSubDomains` (`apps/web/next.config.ts`), and HSTS ignores ports: it would force every `http://homeserver.<tailnet>.ts.net:<port>` link to the server's other tools (Kuma, Portainer, Beszel) to HTTPS and break them. Funnel listens only on HTTPS anyway. HSTS comes back with `qaqpa.cash`.
 
 **Logs.**
-- Access log: status and duration; no URI, no headers, because pass and deal tokens ride in paths and `Referer`, and no `client_ip` (`request>client_ip delete`, added 20 Dec; needs a redeploy of the edge). The default logger's error entries still carry `client_ip`.
-- Error log: Caddy's error entries carry the full request (`server.go`, `loggableReq`, v2.11.9), so the global default logger gets the same filter. Otherwise `/p/<token>` would reach the docker logs whenever web is down.
+- Access log: status and duration; no URI, no headers, because pass and deal tokens ride in paths and `Referer`, and no `client_ip` or `remote_ip` (`request>client_ip delete`, added 20 Dec; needs a redeploy of the edge).
+- Error log: Caddy's error entries carry the full request (`server.go`, `loggableReq`, v2.11.9), so the global default logger gets the same filter, the visitor's IP included. Otherwise `/p/<token>` would reach the docker logs whenever web is down.
 - The server has no request log and scrubs token-shaped strings from bot and outbox errors ([security.md](security.md)). Docker keeps 3 × 10 MB per container.
-- Who sees visitor IPs: the edge's error entries on the server, and Tailscale's Funnel relays (operated by Tailscale, outside Kazakhstan). Both are in [privacy.md](privacy.md) ("Opening the web pages").
+- Who sees visitor IPs: Tailscale's Funnel relays (operated by Tailscale, outside Kazakhstan); the edge keeps none in its logs. Both are in [privacy.md](privacy.md) ("Opening the web pages").
 
 **Rate limits.** In memory, reset on restart, POST requests and failed admin logins only; GET is not limited ([security.md](security.md)). The stock Caddy image has no rate limiter; the edge caps bodies at 64 KB (the API at 16 KB), and Funnel's bandwidth limit is a crude ceiling.
 
