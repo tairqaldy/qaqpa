@@ -137,11 +137,11 @@ export const content = defineDict({
           name: "The creator's dashboard",
           summary: "The admin pages of this server.",
           sees: { members: "Member count", payments: "Payments by pass number", totals: "Totals in ZEC and tenge" },
-          never: { wallet: "Your wallet or address", tg: "Your Telegram ID", memo: "Memos" },
+          never: { wallet: "Your wallet or address (unless you pay from a transparent address)", tg: "Your Telegram ID", memo: "Memos" },
         },
         server: {
           name: "The Qaqpa server",
-          summary: "Whoever runs it can read its database.",
+          summary: "Whoever runs it can read its database. For Esep for hire it also keeps the list you upload and its report, until 7 days after the report.",
           sees: {
             pass: "Each pass's number, amount and time",
             tg: "Your Telegram account, until the pass ends",
@@ -152,8 +152,8 @@ export const content = defineDict({
         },
         ai: {
           name: "The AI accountant",
-          summary: "Esep reports and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data.",
-          sees: { rows: "Payment rows: date, ZEC, tenge", plan: "Plan names (your channel's title)", totals: "Period totals", text: "The text you type for a deal" },
+          summary: "Esep reports, Esep for hire and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data.",
+          sees: { rows: "Payment rows, an uploaded list too: date, ZEC, tenge", plan: "Plan names (your channel's title)", totals: "Period totals", text: "The text you type for a deal" },
           never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", pass: "Pass numbers" },
         },
         kepil: {
@@ -163,29 +163,29 @@ export const content = defineDict({
           never: { balance: "Either side's balance", history: "Other transactions or wallet history" },
         },
       },
-      sides: "In a deal, the two sides know each other's Telegram accounts, because they agree the deal there. Neither sees the other's wallet or address. Rate sources (CoinGecko, the National Bank) see only the server's IP and the dates it asks about.",
+      sides: "In a deal, the two sides know each other's Telegram accounts, because they agree the deal there. Neither sees the other's wallet or address. Rate sources (CoinGecko, the National Bank) see only the server's IP and the dates it asks about. Tailscale's Funnel relays, which carry every page to our server, see each visitor's IP address but not the pages; our edge server's access log keeps no IP address.",
       links: {
         title: "Links are keys",
-        body: "A pass link (/p/…) or a deal link (/d/…) carries a random 128-bit token. Anyone with the link can open that page, so keep it to yourself and open deal links only from the bot.",
+        body: "A pass link (/p/…), a deal link (/d/…) or an Esep for hire order link (/esep/r/…) carries a random 128-bit token. Anyone with the link can open that page, so keep it to yourself and open deal links only from the bot.",
       },
       retention: {
         title: "How long we keep it",
-        lead: "A job runs every hour and clears data once nothing needs it.",
+        lead: "A job runs every hour and clears data once nothing needs it. Esep for hire deletes the list you upload and its report 7 days after the report; an unpaid order closes after 2 hours, and a paid order with no report 24 hours after payment is deleted at once.",
         rows: {
           passTg: { what: "Your Telegram account on a pass", when: "Cleared when the pass ends. A lifetime pass keeps it while it is active." },
           unpaid: { what: "A pass that was never paid", when: "Telegram account cleared 30 days after the last activity." },
-          partial: { what: "A partly paid pass", when: "Kept while its credit still counts toward access." },
+          partial: { what: "A partly paid pass", when: "Telegram account cleared 30 days after the last activity. The credit and the pass link stay, so a top-up still counts." },
           dealTg: { what: "Telegram accounts in a deal", when: "Cleared 30 days after the deal ends, once no payout is pending." },
           addresses: { what: "Payout and refund addresses", when: "Cleared 30 days after a released or refunded deal's payout is confirmed. An expired or cancelled deal keeps the buyer's refund address, so a late payment can still go back." },
-          receipts: { what: "Received payments", when: "Amount, time, transaction ID and memo are kept for the creator's books. Memos are never shown or sent to the AI." },
+          receipts: { what: "Received payments", when: "Amount, time and transaction ID are kept for the creator's books. A memo is cleared 30 days after the pass's last activity once it gives no access (a payment to no pass: 30 days after it was seen), or at once with Delete my data. Memos are never shown or sent to the AI." },
           backups: { what: "Backups", when: "Keep what they held when they were made." },
         },
         rest: "The database is not encrypted at rest.",
       },
       forget: {
         title: "Deleting your data",
-        body: "On your pass page, Delete my data forgets your Telegram account, the link and your payment memos at once. It works once the pass gives no access: while a pass is active or in grace, its Telegram account stays until the pass ends, then it is cleared on its own. A pass that was never paid is cleared 30 days after the last activity. For a deal, open an issue without your link and the operator clears it.",
-        cta: "Open an issue",
+        body: "Delete my data forgets a pass's Telegram account, its link and your payment memos at once. It works once the pass gives no access: while a pass is active or in grace, its Telegram account stays until the pass ends, then it is cleared on its own. A pass linked to your Telegram account is deleted only from that account: send /forget to the bot, or use the Mini App. The button on the pass page works for a pass no Telegram account holds. Your side of a deal is deleted with /forget too, once the deal is over and its payout is confirmed. A pass that was never paid is cleared 30 days after the last activity. Never post a link, a deal number or your Telegram name in a public issue.",
+        cta: "Other questions: open an issue",
       },
       limits: {
         title: "What we can't protect",
@@ -482,11 +482,11 @@ export const content = defineDict({
           name: "Панель автора",
           summary: "Админ-страницы этого сервера.",
           sees: { members: "Число участников", payments: "Платежи по номерам пропусков", totals: "Итоги в ZEC и тенге" },
-          never: { wallet: "Ваш кошелёк или адрес", tg: "Ваш Telegram ID", memo: "Мемо" },
+          never: { wallet: "Ваш кошелёк или адрес (если вы не платите с прозрачного адреса)", tg: "Ваш Telegram ID", memo: "Мемо" },
         },
         server: {
           name: "Сервер Qaqpa",
-          summary: "Кто его запускает, тот может читать базу.",
+          summary: "Кто его запускает, тот может читать базу. Для Esep по заказу он также хранит загруженный вами список и отчёт, до 7 дней после отчёта.",
           sees: {
             pass: "Номер, сумму и время каждого пропуска",
             tg: "Ваш Telegram-аккаунт, пока пропуск не закончился",
@@ -497,8 +497,8 @@ export const content = defineDict({
         },
         ai: {
           name: "ИИ-бухгалтер",
-          summary: "Отчёты Esep и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini).",
-          sees: { rows: "Строки платежей: дата, ZEC, тенге", plan: "Названия планов (название вашего канала)", totals: "Итоги периода", text: "Текст, который вы пишете для сделки" },
+          summary: "Отчёты Esep, Esep по заказу и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini).",
+          sees: { rows: "Строки платежей, в том числе загруженный список: дата, ZEC, тенге", plan: "Названия планов (название вашего канала)", totals: "Итоги периода", text: "Текст, который вы пишете для сделки" },
           never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", pass: "Номера пропусков" },
         },
         kepil: {
@@ -508,29 +508,29 @@ export const content = defineDict({
           never: { balance: "Балансы сторон", history: "Другие транзакции и историю кошельков" },
         },
       },
-      sides: "В сделке стороны знают Telegram-аккаунты друг друга, потому что договариваются там. Кошелёк и адрес другой стороны не видит никто из них. Источники курсов (CoinGecko, Нацбанк) видят только IP сервера и даты, о которых он спрашивает.",
+      sides: "В сделке стороны знают Telegram-аккаунты друг друга, потому что договариваются там. Кошелёк и адрес другой стороны не видит никто из них. Источники курсов (CoinGecko, Нацбанк) видят только IP сервера и даты, о которых он спрашивает. Релеи Tailscale Funnel, через которые каждая страница идёт к нашему серверу, видят IP-адрес каждого посетителя, но не страницы; журнал доступа нашего пограничного сервера IP-адреса не хранит.",
       links: {
         title: "Ссылка — это ключ",
-        body: "Ссылка на пропуск (/p/…) или сделку (/d/…) содержит случайный 128-битный токен. Кто угодно со ссылкой откроет эту страницу, поэтому храните её у себя, а ссылки сделок открывайте только из бота.",
+        body: "Ссылка на пропуск (/p/…), сделку (/d/…) или заказ Esep (/esep/r/…) содержит случайный 128-битный токен. Кто угодно со ссылкой откроет эту страницу, поэтому храните её у себя, а ссылки сделок открывайте только из бота.",
       },
       retention: {
         title: "Сколько мы храним",
-        lead: "Раз в час задача удаляет данные, которые больше не нужны.",
+        lead: "Раз в час задача удаляет данные, которые больше не нужны. Esep по заказу удаляет загруженный список и отчёт через 7 дней после отчёта; неоплаченный заказ закрывается через 2 часа, а оплаченный заказ без отчёта через 24 часа после оплаты удаляется сразу.",
         rows: {
           passTg: { what: "Ваш Telegram-аккаунт в пропуске", when: "Удаляется, когда пропуск заканчивается. Пожизненный пропуск хранит его, пока он активен." },
           unpaid: { what: "Пропуск, который так и не оплатили", when: "Telegram-аккаунт удаляется через 30 дней после последнего действия." },
-          partial: { what: "Частично оплаченный пропуск", when: "Хранится, пока его кредит засчитывается в доступ." },
+          partial: { what: "Частично оплаченный пропуск", when: "Telegram-аккаунт удаляется через 30 дней после последнего действия. Кредит и ссылка на пропуск остаются, поэтому доплата засчитается." },
           dealTg: { what: "Telegram-аккаунты в сделке", when: "Удаляются через 30 дней после конца сделки, если нет незавершённой выплаты." },
           addresses: { what: "Адреса выплаты и возврата", when: "Удаляются через 30 дней после подтверждённой выплаты по завершённой сделке. Истёкшая или отменённая сделка хранит адрес возврата покупателя, чтобы поздний платёж можно было вернуть." },
-          receipts: { what: "Полученные платежи", when: "Сумма, время, ID транзакции и мемо хранятся для учёта автора. Мемо нигде не показываются и не уходят в ИИ." },
+          receipts: { what: "Полученные платежи", when: "Сумма, время и ID транзакции хранятся для учёта автора. Мемо удаляется через 30 дней после последнего действия по пропуску, когда он уже не даёт доступа (платёж без пропуска: через 30 дней после того, как его заметили), или сразу по кнопке «Delete my data». Мемо нигде не показываются и не уходят в ИИ." },
           backups: { what: "Резервные копии", when: "Хранят то, что было на момент копии." },
         },
         rest: "База данных на диске не зашифрована.",
       },
       forget: {
         title: "Удаление данных",
-        body: "На странице пропуска кнопка «Delete my data» сразу стирает ваш Telegram-аккаунт, ссылку и мемо ваших платежей. Это работает, когда пропуск уже не даёт доступа: пока пропуск активен или в льготном периоде, Telegram-аккаунт хранится до его окончания и потом удаляется сам. Пропуск, который так и не оплатили, очищается через 30 дней после последнего действия. Для сделки откройте issue без ссылки, и оператор удалит данные вручную.",
-        cta: "Открыть issue",
+        body: "«Delete my data» сразу стирает Telegram-аккаунт пропуска, ссылку и мемо ваших платежей. Это работает, когда пропуск уже не даёт доступа: пока пропуск активен или в льготном периоде, Telegram-аккаунт хранится до его окончания и потом удаляется сам. Пропуск, привязанный к вашему Telegram-аккаунту, удаляется только из этого аккаунта: отправьте боту /forget или откройте Mini App. Кнопка на странице пропуска работает для пропуска, к которому не привязан ни один Telegram-аккаунт. Свою сторону сделки вы тоже удаляете через /forget, когда сделка закончилась и выплата подтверждена. Пропуск, который так и не оплатили, очищается через 30 дней после последнего действия. Не публикуйте в открытом issue ссылки, номера сделок и своё имя в Telegram.",
+        cta: "Другие вопросы: открыть issue",
       },
       limits: {
         title: "Что мы не можем защитить",
@@ -780,7 +780,7 @@ export const content = defineDict({
       },
       links: { title: "Сілтеме — бұл кілт" },
       retention: { title: "Қанша уақыт сақтаймыз" },
-      forget: { title: "Деректерді жою", cta: "Issue ашу" },
+      forget: { title: "Деректерді жою", cta: "Басқа сұрақтар: issue ашу" },
       limits: { title: "Нені қорғай алмаймыз" },
     },
     creators: {

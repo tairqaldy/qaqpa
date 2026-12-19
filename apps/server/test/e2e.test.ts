@@ -96,7 +96,8 @@ describe("demo end to end", () => {
     await handleConvCallback(w.ctx, { ...SELLER, data: "n:role:seller" });
     w.ai.answers.push(JSON.stringify({ kind: "service", asset_ref: null, what: "Logo design", price_zec: "0.05", deliver_by: new Date((w.clock.now() + 86400) * 1000).toISOString(), acceptance: "buyer_confirms", missing: [] }));
     await handleText(w.ctx, { ...SELLER, text: "I design a logo for 0.05 ZEC by tomorrow" });
-    await handleConvCallback(w.ctx, { ...SELLER, data: "n:ok" });
+    const ok = tg.calls.filter((c) => c.op === "send" && c.chatId === SELLER.chatId).at(-1);
+    await handleConvCallback(w.ctx, { ...SELLER, data: (ok?.op === "send" && ok.buttons?.flat().find((b) => b.data?.startsWith("n:ok:"))?.data) || "n:ok" });
     await handleText(w.ctx, { ...SELLER, text: await w.escrow.addressAt(9001) });
     const invite = /start=d_([A-Za-z0-9_-]+)/.exec(tg.sentTo("1001").at(-1)!)![1]!;
     const sellerToken = /\/d\/([A-Za-z0-9_-]+)/.exec(tg.sentTo("1001").at(-1)!)![1]!;

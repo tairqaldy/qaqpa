@@ -19,6 +19,9 @@ const RPC_INVALID_ADDRESS_OR_KEY = -5; // Bitcoin Core: "Invalid or non-wallet t
 const RPC_INVALID_PARAMETER = -8;
 const RPC_TYPE_ERROR = -3;
 
+/** fetch failure codes that mean no connection was made, so zecd never saw the request (undici and Node net codes). */
+const CONNECT_FAILED: ReadonlySet<string> = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+
 /** zecd answered with a JSON-RPC error (as opposed to not answering at all). */
 export class ZecdRpcError extends Error {
   constructor(readonly method: string, readonly code: number, message: string) { super(`zecd ${method} ${code}: ${message}`); }
@@ -53,8 +56,14 @@ export function createZecdClient(opts: ZecdOptions): ZecdClient {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
+      // MONEY-4: "unreachable" means the request never got to zecd (no connection was made), which deals.ts reads as
+      // "not sent" and retries. Any other failure (a socket reset after zecd took the request, a broken reply) is
+      // "unknown": a z_sendmany may have started, so it is never resent on its own.
       const name = (e as { name?: string }).name;
-      throw new Error(`zecd ${method} ${name === "TimeoutError" || name === "AbortError" ? "timeout" : "unreachable"}`);
+      const cause = (e as { cause?: { code?: unknown; message?: unknown; errors?: { code?: unknown }[] } }).cause;
+      const code = cause?.code ?? cause?.errors?.[0]?.code; // Node's happy-eyeballs connect puts the code on an AggregateError
+      const notSent = (typeof code === "string" && CONNECT_FAILED.has(code)) || cause?.message === "bad port"; // fetch refuses blocked ports before connecting
+      throw new Error(`zecd ${method} ${name === "TimeoutError" || name === "AbortError" ? "timeout" : notSent ? "unreachable" : "unknown"}`);
     }
     // Bitcoin-style servers answer errors with HTTP 4xx/5xx and a JSON body; read the body first.
     type Body = { result?: T; error?: { code: number; message: string } | null };

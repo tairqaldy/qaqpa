@@ -33,13 +33,14 @@ export type OutboxMsg =
   | { kind: "pass_reminder"; passId: number; offsetSec: number }
   | { kind: "pass_grace"; passId: number }
   | { kind: "pass_transparent"; passId: number }        // DM once: the payment came from a transparent address (receipts.ts)
-  | { kind: "pass_removed"; passId: number; chatId: string; tgUserId: string; tgUserChatId: string | null } // kick + DM; ids scrubbed after delivery
+  | { kind: "pass_removed"; passId: number; chatId: string; tgUserId: string; tgUserChatId: string | null; intruder?: boolean } // kick + DM; ids scrubbed after delivery. intruder: someone who joined through this pass's direct invite (BOT-1): kick only
   | { kind: "deal_accepted"; dealId: number }           // both sides: deal is live, buyer gets the pay link
-  | { kind: "deal_cancelled"; dealId: number }
+  | { kind: "deal_cancelled"; dealId: number; reason?: "too_late" } // too_late: the offer's deadline got too close to accept (MONEY-1)
   | { kind: "deal_payment_seen"; dealId: number }
   | { kind: "deal_funded"; dealId: number }             // seller: transfer steps / start work; buyer: money held
   | { kind: "deal_owner_confirmed"; dealId: number }
-  | { kind: "deal_seller_still_admin"; dealId: number } // seller, once: the buyer owns the channel, leave the admins
+  | { kind: "deal_seller_still_admin"; dealId: number; others?: number } // both sides, once per case: the buyer owns the channel, but `others` admins besides the buyer and the bot remain (BOT-6)
+  | { kind: "deal_refund_started"; dealId: number }    // both sides: the buyer is being refunded; the seller hands nothing over (MONEY-1)
   | { kind: "deal_delivered"; dealId: number }          // buyer: "Received, all good" / "Problem" buttons
   | { kind: "deal_disputed"; dealId: number }
   | { kind: "deal_released"; dealId: number; txid: string }

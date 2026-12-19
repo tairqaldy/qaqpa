@@ -49,6 +49,8 @@ export interface PassDTO extends Flags {
   remaining: (ZecAmount & { uri: string }) | null;   // after an underpayment (F-PASS-5)
   payments: PaymentDTO[];
   telegramUrl: string | null;       // where "Open Telegram" goes once active
+  /** A Telegram account holds this pass: "Delete my data" then works only in the bot (/forget); the web's POST answers 401 (AUTH-1). */
+  heldByTelegram: boolean;
 }
 
 // ---------- deals (Kepil)

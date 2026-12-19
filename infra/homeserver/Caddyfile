@@ -57,12 +57,14 @@
 
 	header -Server
 
-	# Access log: status, duration, client_ip. No URI, no headers (tokens are in paths and Referer).
+	# Access log: status and duration. No URI, no headers (tokens are in paths and Referer), and no visitor IP
+	# (docs/privacy.md): the API's rate limits read X-Forwarded-For in memory and need no log.
 	log {
 		output stdout
 		format filter {
 			request>uri delete
 			request>headers delete
+			request>client_ip delete
 			resp_headers delete
 		}
 	}

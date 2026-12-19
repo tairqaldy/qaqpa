@@ -9,6 +9,9 @@ const chatArg = (id: string): number | string => (/^-?\d+$/.test(id) ? Number(id
 /** editMessageText 400s that mean the message itself is no longer there to edit. */
 const EDIT_GONE = /message to edit not found|message can't be edited|MESSAGE_ID_INVALID|chat not found|bot was blocked|user is deactivated|bot was kicked|have no rights to send/i;
 
+/** banChatMember 400s that mean there is nobody to remove: already gone, or an admin or the owner (a bot cannot ban them). */
+const NOT_MEMBER = /USER_NOT_PARTICIPANT|PARTICIPANT_ID_INVALID|user not found|USER_ID_INVALID|can't remove chat owner|user is an administrator/i;
+
 /** 400 and 403 mean "Telegram refused": the caller gets false, not an exception. */
 function refused(e: unknown): boolean {
   return e instanceof GrammyError && (e.error_code === 400 || e.error_code === 403);
@@ -101,18 +104,33 @@ export function createGrammyTelegram(api: Api, botUsername: string): TelegramPor
       return l.invite_link;
     },
 
-    removeMember: (chatId, userId) => guard(async () => {
-      await api.banChatMember(chatArg(chatId), Number(userId), { until_date: Math.floor(Date.now() / 1000) + 60 });
-      await api.unbanChatMember(chatArg(chatId), Number(userId), { only_if_banned: true });
-      return true;
-    }, false),
+    // Three answers (BOT-3): a refusal is not a removal. The caller keeps the ids and tries again later.
+    async removeMember(chatId, userId) {
+      try {
+        await api.banChatMember(chatArg(chatId), Number(userId), { until_date: Math.floor(Date.now() / 1000) + 60 });
+      } catch (e) {
+        if (!refused(e)) throw e;
+        return NOT_MEMBER.test((e as GrammyError).description) ? "not_member" : "refused";
+      }
+      // Banned: the person is out. The unban only lets them pay and come back; the ban itself ends in 60 s anyway.
+      await api.unbanChatMember(chatArg(chatId), Number(userId), { only_if_banned: true }).catch(() => undefined);
+      return "removed";
+    },
+
+    getMemberStatus: (chatId, userId) => guard(async () => {
+      const m = await api.getChatMember(chatArg(chatId), Number(userId));
+      if (m.status === "left" || m.status === "kicked") return "not_member" as const;
+      if (m.status === "restricted" && !m.is_member) return "not_member" as const;
+      return "member" as const;
+    }, null),
 
     getChatInfo: (ref) => guard(async () => {
       const chat = await api.getChat(chatArg(ref));
       const members = await api.getChatMemberCount(chat.id).catch(() => null);
       const title = "title" in chat && chat.title ? chat.title : ("first_name" in chat && chat.first_name ? chat.first_name : "");
       const username = "username" in chat && chat.username ? chat.username : null;
-      return { id: String(chat.id), title, username, members };
+      const joinByRequest = "join_by_request" in chat && chat.join_by_request === true;
+      return { id: String(chat.id), title, username, members, type: chat.type, joinByRequest };
     }, null),
 
     getChatOwner: (chatId) => guard(async () => {

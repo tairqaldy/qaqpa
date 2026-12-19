@@ -22,6 +22,12 @@ describe("loadConfig", () => {
     expect(loadConfig({ DEMO_MODE: "1" }).DEMO_MODE).toBe(true);
   });
 
+  it("ESCROW_PAY_WINDOW_SEC is at least 30 minutes, the shortest pay window acceptance allows", () => {
+    expect(() => loadConfig({ ...ADMIN, ESCROW_PAY_WINDOW_SEC: "600" })).toThrow(/ESCROW_PAY_WINDOW_SEC/);
+    expect(loadConfig({ ...ADMIN, ESCROW_PAY_WINDOW_SEC: "1800" }).ESCROW_PAY_WINDOW_SEC).toBe(1800);
+    expect(loadConfig(ADMIN).ESCROW_PAY_WINDOW_SEC).toBe(3600);
+  });
+
   it("AI_MAX_CENTS_PER_HOUR defaults to 100 and can be set", () => {
     expect(loadConfig(ADMIN).AI_MAX_CENTS_PER_HOUR).toBe(100);
     expect(loadConfig({ ...ADMIN, AI_MAX_CENTS_PER_HOUR: "250" }).AI_MAX_CENTS_PER_HOUR).toBe(250);

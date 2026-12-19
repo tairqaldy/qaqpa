@@ -123,4 +123,30 @@ describe("zecd client", () => {
     const err = await mk({ timeoutMs: 100 }).blockCount().catch((e: Error) => e);
     expect((err as Error).message).toBe("zecd getblockcount timeout");
   });
+
+  it("MONEY-4: 'unreachable' only when no connection was made; a reset after zecd took the request is 'unknown'", async () => {
+    // The send address comes back; z_sendmany itself fails in fetch with this cause.
+    const failWith = (cause: unknown) => mk({ fetch: (async (_u: unknown, init?: { body?: unknown }) => {
+      if (String(init?.body).includes("z_getaddressforaccount")) return new Response(JSON.stringify({ result: { address: UA }, error: null }));
+      throw Object.assign(new TypeError("fetch failed"), { cause });
+    }) as typeof fetch });
+    const msg = (c: ReturnType<typeof mk>) => c.sendMany([{ address: UA, zat: 1, memo: "m" }]).then(() => "sent", (e: Error) => e.message);
+    expect(await msg(failWith({ code: "ECONNREFUSED" }))).toBe("zecd z_sendmany unreachable");
+    expect(await msg(failWith({ code: "ENOTFOUND" }))).toBe("zecd z_sendmany unreachable");
+    expect(await msg(failWith({ code: "UND_ERR_CONNECT_TIMEOUT" }))).toBe("zecd z_sendmany unreachable");
+    expect(await msg(failWith(Object.assign(new AggregateError([]), { errors: [{ code: "ECONNREFUSED" }] })))).toBe("zecd z_sendmany unreachable");
+    // undici "other side closed" after the body went out: z_sendmany may have started, never resend on our own
+    expect(await msg(failWith({ code: "UND_ERR_SOCKET" }))).toBe("zecd z_sendmany unknown");
+    expect(await msg(failWith({ code: "ECONNRESET" }))).toBe("zecd z_sendmany unknown");
+    expect(await msg(failWith(undefined))).toBe("zecd z_sendmany unknown");
+  });
+
+  it("MONEY-4: a real refused connection still reads as unreachable", async () => {
+    const { createServer } = await import("node:net");
+    const s = createServer();
+    const port = await new Promise<number>((ok) => s.listen(0, "127.0.0.1", () => ok((s.address() as { port: number }).port)));
+    await new Promise((ok) => s.close(ok)); // nothing listens there now
+    const dead = createZecdClient({ url: `http://127.0.0.1:${port}/`, user: "u", password: "p", account: 0, network: "testnet", timeoutMs: 2000 });
+    await expect(dead.blockCount()).rejects.toThrow(/^zecd getblockcount unreachable$/);
+  });
 });

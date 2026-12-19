@@ -77,7 +77,7 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
 **Client address and rate limits.**
 - For Funnel requests tailscaled sets `X-Forwarded-For` to the visitor with `Header.Set`, which replaces whatever the client sent (`addProxyForwardedHeaders` in [serve.go](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go), read 19 Dec).
 - The edge trusts private ranges, takes `{client_ip}` from that header (`trusted_proxies_strict`, [Caddy options](https://caddyserver.com/docs/caddyfile/options)) and sends one value on: `header_up X-Forwarded-For {client_ip}`. The API (`TRUST_PROXY=1`) keys its limits on the last value. Port 3101 is unpublished, so nothing else can write that header to the API.
-- **Checked on the tailnet path (19 Dec, section 11):** `header_up` replaces the header, so the API keys on exactly the `{client_ip}` the edge sends (31 POSTs with one value gave 429, a second value still passed). The public path is checked at gate 3 with `RATE=1`: if a visitor-chosen value ever reaches the API, the answer is `TRUST_PROXY=0` (every visitor then shares one bucket: coarse, not forgeable).
+- **Checked on the tailnet path (19 Dec, section 11):** `header_up` replaces the header, so the API keys on exactly the `{client_ip}` the edge sends (31 POSTs with one value gave 429, a second value still passed). The public path is checked at gate 3 with `RATE=1`: if a visitor-chosen value ever reaches the API, the answer is `TRUST_PROXY=0` (every visitor then shares one bucket: coarse, not forgeable; one visitor's 30 POSTs a minute then block everyone's POSTs for that minute, the operator's admin POSTs with the right token excepted, and 30 wrong admin tokens make wrong tokens get 429, never the right one).
 
 **Telegram bot.** Long polling, so no inbound port.
 - One poller per token. A second `getUpdates` caller gets 409, and grammY 1.48 then rethrows and stops polling for good (`handlePollingError`, `out/bot.js` line 451). The server then logs "bot polling stopped" and exits with code 1, and Docker (`restart: unless-stopped`) starts it again, so it takes the poll back after one restart. The bot and the API share the process: while the poll fails (409 from a second poller, or a wrong or revoked token, 401, which fails `getMe` before the API listens), the server restarts every few seconds and `/api` answers 502; pages still load (tested 19 Dec with a fake Bot API). On the way out it waits up to 20 s for a job run in progress, such as a payout being sent. `/api/health` answers 503 when the last answered long poll is over 2 minutes old. Two live copies would still take the poll from each other in a loop: hence the token revoke at cutover.
@@ -106,10 +106,10 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
 - **HSTS is stripped at the edge** for this host. Next sends one year with `includeSubDomains` (`apps/web/next.config.ts`), and HSTS ignores ports: it would force every `http://homeserver.<tailnet>.ts.net:<port>` link to the server's other tools (Kuma, Portainer, Beszel) to HTTPS and break them. Funnel listens only on HTTPS anyway. HSTS comes back with `qaqpa.cash`.
 
 **Logs.**
-- Access log: status, duration and `client_ip`; no URI, no headers, because pass and deal tokens ride in paths and `Referer`.
+- Access log: status and duration; no URI, no headers, because pass and deal tokens ride in paths and `Referer`, and no `client_ip` (`request>client_ip delete`, added 20 Dec; needs a redeploy of the edge). The default logger's error entries still carry `client_ip`.
 - Error log: Caddy's error entries carry the full request (`server.go`, `loggableReq`, v2.11.9), so the global default logger gets the same filter. Otherwise `/p/<token>` would reach the docker logs whenever web is down.
 - The server has no request log and scrubs token-shaped strings from bot and outbox errors ([security.md](security.md)). Docker keeps 3 × 10 MB per container.
-- Who sees visitor IPs: the edge log on the server, and Tailscale's Funnel relays (operated by Tailscale, outside Kazakhstan). Ask R7 puts both in [privacy.md](privacy.md).
+- Who sees visitor IPs: the edge's error entries on the server, and Tailscale's Funnel relays (operated by Tailscale, outside Kazakhstan). Both are in [privacy.md](privacy.md) ("Opening the web pages").
 
 **Rate limits.** In memory, reset on restart, POST requests and failed admin logins only; GET is not limited ([security.md](security.md)). The stock Caddy image has no rate limiter; the edge caps bodies at 64 KB (the API at 16 KB), and Funnel's bandwidth limit is a crude ceiling.
 
@@ -221,7 +221,7 @@ Avoid premium names (simsim.fun: $687.50, then $2,750 a year) and renewal jumps 
   - deal №1's released page, with links to testnet.zcashexplorer.app;
   - "The dashboard is private (Tailscale only): see the video at m:ss, or run `pnpm demo`."
 - **R6.** [deploy.md](deploy.md) points Docker users at the root `compose.yaml`.
-- **R7.** [privacy.md](privacy.md): the edge logs visitor IPs (no paths), and Tailscale's Funnel relays, outside Kazakhstan, see them too. A one-line notice in the bot's `/start` and on the pass page: "Testnet demo. We keep your Telegram ID until your pass ends."
+- **R7.** [privacy.md](privacy.md): the edge logs visitor IPs (no paths), and Tailscale's Funnel relays, outside Kazakhstan, see them too (done 20 Dec: privacy.md says so, and the access log no longer keeps the IP). Still open: a one-line notice in the bot's `/start` and on the pass page: "Testnet demo. We keep your Telegram ID until your pass ends."
 
 **During judging week:**
 - **W1.** A real `lag` in `/api/health` (bot and job liveness are in R2).
@@ -245,7 +245,10 @@ Avoid premium names (simsim.fun: $687.50, then $2,750 a year) and renewal jumps 
 5. **SQLite or Postgres.** Stay on SQLite while one process writes: simple deploys, one-file backups, small load. Move only for more than one API process or point-in-time recovery; streaming the WAL to storage in Kazakhstan (Litestream) is the step in between.
 6. **Observability.** A metrics endpoint (passes created, payments seen, payout failures, zecd height and lag, the bot's last poll); alerts on a `failed` payout and on a memo clash; structured logs without tokens.
 7. **ZNS names** (Zingo × Zcash Names): show the creator's name at checkout; accept a name as a Kepil payout address, resolved and shown before accepting. SDK `zcashname-sdk`, testnet resolver `https://light.zcash.me/zns-testnet` ([guide](https://www.zcashnames.com/docs/zns-developer-guide)).
-8. **Telegram Mini App** only for what takes no payment (pass status, renewals, the creator's numbers): Telegram requires Stars for digital goods inside bots and Mini Apps ([Bot Payments](https://core.telegram.org/bots/payments-stars)), so checkout stays on the web.
+8. **Telegram Mini App: built, not yet registered** ([miniapp.md](miniapp.md)). `/tg` shows a Telegram account its own passes and Kepil deal sides, runs the deal steps that need no payment (mark delivered, received, report a problem, decline) and "Delete my data", and shows the month's numbers to `CREATOR_TG_ID`. It takes no payment: Telegram requires Stars for digital goods inside bots and Mini Apps ([Bot Payments](https://core.telegram.org/bots/payments-stars)), so "Pay" and "Renew" open the web page in the browser, and checkout stays on the web.
+   - Sign-in: Telegram's signed launch data, checked with the bot token on every request; nothing stored.
+   - Switching it on needs the public HTTPS URL (gate 7) and the cutover: then BotFather `/setmenubutton` with `PUBLIC_BASE_URL/tg`, optionally the Main Mini App, and `CREATOR_TG_ID` in the env file ([miniapp.md](miniapp.md), section 6).
+   - Not yet opened in a real Telegram client: the first launch settles the `signature` question with `scripts/tg-initdata.ts check`, then the device checks in [miniapp.md](miniapp.md), section 10.
 9. **More regions:** not needed. A warm standby in a second Kazakh data centre comes before any foreign region.
 
 ## 11. Using the deploy kit

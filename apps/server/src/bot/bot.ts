@@ -1,7 +1,10 @@
 // grammY wiring: long polling, updates → handlers. main.ts calls createBot(ctx, token) and start()/stop().
 import { Bot, type BotConfig, type Context } from "grammy";
 import type { Ctx } from "@qaqpa/core/ports";
-import { handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleHelp, handleJoinRequest, handleStart, handlePassCallback, handleText, handleWelcomeCallback } from "./handlers.ts";
+import {
+  handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleForget, handleForgetCallback, handleHelp,
+  handleJoinRequest, handleMemberJoined, handleStart, handlePassCallback, handleText, handleWelcomeCallback, sweepHourlyLimits,
+} from "./handlers.ts";
 import { handleBotAdded, handleSetupCallback } from "./setup.ts";
 import { applyProfile } from "./profile.ts";
 import { handleEsepCommand } from "./report-flow.ts";
@@ -34,11 +37,32 @@ export interface BotOptions {
   client?: BotConfig<Context>["client"];
 }
 
+/**
+ * Per-key queues (BOT-5). grammY's polling handles one update at a time and waits for it, so one slow handler (an AI
+ * draft can take minutes) would hold every other user's join requests and buttons. Each update runs on its key's queue
+ * instead: one user's updates stay in order (conversation state, find-or-create of a pass), different users never wait
+ * for each other, and the middleware returns at once.
+ */
+export function createLanes(fail: (e: unknown) => void): { run(key: string, fn: () => Promise<void>): Promise<void>; idle(): Promise<void> } {
+  const lanes = new Map<string, Promise<void>>();
+  return {
+    run(key, fn) {
+      const next = (lanes.get(key) ?? Promise.resolve()).then(fn).catch(fail).finally(() => { if (lanes.get(key) === next) lanes.delete(key); });
+      lanes.set(key, next);
+      return next;
+    },
+    async idle() { while (lanes.size) await Promise.allSettled([...lanes.values()]); },
+  };
+}
+
 export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
   bot: Bot; start(): Promise<void>; stop(): Promise<void>; liveness(): BotLiveness;
 } {
   const bot = new Bot(token, opts.client ? { client: opts.client } : undefined);
   const fail = (e: unknown) => ctx.log.error("bot update failed", { error: botError(e) });
+  const lanes = createLanes(fail);
+  /** Queues fn on the user's lane and returns at once (BOT-5). */
+  const queue = (key: string, fn: () => Promise<void>) => { void lanes.run(key, fn); };
   const onFatal = opts.onFatal ?? (() => process.exit(1));
   let startedAt: number | null = null, lastPollAt: number | null = null, stopping = false, stopped = false;
 
@@ -49,16 +73,31 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
     return res;
   });
 
-  bot.on("chat_join_request", async (c) => {
-    try {
+  // A join request has its own lane per user: it is answered within Telegram's 5-minute window even while that user's
+  // own AI draft runs.
+  bot.on("chat_join_request", (c) => {
+    const r = c.chatJoinRequest;
+    queue(`jr:${r.from.id}`, async () => {
       await handleJoinRequest(ctx, {
-        chatId: String(c.chatJoinRequest.chat.id),
-        userId: String(c.chatJoinRequest.from.id),
-        userChatId: String(c.chatJoinRequest.user_chat_id),
-        inviteLink: c.chatJoinRequest.invite_link?.invite_link ?? null,
-        langCode: c.chatJoinRequest.from.language_code,
+        chatId: String(r.chat.id),
+        userId: String(r.from.id),
+        userChatId: String(r.user_chat_id),
+        inviteLink: r.invite_link?.invite_link ?? null,
+        langCode: r.from.language_code,
       });
-    } catch (e) { fail(e); }
+    });
+  });
+
+  // Someone joined through a link: a pass's direct invite lets in only the account it was made for (BOT-1).
+  bot.on("chat_member", (c) => {
+    const u = c.chatMember;
+    const inChat = (m: typeof u.new_chat_member) => m.status === "member" || m.status === "administrator" || m.status === "creator" || (m.status === "restricted" && m.is_member);
+    const joined = inChat(u.new_chat_member) && !inChat(u.old_chat_member);
+    const link = u.invite_link?.invite_link ?? null;
+    if (!joined || !link) return;
+    queue(`jr:${u.new_chat_member.user.id}`, async () => {
+      await handleMemberJoined(ctx, { chatId: String(u.chat.id), userId: String(u.new_chat_member.user.id), inviteLink: link });
+    });
   });
 
   // Private chats only below.
@@ -66,15 +105,19 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
   const who = (c: { from?: { id: number; language_code?: string }; chat?: { id: number } }) =>
     c.from && c.chat ? { userId: String(c.from.id), chatId: String(c.chat.id), langCode: c.from.language_code } : null;
 
-  priv.command("start", async (c) => { const i = who(c); if (i) await handleStart(ctx, { ...i, param: c.match }); });
-  priv.command("deal", async (c) => { const i = who(c); if (i) await handleDealCommand(ctx, i); });
-  priv.command("deals", async (c) => { const i = who(c); if (i) await handleDeals(ctx, i); });
-  priv.command("cancel", async (c) => { const i = who(c); if (i) await handleCancel(ctx, i); });
-  priv.command("help", async (c) => { const i = who(c); if (i) await handleHelp(ctx, i); });
-  priv.command("esep", async (c) => { const i = who(c); if (i) await handleEsepCommand(ctx, i); });
-  priv.on("message:text", async (c) => {
+  // Commands, text and buttons: on the user's own lane, in the order they came.
+  const onLane = (i: { userId: string } | null, fn: () => Promise<void>) => { if (i) queue(`u:${i.userId}`, fn); };
+  priv.command("start", (c) => { const i = who(c); const param = c.match; onLane(i, () => handleStart(ctx, { ...i!, param })); });
+  priv.command("deal", (c) => { const i = who(c); onLane(i, () => handleDealCommand(ctx, i!)); });
+  priv.command("deals", (c) => { const i = who(c); onLane(i, () => handleDeals(ctx, i!)); });
+  priv.command("cancel", (c) => { const i = who(c); onLane(i, () => handleCancel(ctx, i!)); });
+  priv.command("help", (c) => { const i = who(c); onLane(i, () => handleHelp(ctx, i!)); });
+  priv.command("esep", (c) => { const i = who(c); onLane(i, () => handleEsepCommand(ctx, i!)); });
+  priv.command("forget", (c) => { const i = who(c); onLane(i, () => handleForget(ctx, i!)); });
+  priv.on("message:text", (c) => {
     const i = who(c);
-    if (i && !c.message.text.startsWith("/")) await handleText(ctx, { ...i, text: c.message.text });
+    const text = c.message.text;
+    if (i && !text.startsWith("/")) onLane(i, () => handleText(ctx, { ...i, text }));
   });
 
   bot.on("callback_query:data", async (c) => {
@@ -82,11 +125,14 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
     await c.answerCallbackQuery().catch(() => undefined);
     if (!i) return;
     const data = c.callbackQuery.data;
-    if (data.startsWith("n:")) await handleConvCallback(ctx, { ...i, data });
-    else if (data.startsWith("d:")) await handleDealCallback(ctx, { ...i, data });
-    else if (data.startsWith("w:")) await handleWelcomeCallback(ctx, { ...i, data });
-    else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
-    else if (data.startsWith("p:")) await handlePassCallback(ctx, { ...i, data });
+    onLane(i, async () => {
+      if (data.startsWith("n:")) await handleConvCallback(ctx, { ...i, data });
+      else if (data.startsWith("d:")) await handleDealCallback(ctx, { ...i, data });
+      else if (data.startsWith("w:")) await handleWelcomeCallback(ctx, { ...i, data });
+      else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
+      else if (data.startsWith("p:")) await handlePassCallback(ctx, { ...i, data });
+      else if (data.startsWith("f:")) await handleForgetCallback(ctx, { ...i, data });
+    });
   });
 
   // The bot became an admin of a channel: the person who added it is the candidate creator.
@@ -110,7 +156,6 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
     } catch (e) { fail(e); }
   });
 
-  // chat_member is delivered (allowed_updates) but needs no action: approvals come from the outbox.
   bot.catch((e) => fail(e.error));
 
   // The polling loop ended. After stop() that is the plan; otherwise the bot is deaf until the process restarts.
@@ -126,11 +171,12 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
     /** Resolves once getMe answered and polling began; rejects when getMe fails (bad token, no network). */
     async start() {
       startedAt = ctx.clock.now();
+      try { sweepHourlyLimits(ctx); } catch (e) { fail(e); } // rows a quiet server would otherwise keep (PRIV-7)
       await bot.init();
       void applyProfile(ctx, bot.api);
       bot.start({ allowed_updates: [...ALLOWED_UPDATES], drop_pending_updates: false }).then(() => pollingEnded(), pollingEnded);
     },
-    async stop() { stopping = true; await bot.stop(); },
+    async stop() { stopping = true; await bot.stop(); await lanes.idle(); },
     liveness: () => ({ startedAt, lastPollAt, stopped }),
   };
 }

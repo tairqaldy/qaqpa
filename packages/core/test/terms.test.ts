@@ -55,6 +55,21 @@ describe("deal terms", () => {
     }
   });
 
+  it("MONEY-1: a deadline closer than 4 hours (createDeal's 3 plus a margin for the address step) is asked again, with the minimum named", async () => {
+    let k = makeTestKit(); // now = 2026-12-19 15:00 +05:00
+    k.ai.answers.push(good({ deliver_by: "2026-12-19T17:00:00+05:00" }));
+    let r = await ask(k);
+    expect(r.deliverBy).toBeNull();
+    expect(r.missing).toEqual(["By when? At least 4 hours from now (time to pay, then to deliver) and 14 days at most."]);
+    k = makeTestKit(); // exactly createDeal's minimum: no room left for the minutes before the address comes
+    k.ai.answers.push(good({ deliver_by: "2026-12-19T18:00:00+05:00" }));
+    expect((await ask(k)).deliverBy).toBeNull();
+    k = makeTestKit();
+    k.ai.answers.push(good({ deliver_by: "2026-12-19T19:00:00+05:00" }));
+    r = await ask(k);
+    expect(r.deliverBy).toBe(Date.parse("2026-12-19T19:00:00+05:00") / 1000);
+  });
+
   it("rejects a bad or invented @username, and asks in the user's language", async () => {
     let k = makeTestKit();
     k.ai.answers.push(good({ asset_ref: "@bad" }));

@@ -6,6 +6,7 @@ import { AppError, sha256 } from "./common.ts";
 import { all, kvGet, kvSet, one, run } from "./db.ts";
 import { almatyDate, zecToZat } from "./money.ts";
 import { t } from "./texts.ts";
+import { minDeadlineSec } from "./deals.ts";
 import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
 
 export interface TermsDraft {
@@ -50,7 +51,8 @@ const Q: Record<string, Record<Lang, string>> = {
   asset: { ru: "Какой канал (@имя)?", en: "Which channel (@name)?", kk: "Қай арна (@аты)?" },
   what: { ru: "Что именно передаётся?", en: "What exactly is delivered?", kk: "Нақты не тапсырылады?" },
   price: { ru: "Какая цена в ZEC?", en: "What is the price in ZEC?", kk: "ZEC бағасы қанша?" },
-  deadline: { ru: "До какого срока (не более 14 дней)?", en: "By when (14 days at most)?", kk: "Қашанға дейін (14 күннен аспайды)?" },
+  // {h}: the earliest deadline in hours (deals.ts minDeadlineSec: time to pay, then time to deliver). KK: proofread
+  deadline: { ru: "До какого срока? Не раньше чем через {h} ч (время на оплату и передачу) и не позже чем через 14 дней.", en: "By when? At least {h} hours from now (time to pay, then to deliver) and 14 days at most.", kk: "Қашанға дейін? Кемінде {h} сағаттан кейін (төлеуге және тапсыруға уақыт) және 14 күннен аспайды." },
 };
 
 function almatyIso(sec: number): string {
@@ -77,6 +79,14 @@ function typedAmounts(text: string): Set<number> {
 function aiCentsLastHour(ctx: Ctx, now: number): number {
   return one<{ s: number | null }>(ctx.db, "SELECT SUM(cost_cents) AS s FROM ai_runs WHERE created_at > ?", now - 3600)?.s ?? 0;
 }
+
+/**
+ * The earliest deadline a draft takes, from now: createDeal's minimum (deals.ts minDeadlineSec, 3 hours by default) plus
+ * DRAFT_DEADLINE_MARGIN_SEC, rounded up to whole hours (4 by default), so a deadline confirmed on the card still passes
+ * createDeal when the address comes some minutes later. A slower answer is sent back to the deadline question (handlers.ts).
+ */
+export const DRAFT_DEADLINE_MARGIN_SEC = 15 * 60;
+export const draftMinDeadlineSec = (ctx: Ctx): number => Math.ceil((minDeadlineSec(ctx) + DRAFT_DEADLINE_MARGIN_SEC) / 3600) * 3600;
 
 /**
  * The price must equal a number the user typed; deliver_by in the future and ≤ 14 days; @username format; caps.
@@ -140,7 +150,8 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
       const t = Date.parse(raw.deliver_by);
       if (Number.isFinite(t)) {
         const sec = Math.floor(t / 1000);
-        if (sec > now && sec <= now + MAX_DELIVER_SEC) deliverBy = sec;
+        // MONEY-1: createDeal refuses a nearer deadline, so the card asks for another one instead.
+        if (sec >= now + draftMinDeadlineSec(ctx) && sec <= now + MAX_DELIVER_SEC) deliverBy = sec;
       }
     }
 
@@ -152,7 +163,7 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
     if (kind === "tg_channel" && !assetRef) missing.push(Q.asset![p.lang]);
     if (!what) missing.push(Q.what![p.lang]);
     if (priceZat === null) missing.push(Q.price![p.lang]);
-    if (deliverBy === null) missing.push(Q.deadline![p.lang]);
+    if (deliverBy === null) missing.push(Q.deadline![p.lang].replace("{h}", String(draftMinDeadlineSec(ctx) / 3600)));
     // Fields are fine but the model still has questions: keep them, so Accept stays hidden.
     if (missing.length === 0) for (const q of raw.missing ?? []) { const t = q.trim().slice(0, 160); if (t) missing.push(t); }
 

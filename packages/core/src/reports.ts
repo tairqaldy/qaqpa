@@ -2,7 +2,8 @@
 // payment. They upload a CSV of payments they received (date and ZEC amount only), pay a one-off address of this
 // server's watch wallet, and once the payment has 1 confirmation the server values the rows in tenge, runs Esep on
 // them (the same prompt, schema, number check, repair and Overpay port as the dashboard: esep.ts runEsepPayload) and
-// shows the report at /esep/r/<token>. The rows, what the AI saw and the report are deleted 7 days after the report.
+// shows the report at /esep/r/<token>. The rows, what the AI saw and the report are deleted 7 days after the report,
+// or, when no report is made within 24 hours of payment, at once with a refund note for the operator (REPORT_PAID_MAX_SEC).
 // The AI call's ai_runs row keeps no payload hash and no output for these runs (kind "esep_report"): only the period,
 // regime, language, model, cost and ok flag, so the operator's AI spend stays complete.
 //
@@ -52,6 +53,12 @@ export const REPORT_UNPAID_SEC = 2 * 3600;
 /** An order whose payment never confirms (dropped from the mempool: a Zcash transaction expires after about 40
  * blocks) closes this long after it was made, so its rows never stay. */
 export const REPORT_OPEN_MAX_SEC = 3 * REPORT_UNPAID_SEC;
+/** A paid order that has no report this long after its payment (or after the operator's retry) is closed as failed
+ * and its rows deleted at once, so they never wait without a deadline (PRIV-2): for example while this hour's AI budget
+ * stays used up. The operator sends the payment back. Tries and rate lookups take minutes, so a day is far past them. */
+export const REPORT_PAID_MAX_SEC = 24 * 3600;
+/** last_error of an order closed by REPORT_PAID_MAX_SEC: the refund note the operator reads. */
+export const REPORT_NOT_RUN = "not run within 24 hours of payment: rows deleted; send the payment back to the customer";
 /** Orders made in the last hour that still wait for payment; more are refused until some are paid or the hour
  * passes. Uploads cost nothing: one client IP makes at most 600 orders an hour (app.ts, 10 a minute), so it cannot
  * reach this alone, and since an unpaid order lives REPORT_UNPAID_SEC the stored uploads stay under 2000 × 15.5 KB. */
@@ -373,7 +380,10 @@ function paymentsOf(ctx: Ctx, o: OrderRow): PayRow[] {
     o.addr_index);
 }
 
-/** Moves an open order along from its receipts: awaiting → seen (0 conf) → partial → paid (≥ 1 conf, full price). */
+/**
+ * Moves an open order along from its receipts: awaiting → seen (0 conf) → partial → paid (≥ 1 conf, full price).
+ * On payment delete_at becomes the run deadline (REPORT_PAID_MAX_SEC), which the page shows until the report is made.
+ */
 function syncPayment(ctx: Ctx, o: OrderRow): OrderRow {
   if (!OPEN.includes(o.status)) return o;
   const pays = paymentsOf(ctx, o);
@@ -383,8 +393,10 @@ function syncPayment(ctx: Ctx, o: OrderRow): OrderRow {
   const status: ReportStatus = paid >= o.price_zat ? "paid" : paid > 0 ? "partial" : pending ? "seen" : "awaiting";
   if (status === o.status && paid === o.paid_zat) return o;
   tx(ctx.db, () => {
-    const ch = run(ctx.db, "UPDATE report_orders SET status = ?, paid_zat = ?, paid_at = CASE WHEN ? = 'paid' THEN ? ELSE paid_at END WHERE id = ? AND status = ?",
-      status, paid, status, now, o.id, o.status).changes;
+    const ch = run(ctx.db,
+      `UPDATE report_orders SET status = ?, paid_zat = ?, paid_at = CASE WHEN ? = 'paid' THEN ? ELSE paid_at END,
+         delete_at = CASE WHEN ? = 'paid' THEN ? ELSE delete_at END WHERE id = ? AND status = ?`,
+      status, paid, status, now, status, now + REPORT_PAID_MAX_SEC, o.id, o.status).changes;
     if (ch && status === "paid") logEvent(ctx, { type: "report.paid", data: { order: o.id } });
   });
   return one<OrderRow>(ctx.db, "SELECT * FROM report_orders WHERE id = ?", o.id)!;
@@ -481,7 +493,8 @@ const expire = (ctx: Ctx, o: OrderRow, now: number, data: Record<string, unknown
 /**
  * The quick job (every few seconds, no network): open orders follow their receipts (syncPayment); an order nobody paid
  * closes after REPORT_UNPAID_SEC, a part-paid one then too once nothing is in flight, and any open order after
- * REPORT_OPEN_MAX_SEC (a payment that never confirmed); closed orders lose their rows. Then rows, payload and report of
+ * REPORT_OPEN_MAX_SEC (a payment that never confirmed); closed orders lose their rows. A paid order with no report
+ * REPORT_PAID_MAX_SEC after payment fails with a refund note (closeUnrunReports). Then rows, payload and report of
  * finished orders go at delete_at (REPORT_KEEP_SEC after the report). Idempotent.
  */
 export function syncReportOrders(ctx: Ctx): ReportSyncResult {
@@ -496,8 +509,31 @@ export function syncReportOrders(ctx: Ctx): ReportSyncResult {
     else if (s.status === "awaiting" && s.delete_at <= now) out.expired += expire(ctx, s, now, {});
     else if (s.status === "partial" && s.delete_at <= now && !paymentsOf(ctx, s).some((p) => p.confirmations === 0)) out.expired += expire(ctx, s, now, { partial: true });
   }
+  closeUnrunReports(ctx, now);
   out.deleted = deleteDueReports(ctx);
   return out;
+}
+
+/**
+ * PRIV-2: a paid order still without a report at its deadline (delete_at, REPORT_PAID_MAX_SEC after payment or the
+ * operator's retry) is closed as failed with the refund note REPORT_NOT_RUN, and deleteDueReports then clears its rows
+ * in the same pass. A run in progress is left alone unless it is stale (the process stopped mid-call). The paid_at
+ * term spares orders paid before this rule, whose delete_at is still the unpaid deadline: they get the full day too.
+ */
+function closeUnrunReports(ctx: Ctx, now: number): void {
+  const stuck = all<{ id: number; tries: number }>(ctx.db,
+    `SELECT id, tries FROM report_orders
+      WHERE (status = 'paid' OR (status = 'running' AND run_started_at < ?)) AND delete_at <= ? AND paid_at IS NOT NULL AND paid_at + ? <= ?`,
+    now - RUN_STALE_SEC, now, REPORT_PAID_MAX_SEC, now);
+  for (const o of stuck) {
+    tx(ctx.db, () => {
+      const ch = run(ctx.db,
+        "UPDATE report_orders SET status = 'failed', last_error = ?, delete_at = ? WHERE id = ? AND status IN ('paid', 'running')",
+        REPORT_NOT_RUN, now, o.id).changes;
+      if (ch) logEvent(ctx, { type: "report.failed", data: { order: o.id, tries: o.tries, notRunInTime: true, refundDue: true } });
+    });
+    ctx.log.warn("esep report not run in time: closed, rows deleted, payment to be sent back", { order: o.id });
+  }
 }
 
 /** True while all AI spend (ai_runs, every kind) of the last hour is under REPORT_AI_SHARE of AI_MAX_CENTS_PER_HOUR. */
@@ -578,11 +614,13 @@ async function runReport(ctx: Ctx, o: OrderRow): Promise<"done" | "retry" | "fai
 /**
  * POST /api/admin/esep/reports/:number/retry: a failed report runs again from scratch (5 more tries), as long as its
  * rows are not deleted yet (REPORT_KEEP_SEC after it failed). The failure page tells the customer to ask for this.
+ * It gets a new run deadline, REPORT_PAID_MAX_SEC from now (closeUnrunReports).
  */
 export function retryReportOrder(ctx: Ctx, number: number): { number: number; status: ReportStatus } {
   const ch = run(ctx.db,
-    "UPDATE report_orders SET status = 'paid', tries = 0, rates_ok = 0, last_error = NULL, run_started_at = NULL WHERE id = ? AND status = 'failed' AND rows_json IS NOT NULL",
-    number).changes;
+    `UPDATE report_orders SET status = 'paid', tries = 0, rates_ok = 0, last_error = NULL, run_started_at = NULL, delete_at = ?
+      WHERE id = ? AND status = 'failed' AND rows_json IS NOT NULL`,
+    ctx.clock.now() + REPORT_PAID_MAX_SEC, number).changes;
   if (!ch) {
     const o = one<{ status: ReportStatus }>(ctx.db, "SELECT status FROM report_orders WHERE id = ?", number);
     if (!o) throw new AppError("not_found", "Report not found.");
@@ -714,7 +752,8 @@ export interface ReportsAdminDTO {
   /** revenue.usdCents − aiSpendCents; null while no payment is valued. On testnet the USD is illustrative. */
   marginUsdCents: number | null;
   aiShareOfRevenuePct: number | null;
-  recent: { number: number; status: ReportStatus; rows: number; paidZec: string; costCents: number; simulated: boolean; fallback: boolean; createdAt: string; doneAt: string | null }[];
+  /** error: why a failed order failed; REPORT_NOT_RUN means its rows are gone and the payment is to be sent back. */
+  recent: { number: number; status: ReportStatus; rows: number; paidZec: string; costCents: number; simulated: boolean; fallback: boolean; createdAt: string; doneAt: string | null; error: string | null }[];
 }
 
 /** GET /api/admin/esep/reports: report revenue against Overpay spend. No tokens, addresses or rows. */
@@ -745,6 +784,7 @@ export function reportsAdmin(ctx: Ctx): ReportsAdminDTO {
     recent: all<OrderRow>(ctx.db, "SELECT * FROM report_orders ORDER BY id DESC LIMIT 20").map((o) => ({
       number: o.id, status: o.status, rows: o.row_count, paidZec: zatToZec(o.paid_zat), costCents: o.cost_cents,
       simulated: o.ai_simulated === 1, fallback: o.fallback === 1, createdAt: iso(o.created_at), doneAt: iso(o.done_at),
+      error: o.status === "failed" ? o.last_error : null,
     })),
   };
 }

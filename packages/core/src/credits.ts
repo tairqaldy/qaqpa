@@ -368,7 +368,8 @@ export async function reloadIfLow(ctx: Ctx, deps: { credits: CreditsPort; wallet
   credits.invalidate();
   if (r?.status === "failed") return { status: "pending", detail: "send outcome unknown; checked again on the next run" };
   if (r?.status === "success") finishPending(ctx, r.txid, cfg.topUpZat, now);
-  ctx.log.info("overpay.reload sent", { zec: zatToZec(cfg.topUpZat), txid: r?.txid ?? null });
+  // No txid in the log (PRIV-8): it is in kv (overpay reload last) and the result; logs outlive retention.
+  ctx.log.info("overpay.reload sent", { zec: zatToZec(cfg.topUpZat), confirmed: r?.status === "success" });
   return { status: "sent", zat: cfg.topUpZat, opid, txid: r?.status === "success" ? r.txid : null };
 }
 

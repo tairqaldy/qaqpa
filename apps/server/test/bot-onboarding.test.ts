@@ -15,7 +15,22 @@ const lastSend = (chat = "777") => {
   const c = [...k.tg.calls].reverse().find((x) => x.op === "send" && x.chatId === chat);
   return c && c.op === "send" ? c : undefined;
 };
-const cb = (data: string, u = U) => handleSetupCallback(k.ctx, { ...u, data });
+/**
+ * Setup buttons carry their prompt's card id (BOT-9): cb("s:p:1000") taps the newest "s:p:1000:<card>" button in that
+ * chat, as a person would. A chat with no such button sends the bare data.
+ */
+const withCard = (data: string, chat: string) => {
+  if (!/^s:[pt]:[^:]+$/.test(data)) return data;
+  for (const c of [...k.tg.calls].reverse()) {
+    if (c.op !== "send" || c.chatId !== chat || !c.buttons) continue;
+    const hit = c.buttons.flat().find((b) => b.data?.startsWith(`${data}:`));
+    if (hit) return hit.data!;
+  }
+  return data;
+};
+const cb = (data: string, u = U) => handleSetupCallback(k.ctx, { ...u, data: withCard(data, u.chatId) });
+/** Button data without the card id. */
+const bare = (buttons: { data?: string }[][] | undefined) => (buttons ?? []).flat().map((b) => b.data?.replace(/^(s:[pt]:[^:]+):[\w-]+$/, "$1"));
 
 beforeEach(() => {
   k = makeTestKit();
@@ -50,7 +65,7 @@ describe("creator setup", () => {
     await added();
     const m = lastSend()!;
     expect(m.text).toContain("Club Alpha");
-    expect(m.buttons!.flat().map((b) => b.data)).toEqual(["s:p:1000", "s:p:2000", "s:p:5000", "s:p:other"]);
+    expect(bare(m.buttons)).toEqual(["s:p:1000", "s:p:2000", "s:p:5000", "s:p:other"]);
     expect(m.buttons![0]![0]!.text).toContain("1\u00a0000 ₸");
   });
 
@@ -71,7 +86,7 @@ describe("creator setup", () => {
   it("price button then Monthly creates the plan and the card has the join link", async () => {
     await added();
     await cb("s:p:2000");
-    expect(lastSend()!.buttons![0]!.map((b) => b.data)).toEqual(["s:t:m", "s:t:f"]);
+    expect(bare([lastSend()!.buttons![0]!])).toEqual(["s:t:m", "s:t:f"]);
     await cb("s:t:m");
     const plan = all<{ slug: string; price_tiyn: number; period_sec: number | null; grace_sec: number; max_periods: number; chat_id: string }>(k.ctx.db, "SELECT * FROM plans");
     expect(plan).toHaveLength(1);
@@ -176,7 +191,7 @@ describe("rework regressions", () => {
     k.clock.advance(5 * 3600);
     await handleSetupStart(k.ctx, U);
     expect(lastSend()!.text).toContain("Club Alpha");
-    expect(lastSend()!.buttons!.flat().map((b) => b.data)).toContain("s:p:2000");
+    expect(bare(lastSend()!.buttons)).toContain("s:p:2000");
     await cb("s:p:1000"); await cb("s:t:m");
     expect(plans()).toHaveLength(1);
   });

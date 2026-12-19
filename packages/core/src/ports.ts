@@ -75,6 +75,9 @@ export interface ZecdClient {
 /** One of: url (opens a link), data (callback), copy (Telegram copies this text, ≤ 256 chars). */
 export interface TgButton { text: string; url?: string; data?: string; copy?: string }
 
+/** TelegramPort.removeMember's answer. */
+export type RemoveResult = "removed" | "not_member" | "refused";
+
 export interface TelegramPort {
   readonly simulated: boolean;
   botUsername(): string;
@@ -86,14 +89,24 @@ export interface TelegramPort {
   createJoinRequestLink(chatId: string, name: string): Promise<string>;
   /** createChatInviteLink with member_limit 1 and an expiry. */
   createSingleUseInvite(chatId: string, expireAt: number): Promise<string>;
-  /** banChatMember(until now+60) then unbanChatMember(only_if_banned). */
-  removeMember(chatId: string, userId: string): Promise<boolean>;
-  /** getChat + getChatMemberCount for "@name" or a chat id; null if unknown or not visible to the bot. */
-  getChatInfo(ref: string): Promise<{ id: string; title: string; username: string | null; members: number | null } | null>;
+  /**
+   * banChatMember(until now+60) then unbanChatMember(only_if_banned). "removed"; "not_member": nothing to remove (the
+   * person already left, or is an admin or the owner, whom a bot cannot remove); "refused": Telegram said no (the bot
+   * lost the Ban users right or was removed from the chat), so the caller keeps the ids and tries again later.
+   * 429 and network errors throw.
+   */
+  removeMember(chatId: string, userId: string): Promise<RemoveResult>;
+  /** getChat + getChatMemberCount for "@name" or a chat id; null if unknown or not visible to the bot.
+   * type: "channel" | "supergroup" | …; joinByRequest: a public group routes new members through join requests. */
+  getChatInfo(ref: string): Promise<{ id: string; title: string; username: string | null; members: number | null; type?: string; joinByRequest?: boolean } | null>;
+  /** getChatMember: "member" (member, admin, owner, or restricted but in), "not_member" (left, kicked), null when
+   * Telegram refused or the port cannot tell. Optional: a port without it never claims someone is in. */
+  getMemberStatus?(chatId: string, userId: string): Promise<"member" | "not_member" | null>;
   /** From getChatAdministrators: the ChatMemberOwner's user id, and whether the bot itself is an admin. */
   getChatOwner(chatId: string): Promise<{ ownerId: string | null; botIsAdmin: boolean }>;
-  /** From getChatAdministrators: every admin's user id; null when Telegram refused. Optional: a port without it (a fake)
-   * makes the G19 check "unknown", never "not an admin" (deals.ts sellerLeftAdmins). */
+  /** From getChatAdministrators: every admin's user id; null when Telegram refused. Optional: a port without it makes the
+   * G19 and BOT-6 check "unknown", never "no other admin" (deals.ts otherAdmins). The Bot API leaves other bots out of
+   * this list, so a bot admin the seller kept is not seen here: the hand-over texts tell the buyer to dismiss bots too. */
   getChatAdminIds?(chatId: string): Promise<string[] | null>;
 }
 

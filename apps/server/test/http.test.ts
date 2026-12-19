@@ -158,21 +158,21 @@ describe("http: layer only", () => {
     expect((await post(demo, "/api/demo/deals", { kind: "service" })).status).toBe(200);
   });
 
-  it("admin: after 30 failed tries an address is refused (429) until the window ends, even with the right token", async () => {
+  it("admin: after 30 failed tries wrong tokens from that address get 429 until the window ends; the right token still works (AUTH-4)", async () => {
     const kit = makeTestKit();
     const app = createApp(kit.ctx);
     const BAD = { Authorization: "Bearer wrong-token-xxxxxxxxxx" };
     expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", AUTH)).status).toBe(200); // successes are not counted
     for (let i = 0; i < 30; i++) expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", BAD)).status).toBe(401);
-    const blocked = await getFrom(app, "1.2.3.4", "/api/admin/plans", AUTH);
+    const blocked = await getFrom(app, "1.2.3.4", "/api/admin/plans", BAD);
     expect(blocked.status).toBe(429);
     expect((await blocked.json()).error.code).toBe("rate_limited");
-    expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", BAD)).status).toBe(429);
-    expect((await getFrom(app, "5.6.7.8", "/api/admin/plans", AUTH)).status).toBe(200); // another address is not affected
+    expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", AUTH)).status).toBe(200); // the admin is never locked out
+    expect((await getFrom(app, "5.6.7.8", "/api/admin/plans", BAD)).status).toBe(401); // another address is not affected
     kit.clock.advance(59);
-    expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", AUTH)).status).toBe(429);
-    kit.clock.advance(2); // the window has ended
+    expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", BAD)).status).toBe(429);
     expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", AUTH)).status).toBe(200);
+    kit.clock.advance(2); // the window has ended
     expect((await getFrom(app, "1.2.3.4", "/api/admin/plans", BAD)).status).toBe(401);
   });
 

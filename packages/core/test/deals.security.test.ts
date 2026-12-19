@@ -5,7 +5,8 @@ import { makeTestKit, type TestKit } from "../src/testing.ts";
 import { ConfigSchema } from "../src/config.ts";
 import { acceptDeal, claimInvite, confirmReceived, createDeal, dealById, dealDeadlines, declineDeal, getDealDTO, markDelivered, openDispute, runPayouts, settleDeals, verifyDeals, type DealTerms } from "../src/deals.ts";
 import { pollWallet } from "../src/receipts.ts";
-import { all, one } from "../src/db.ts";
+import { all, kvGet, one } from "../src/db.ts";
+import { chatHandedOverKey, createPlan } from "../src/passes.ts";
 
 const H = 3600, PRICE = 5_000_000, SELLER = "1001", BUYER = "2002", OTHER = "3003", CHAT = "-100500";
 const addr = (k: TestKit, i: number) => k.watch.addressAt(9000 + i);
@@ -213,7 +214,7 @@ describe("G19: a channel sale is released only once the seller is no longer an a
       expect(st(k, d.dealId)).toBe("awaiting_transfer");
     }
     expect(all(k.ctx.db, "SELECT 1 AS x FROM events WHERE deal_id = ? AND type = 'owner_moved_admins_unknown'", d.dealId)).toHaveLength(1);
-    (k.tg as { getChatAdminIds?: unknown }).getChatAdminIds = async () => [Number(BUYER), "777"]; // ids as numbers are read too
+    (k.tg as { getChatAdminIds?: unknown }).getChatAdminIds = async () => [Number(BUYER)]; // ids as numbers are read too
     await verifyDeals(k.ctx);
     expect(st(k, d.dealId)).toBe("verified");
   });
@@ -227,5 +228,67 @@ describe("G19: a channel sale is released only once the seller is no longer an a
     expect(st(k, d.dealId)).toBe("disputed");
     expect(JSON.parse(dealById(k.ctx, d.dealId)!.dispute_json!).system).toBe("seller still an admin at the deadline");
     expect(one(k.ctx.db, "SELECT 1 AS x FROM deal_payouts WHERE deal_id = ?", d.dealId)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- BOT-6
+describe("BOT-6: a second admin account the seller kept holds the release", () => {
+  it("owner = buyer, seller gone, another admin left: waits, both sides told; dismissing it releases", async () => {
+    const k = makeTestKit();
+    const d = await channelFunded(k);
+    chan(k, BUYER, ["9999"]); // the seller's second account, promoted before the sale
+    await verifyDeals(k.ctx); await verifyDeals(k.ctx);
+    expect(st(k, d.dealId)).toBe("awaiting_transfer");
+    expect(one(k.ctx.db, "SELECT 1 AS x FROM deal_payouts WHERE deal_id = ?", d.dealId)).toBeUndefined();
+    expect(all(k.ctx.db, "SELECT 1 AS x FROM events WHERE deal_id = ? AND type = 'owner_moved_other_admins'", d.dealId)).toHaveLength(1);
+    const msgs = all<{ payload: string }>(k.ctx.db, "SELECT payload FROM outbox WHERE kind = 'deal_seller_still_admin'");
+    expect(msgs).toHaveLength(1); // told once
+    expect(JSON.parse(msgs[0]!.payload)).toMatchObject({ dealId: d.dealId, others: 1 });
+    chan(k, BUYER, []);
+    await verifyDeals(k.ctx);
+    expect(st(k, d.dealId)).toBe("verified");
+  });
+
+  it("this bot's own admin entry (the id in its token) is not another admin; any other id is", async () => {
+    const k = makeTestKit({ TELEGRAM_BOT_TOKEN: "777000:test-token" });
+    const d = await channelFunded(k);
+    chan(k, BUYER);
+    (k.tg as { getChatAdminIds?: unknown }).getChatAdminIds = async () => [BUYER, "777001"];
+    await verifyDeals(k.ctx);
+    expect(st(k, d.dealId)).toBe("awaiting_transfer");
+    (k.tg as { getChatAdminIds?: unknown }).getChatAdminIds = async () => [BUYER, 777000]; // getChatAdministrators lists the bot itself
+    await verifyDeals(k.ctx);
+    expect(st(k, d.dealId)).toBe("verified");
+  });
+
+  it("another admin still there at the deadline: disputed, neither released nor refunded", async () => {
+    const k = makeTestKit();
+    const d = await channelFunded(k);
+    chan(k, BUYER, ["9999"]);
+    k.clock.advance(25 * H);
+    await tick(k);
+    expect(st(k, d.dealId)).toBe("disputed");
+    expect(JSON.parse(dealById(k.ctx, d.dealId)!.dispute_json!).system).toBe("other admins remain at the deadline");
+    expect(one(k.ctx.db, "SELECT 1 AS x FROM deal_payouts WHERE deal_id = ?", d.dealId)).toBeUndefined();
+    expect(k.escrow.sent).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------- BOT-10 follow-up
+describe("BOT-10: a channel sold through Kepil stops selling Qaqpa passes", () => {
+  it("verifying the sale pauses the channel's plans and marks it handed over; a pending sale does not", async () => {
+    const k = makeTestKit();
+    chan(k, SELLER);
+    await createPlan(k.ctx, { slug: "club", title: "Club", chatId: CHAT, priceTiyn: 200_000, periodSec: 30 * 86400, graceSec: 0, maxPeriods: 12 });
+    const d = await channelFunded(k);
+    chan(k, BUYER, [SELLER]); // moved, the seller still an admin: not verified yet
+    await verifyDeals(k.ctx);
+    expect(all<{ active: number }>(k.ctx.db, "SELECT active FROM plans")).toEqual([{ active: 1 }]);
+    chan(k, BUYER, []);
+    await verifyDeals(k.ctx);
+    expect(st(k, d.dealId)).toBe("verified");
+    expect(all<{ active: number }>(k.ctx.db, "SELECT active FROM plans")).toEqual([{ active: 0 }]);
+    expect(kvGet(k.ctx.db, chatHandedOverKey(CHAT))).not.toBeNull();
+    expect(all(k.ctx.db, "SELECT type FROM events WHERE type = 'plans.paused_kepil_sale'")).toHaveLength(1);
   });
 });

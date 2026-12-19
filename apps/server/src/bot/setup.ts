@@ -2,9 +2,9 @@
 // Plain functions over (ctx, plain input), like handlers.ts. Nothing here logs Telegram ids, tokens or addresses.
 // Who may create plans: only the verified owner of the channel, and only one creator per instance (kv creator_tg_id).
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
-import { AppError } from "@qaqpa/core/common";
+import { AppError, newToken } from "@qaqpa/core/common";
 import { kvGet, kvSet, one, run } from "@qaqpa/core/db";
-import { createPlan, getPlan } from "@qaqpa/core/passes";
+import { createPlan, getPlan, recordPlanOwner } from "@qaqpa/core/passes";
 import { fmtKzt, isDecimalPrice, parsePriceKzt, uniqueSlug } from "@qaqpa/core/onboarding";
 import { langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 
@@ -15,11 +15,14 @@ const PRICE_PRESETS = [1000, 2000, 5000];
 
 export interface SetupInput { userId: string; chatId: string; langCode?: string }
 
+// card: the id in the buttons of the prompt this step answers ("s:p:2000:<card>", "s:t:m:<card>"), so a button on an
+// older prompt (another channel, an earlier price) cannot act on the current setup (BOT-9).
 type SetupConv =
   | { step: "pending"; channelId: string; title: string; at: number }
-  | { step: "price"; channelId: string; title: string; at: number }
-  | { step: "price_typed"; channelId: string; title: string; at: number }
-  | { step: "period"; channelId: string; title: string; priceKzt: number; at: number };
+  | { step: "price"; channelId: string; title: string; at: number; card: string }
+  | { step: "price_typed"; channelId: string; title: string; at: number; card: string }
+  | { step: "period"; channelId: string; title: string; priceKzt: number; at: number; card: string };
+const newCard = () => newToken().slice(0, 8);
 
 const states = new WeakMap<object, Map<string, SetupConv>>();
 function convs(ctx: Ctx): Map<string, SetupConv> {
@@ -56,8 +59,20 @@ export function startChannelLink(ctx: Ctx): string {
   return `https://t.me/${ctx.tg.botUsername()}?startchannel=setup&admin=invite_users+restrict_members+ban_users`;
 }
 
-function priceButtons(lang: Lang): TgButton[][] {
-  return [PRICE_PRESETS.map((p) => btn(fmtKzt(p), `s:p:${p}`)), [btn(t(lang, "btn.price_other"), "s:p:other")]];
+function priceButtons(lang: Lang, card: string): TgButton[][] {
+  return [PRICE_PRESETS.map((p) => btn(fmtKzt(p), `s:p:${p}:${card}`)), [btn(t(lang, "btn.price_other"), `s:p:other:${card}`)]];
+}
+
+/**
+ * BOT-4: a paid plan only for a chat nobody can join without the bot: a channel with no public @username, or a public
+ * group that routes every newcomer through a join request. A public channel lets anyone in for free. null: Telegram
+ * would not say, which is refused too.
+ */
+async function isOpenToAll(ctx: Ctx, channelId: string): Promise<boolean> {
+  const chat = await ctx.tg.getChatInfo(channelId).catch(() => null);
+  if (!chat) return true;
+  if (!chat.username) return false;
+  return !(chat.type === "supergroup" && chat.joinByRequest === true);
 }
 
 // ---------------------------------------------------------------- step 1: the link
@@ -66,8 +81,9 @@ export async function handleSetupStart(ctx: Ctx, i: SetupInput): Promise<void> {
   if (!mayCreate(ctx, i.userId)) { await say(ctx, i.chatId, t(lang, "setup.instance_taken")); return; }
   const pending = liveConv(ctx, i.userId);
   if (pending && (pending.step === "pending" || pending.step === "price")) {
-    convs(ctx).set(i.userId, { step: "price", channelId: pending.channelId, title: pending.title, at: ctx.clock.now() });
-    await say(ctx, i.chatId, t(lang, "setup.ask_price", { title: pending.title }), priceButtons(lang));
+    const card = newCard();
+    convs(ctx).set(i.userId, { step: "price", channelId: pending.channelId, title: pending.title, at: ctx.clock.now(), card });
+    await say(ctx, i.chatId, t(lang, "setup.ask_price", { title: pending.title }), priceButtons(lang, card));
     return;
   }
   await say(ctx, i.chatId, t(lang, "setup.intro"), [[{ text: t(lang, "btn.add_bot"), url: startChannelLink(ctx) }]]);
@@ -99,14 +115,17 @@ export async function handleBotAdded(ctx: Ctx, i: BotAddedInput): Promise<void> 
     return;
   }
 
+  const title = i.title.trim().slice(0, 120);
+  if (await isOpenToAll(ctx, i.channelId)) { await say(ctx, dm, t(lang, "setup.make_private", { title })); return; }
+
   if (hasActivePlan(ctx, i.channelId)) {
     await say(ctx, dm, t(lang, "setup.already", { title: i.title }), [[btn(t(lang, "btn.add_plan"), `s:add:${i.channelId}`)]]);
     return;
   }
 
-  const title = i.title.trim().slice(0, 120);
-  convs(ctx).set(i.fromId, { step: "price", channelId: i.channelId, title, at: ctx.clock.now() });
-  const delivered = await say(ctx, dm, t(lang, "setup.ask_price", { title }), priceButtons(lang));
+  const card = newCard();
+  convs(ctx).set(i.fromId, { step: "price", channelId: i.channelId, title, at: ctx.clock.now(), card });
+  const delivered = await say(ctx, dm, t(lang, "setup.ask_price", { title }), priceButtons(lang, card));
   if (!delivered) {
     // The creator never opened this chat: keep the setup for a day; /start resumes it.
     convs(ctx).set(i.fromId, { step: "pending", channelId: i.channelId, title, at: ctx.clock.now() });
@@ -117,9 +136,10 @@ export async function handleBotAdded(ctx: Ctx, i: BotAddedInput): Promise<void> 
 // ---------------------------------------------------------------- steps 3 and 4: price and period
 async function askPeriod(ctx: Ctx, i: SetupInput, conv: { channelId: string; title: string }, priceKzt: number): Promise<void> {
   const lang = lg(ctx, i);
-  convs(ctx).set(i.userId, { step: "period", channelId: conv.channelId, title: conv.title, priceKzt, at: ctx.clock.now() });
+  const card = newCard();
+  convs(ctx).set(i.userId, { step: "period", channelId: conv.channelId, title: conv.title, priceKzt, at: ctx.clock.now(), card });
   await say(ctx, i.chatId, t(lang, "setup.ask_period", { price: fmtKzt(priceKzt) }),
-    [[btn(t(lang, "btn.monthly"), "s:t:m"), btn(t(lang, "btn.forever"), "s:t:f")]]);
+    [[btn(t(lang, "btn.monthly"), `s:t:m:${card}`), btn(t(lang, "btn.forever"), `s:t:f:${card}`)]]);
 }
 
 /** Typed text during setup. Returns true when the message was consumed (so the deal flow ignores it). */
@@ -133,16 +153,17 @@ export async function handleSetupText(ctx: Ctx, i: SetupInput & { text: string }
   return true;
 }
 
-/** Buttons "s:p:<kzt|other>", "s:t:<m|f>", "s:add:<channelId>", "s:prev:<slug>". */
+/** Buttons "s:p:<kzt|other>:<card>", "s:t:<m|f>:<card>", "s:add:<channelId>", "s:prev:<slug>". */
 export async function handleSetupCallback(ctx: Ctx, i: SetupInput & { data: string }): Promise<void> {
   const lang = lg(ctx, i);
   try {
-    const [, action, arg] = i.data.split(":");
+    const [, action, arg, card] = i.data.split(":");
     if (action === "p") {
       const conv = liveConv(ctx, i.userId);
       if (!conv || conv.step === "period" || conv.step === "pending") { await say(ctx, i.chatId, t(lang, "setup.expired")); return; }
+      if (!card || card !== conv.card) { await say(ctx, i.chatId, t(lang, "errors.stale_button")); return; }
       if (arg === "other") {
-        convs(ctx).set(i.userId, { step: "price_typed", channelId: conv.channelId, title: conv.title, at: ctx.clock.now() });
+        convs(ctx).set(i.userId, { step: "price_typed", channelId: conv.channelId, title: conv.title, at: ctx.clock.now(), card: conv.card });
         await say(ctx, i.chatId, t(lang, "setup.ask_price_typed"));
         return;
       }
@@ -152,14 +173,16 @@ export async function handleSetupCallback(ctx: Ctx, i: SetupInput & { data: stri
     } else if (action === "t") {
       const conv = liveConv(ctx, i.userId);
       if (!conv || conv.step !== "period") { await say(ctx, i.chatId, t(lang, "setup.expired")); return; }
+      if (!card || card !== conv.card) { await say(ctx, i.chatId, t(lang, "errors.stale_button")); return; }
       if (arg !== "m" && arg !== "f") return;
       await finishPlan(ctx, i, conv, arg === "f");
     } else if (action === "add") {
       if (creatorId(ctx) !== i.userId || !mayCreate(ctx, i.userId)) { await say(ctx, i.chatId, t(lang, "errors.not_yours")); return; }
       const row = one<{ title: string }>(ctx.db, "SELECT title FROM plans WHERE chat_id = ? ORDER BY id LIMIT 1", arg ?? "");
       if (!row) { await say(ctx, i.chatId, t(lang, "setup.expired")); return; }
-      convs(ctx).set(i.userId, { step: "price", channelId: arg!, title: row.title, at: ctx.clock.now() });
-      await say(ctx, i.chatId, t(lang, "setup.add_prompt", { title: row.title }), priceButtons(lang));
+      const next = newCard();
+      convs(ctx).set(i.userId, { step: "price", channelId: arg!, title: row.title, at: ctx.clock.now(), card: next });
+      await say(ctx, i.chatId, t(lang, "setup.add_prompt", { title: row.title }), priceButtons(lang, next));
     } else if (action === "prev") {
       if (creatorId(ctx) !== i.userId) { await say(ctx, i.chatId, t(lang, "errors.not_yours")); return; }
       const plan = getPlan(ctx, arg ?? "");
@@ -186,6 +209,12 @@ async function finishPlan(ctx: Ctx, i: SetupInput, conv: { channelId: string; ti
     await say(ctx, i.chatId, t(lang, "setup.missing_rights", { toggle: `${t(lang, "setup.toggle.invite")}, ${t(lang, "setup.toggle.restrict")}` }));
     return;
   }
+  // Checked again here, where every path ends: the channel may have gone public since the bot was added (BOT-4).
+  if (await isOpenToAll(ctx, conv.channelId)) {
+    convs(ctx).delete(i.userId);
+    await say(ctx, i.chatId, t(lang, "setup.make_private", { title: conv.title }));
+    return;
+  }
   // One creator per instance: claim it synchronously (no await between the check and the write).
   const claimed = !creatorId(ctx);
   if (claimed) kvSet(ctx.db, "creator_tg_id", i.userId);
@@ -208,6 +237,8 @@ async function finishPlan(ctx: Ctx, i: SetupInput, conv: { channelId: string; ti
     await say(ctx, i.chatId, t(lang, "setup.link_failed"));
     return;
   }
+  // BOT-10: the channel's owner at setup; pausePlansIfOwnerChanged pauses its plans once Telegram names someone else.
+  recordPlanOwner(ctx, conv.channelId, i.userId);
   await say(ctx, i.chatId,
     t(lang, "setup.card", {
       title: plan.title, price: fmtKzt(conv.priceKzt),

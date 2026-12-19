@@ -435,18 +435,35 @@ describe("live deal messages", () => {
     expect(sends("1001")).toHaveLength(4);
   });
 
-  it("refund: refund sending is an edit, Refunded with its Transaction ID is news", async () => {
+  it("refund: a refund starting is news for both sides, the seller told to hand nothing over (MONEY-1); Refunded is news", async () => {
     await accepted();
-    await step("refunding", null);
-    k.clock.advance(RECHECK_SEC);
-    await deliverOutbox(k.ctx); // no event for "refunding": the periodic re-check picks it up
-    expect(shownB().text).toContain("Refund sending…");
     expect(sends("2002")).toHaveLength(1);
+    expect(sends("1001")).toHaveLength(1);
+    await step("refunding", "deal_refund_started");
+    expect(shownB().text).toContain("Refund sending…");
+    expect(shownS().text).toContain("Refund sending…");
+    expect(shownS().text).toContain("do not hand anything over");
+    expect(shownB().text).not.toContain("do not hand anything over");
+    expect(sends("2002")).toHaveLength(2); // a new message, not a silent edit
+    expect(sends("1001")).toHaveLength(2);
+    k.clock.advance(RECHECK_SEC);
+    await deliverOutbox(k.ctx); // the re-check: nothing new
+    expect(sends("2002")).toHaveLength(2);
     run(k.ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, memo, status, txid, created_at) VALUES (7, 'refund', 'utest1buyer', 4990000, 'Kepil 7 refund', 'confirmed', 'feed99', ?)", T0);
     await step("refunded", "deal_refunded");
     expect(shownB().text).toMatch(/Refunded\nTransaction ID: feed99$/);
-    expect(sends("2002")).toHaveLength(2);
-    expect(sends("1001")).toHaveLength(2);
+    expect(sends("2002")).toHaveLength(3);
+    expect(sends("1001")).toHaveLength(3);
+  });
+
+  it("BOT-6: other admins left after the hand-over: both sides hear it once, with how many remain", async () => {
+    seedDeal("tg_channel");
+    run(k.ctx.db, "UPDATE deals SET status = 'awaiting_transfer' WHERE id = 7");
+    enqueue(k.ctx, { kind: "deal_seller_still_admin", dealId: 7, others: 2 });
+    await deliverOutbox(k.ctx);
+    expect(sends("1001").at(-1)).toContain("besides the buyer and the bot (2)");
+    expect(sends("2002").at(-1)).toContain("you own the channel now");
+    expect(sends("2002").at(-1)).toContain("(2)");
   });
 
   it("expiry is news for both sides", async () => {

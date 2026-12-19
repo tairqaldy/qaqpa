@@ -1,12 +1,20 @@
 // Telegram update handlers as plain functions: (ctx, plain input). bot.ts wires grammY to them; tests call them with FakeTelegram.
 // Replies go through ctx.tg. Nothing here logs Telegram ids, addresses or tokens.
+import { createHash, createHmac } from "node:crypto";
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
-import { AppError, links, sha256 } from "@qaqpa/core/common";
+import { AppError, enqueue, links, newToken } from "@qaqpa/core/common";
 import { all, kvGet, kvSet, one, run, tx } from "@qaqpa/core/db";
 import { dealFeeZat, tiynToKzt, zatToZec } from "@qaqpa/core/money";
-import { bindTelegram, createPass, getPassDTO, passByToken } from "@qaqpa/core/passes";
-import { acceptDeal, claimInvite, createDeal, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived, markDelivered, openDispute, type DealTerms } from "@qaqpa/core/deals";
-import { draftDealTerms, recordDealAiRuns } from "@qaqpa/core/terms";
+import {
+  bindTelegram, checkPassInviteJoin, createPass, forgetPass, FORGET_REFUSED_ACCESS, FORGET_REFUSED_CONFIRMING, FORGET_REFUSED_LIFETIME,
+  FORGOTTEN_PREFIX, getPassDTO, passByToken, pausePlansIfOwnerChanged, PLAN_PAUSED, planOwnerKey,
+} from "@qaqpa/core/passes";
+import {
+  acceptDeal, claimInvite, createDeal, DEAL_AT_LIMIT, DEAL_DEADLINE_PASSED, DEAL_NOT_OPEN, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived,
+  DEADLINE_TOO_CLOSE, DEAL_FORGET_REFUSED_OPEN, DEAL_FORGET_REFUSED_PAYOUT, DELIVERED_TOO_LATE, DEPOSIT_ADDRESS_REFUSED, forgetDealSide, isDeadlineTooCloseNew,
+  markDelivered, minDeadlineSec, openDispute, tooLateToAccept, type DealTerms,
+} from "@qaqpa/core/deals";
+import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
@@ -28,8 +36,10 @@ export interface Input { userId: string; chatId: string; langCode?: string }
 type Conv =
   | { step: "role"; at: number }
   | { step: "text"; role: DealRole; text: string; drafts: number; at: number; runIds?: number[] }
-  | { step: "confirm"; role: DealRole; terms: DealTerms; drafts: number; at: number; runIds?: number[] }
-  | { step: "address"; role: DealRole; terms: DealTerms; at: number; runIds?: number[] }
+  // card: the id in the terms card's buttons ("n:ok:<card>"), so an older card's button cannot confirm a newer one (BOT-9).
+  // text and drafts ride along, so a deadline that became too close by the address step goes back to the text step.
+  | { step: "confirm"; role: DealRole; terms: DealTerms; drafts: number; at: number; runIds?: number[]; card: string; text?: string }
+  | { step: "address"; role: DealRole; terms: DealTerms; at: number; runIds?: number[]; text?: string; drafts?: number }
   | { step: "accept_address"; token: string; at: number };
 
 interface State { convs: Map<string, Conv> }
@@ -45,6 +55,28 @@ const say = (ctx: Ctx, chatId: string, text: string, buttons?: TgButton[][]) =>
   ctx.tg.sendMessage(chatId, text, buttons ? { buttons } : undefined);
 const btn = (text: string, data: string): TgButton => ({ text, data });
 
+/**
+ * Core refusals a bot user can meet, in the user's language. Core writes them in English for the HTTP API; anything not
+ * listed here is shown as written (errors.app).
+ */
+function coreErrorText(ctx: Ctx, lang: Lang, e: AppError): string | null {
+  if (isDeadlineTooCloseNew(e)) return t(lang, "deal.err_deadline_new", { h: Math.ceil(minDeadlineSec(ctx) / 3600) });
+  const keys: Record<string, TextKey> = {
+    [DEADLINE_TOO_CLOSE]: "deal.err_too_late",
+    [DEAL_NOT_OPEN]: "deal.err_not_open",
+    [DEAL_DEADLINE_PASSED]: "deal.err_deadline_passed",
+    [DEAL_AT_LIMIT]: "deal.err_at_limit",
+    [DEPOSIT_ADDRESS_REFUSED]: "deal.err_deposit_address",
+    [DELIVERED_TOO_LATE]: "deal.err_delivered_too_late",
+    [FORGET_REFUSED_CONFIRMING]: "forget.err_confirming",
+    [FORGET_REFUSED_ACCESS]: "forget.err_access",
+    [FORGET_REFUSED_LIFETIME]: "forget.err_lifetime",
+    [PLAN_PAUSED]: "pass.err_paused",
+  };
+  const key = Object.hasOwn(keys, e.message) ? keys[e.message] : undefined;
+  return key ? t(lang, key) : null;
+}
+
 /** Runs a handler and turns errors into a short reply. AppError messages are safe to show. */
 async function guarded(ctx: Ctx, i: Input, fn: () => Promise<void>): Promise<void> {
   const lang = lg(ctx, i);
@@ -53,7 +85,7 @@ async function guarded(ctx: Ctx, i: Input, fn: () => Promise<void>): Promise<voi
     if (e instanceof AppError) {
       text = e.code === "unauthorized" ? t(lang, "errors.not_yours")
         : e.code === "not_found" ? t(lang, "errors.not_found")
-        : t(lang, "errors.app", { message: e.message });
+        : coreErrorText(ctx, lang, e) ?? t(lang, "errors.app", { message: e.message });
     } else {
       ctx.log.error("bot handler failed", { error: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
       text = t(lang, "errors.generic");
@@ -64,41 +96,105 @@ async function guarded(ctx: Ctx, i: Input, fn: () => Promise<void>): Promise<voi
 
 // ---------------------------------------------------------------- 1. join requests on a paid channel
 interface PlanRow { id: number; slug: string; title: string; chat_id: string; invite_link: string | null; price_tiyn: number; active: number }
-interface PassLite { id: number; token: string; status: string; addr_index: number; expires_at: number | null }
+interface PassLite { id: number; token: string; status: string; addr_index: number; expires_at: number | null; title?: string }
 
-/** chat_join_request: DM the checkout link. Returns "ignored" when the chat has no active plan (the request stays pending for the creator). */
+const short = (e: unknown) => (e instanceof Error ? e.message.slice(0, 120) : "unknown");
+
+/**
+ * BOT-10 (passes.ts pausePlansIfOwnerChanged): false once the channel has another owner than the one who set its plans up
+ * (or was sold through Kepil); its plans are then paused, and that person is told the first time.
+ */
+async function channelStillCreators(ctx: Ctx, chatId: string): Promise<boolean> {
+  const r = await pausePlansIfOwnerChanged(ctx, chatId);
+  if (!r) return true;
+  if (r.paused) {
+    ctx.log.warn("the channel has a new owner: its plans are paused", { plans: r.paused });
+    const creator = kvGet(ctx.db, planOwnerKey(chatId)) ?? kvGet(ctx.db, "creator_tg_id"); // who set the plans up
+    if (creator) await say(ctx, creator, t(ctx.cfg.DEFAULT_LANG, "setup.paused_new_owner", { title: r.title ?? "" })).catch(() => false);
+  }
+  return false;
+}
+
+/** This account's newest pass that gives access to the channel, on any of its plans (BOT-2). */
+function accessPass(ctx: Ctx, chatId: string, userId: string): PassLite | undefined {
+  return one<PassLite>(ctx.db,
+    `SELECT p.id, p.token, p.status, p.addr_index, p.expires_at, pl.title FROM passes p JOIN plans pl ON pl.id = p.plan_id
+      WHERE pl.chat_id = ? AND p.tg_user_id = ? AND p.status IN ('active', 'grace') ORDER BY p.id DESC LIMIT 1`, chatId, userId);
+}
+
+/**
+ * chat_join_request: DM the checkout link. Returns "ignored" when the chat has no active plan (the request stays pending
+ * for the creator), when the channel changed hands (BOT-10), and when the checkout could not be made or sent (BOT-8: the
+ * request is then declined, so the person can ask again, and told why when a DM gets through).
+ */
 export async function handleJoinRequest(ctx: Ctx, i: { chatId: string; userId: string; userChatId: string; inviteLink?: string | null; langCode?: string }): Promise<"checkout" | "welcome_back" | "ignored"> {
   const plans = all<PlanRow>(ctx.db, "SELECT * FROM plans WHERE chat_id = ? AND active = 1 ORDER BY id", i.chatId);
   const plan = (plans.length > 1 && i.inviteLink ? plans.find((p) => p.invite_link === i.inviteLink) : undefined) ?? plans[0];
   if (!plan) return "ignored";
+  if (!(await channelStillCreators(ctx, i.chatId))) return "ignored";
   const lang = lg(ctx, i);
   const dm = i.userChatId;
 
-  // The same person asking again (request expired, left and came back): reuse their pass.
+  // A pass that gives access to this channel, on any plan, whichever link the request came through: approve at once.
+  const access = accessPass(ctx, i.chatId, i.userId);
+  if (access) {
+    // updated_at: a join request is activity, so retention keeps the Telegram ids (runRetention, RETENTION_PARTIAL_DAYS).
+    run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1, updated_at = ? WHERE id = ?", dm, ctx.clock.now(), access.id);
+    const approved = await ctx.tg.approveJoinRequest(i.chatId, i.userId);
+    run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", access.id);
+    if (!approved) return "ignored"; // the request is gone (withdrawn, or already answered)
+    await say(ctx, dm, t(lang, "pass.rejoin", { title: access.title ?? plan.title, number: access.addr_index }),
+      [[{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, access.token) }]]);
+    return "welcome_back";
+  }
+
+  // The same person asking again (request expired, left and came back): reuse their unpaid or part-paid pass.
   const existing = one<PassLite>(ctx.db,
     "SELECT id, token, status, addr_index, expires_at FROM passes WHERE plan_id = ? AND tg_user_id = ? AND status != 'expired' ORDER BY id DESC LIMIT 1", plan.id, i.userId);
-  let token: string;
-  let passId: number;
-  if (existing) {
-    token = existing.token;
-    passId = existing.id;
-    // updated_at: a join request is activity, so retention keeps the Telegram ids (runRetention, RETENTION_PARTIAL_DAYS).
-    run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1, updated_at = ? WHERE id = ?", dm, ctx.clock.now(), existing.id);
-    if (existing.status === "active" || existing.status === "grace") {
-      if (await ctx.tg.approveJoinRequest(plan.chat_id, i.userId)) {
-        run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", existing.id);
-        await say(ctx, dm, t(lang, "pass.rejoin", { title: plan.title, number: existing.addr_index }),
-          [[{ text: t(lang, "btn.pass_page"), url: links.pass(ctx, token) }]]);
-        return "welcome_back";
-      }
+  let passId: number | undefined;
+  let ok = false;
+  try {
+    let token: string;
+    if (existing) {
+      token = existing.token;
+      passId = existing.id;
+      run(ctx.db, "UPDATE passes SET tg_user_chat_id = ?, join_request_pending = 1, updated_at = ? WHERE id = ?", dm, ctx.clock.now(), existing.id);
+    } else {
+      ({ token, passId } = await createPass(ctx, { planSlug: plan.slug, tgUserId: i.userId, tgUserChatId: dm, joinRequest: true }));
     }
-  } else {
-    ({ token, passId } = await createPass(ctx, { planSlug: plan.slug, tgUserId: i.userId, tgUserChatId: dm, joinRequest: true }));
+    // The pay message is the pass's live message: the notifier edits it to "Receiving…" and then "Paid · You're in".
+    ok = await sendLive(ctx, { kind: "pass", passId }, dm, t(lang, "pass.join_dm", { title: plan.title, price: `${tiynToKzt(plan.price_tiyn)} ₸` }),
+      [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }], [btn(t(lang, "btn.pay_in_chat"), `p:chat:${token}`)]], lang);
+  } catch (e) {
+    ctx.log.warn("join request checkout failed", { error: short(e) });
   }
-  // The pay message is the pass's live message: the notifier edits it to "Receiving…" and then "Paid · You're in".
-  await sendLive(ctx, { kind: "pass", passId }, dm, t(lang, "pass.join_dm", { title: plan.title, price: `${tiynToKzt(plan.price_tiyn)} ₸` }),
-    [[{ text: t(lang, "btn.pay"), url: links.pass(ctx, token) }], [btn(t(lang, "btn.pay_in_chat"), `p:chat:${token}`)]], lang);
+  if (!ok) {
+    // BOT-8: a request left pending stops this account from asking again through the channel's link.
+    if (passId !== undefined) run(ctx.db, "UPDATE passes SET join_request_pending = 0 WHERE id = ?", passId);
+    if (!(await ctx.tg.declineJoinRequest(i.chatId, i.userId).catch(() => false))) ctx.log.warn("join request: decline after a failed checkout failed");
+    await say(ctx, dm, t(lang, "pass.join_failed", { title: plan.title })).catch(() => false);
+    return "ignored";
+  }
   return "checkout";
+}
+
+/**
+ * chat_member: someone joined. Through a pass's direct invite (passes.ts bindTelegram), only the account bound to that
+ * pass may come in; anyone else is removed at once, unless they hold their own pass for the channel (BOT-1).
+ */
+export async function handleMemberJoined(ctx: Ctx, i: { chatId: string; userId: string; inviteLink: string | null }): Promise<"ok" | "removed" | "ignored"> {
+  if (!i.inviteLink) return "ignored";
+  const r = checkPassInviteJoin(ctx, { chatId: i.chatId, userId: i.userId, inviteLink: i.inviteLink });
+  if (r.verdict === "unknown") return "ignored";
+  if (r.verdict === "ok" || accessPass(ctx, i.chatId, i.userId)) return "ok";
+  const res = await ctx.tg.removeMember(i.chatId, i.userId).catch(() => "refused" as const);
+  ctx.log.warn("a pass invite was used by another account", { passId: r.passId, removal: res });
+  // A refusal (or a 429, a network error) is not a removal: the outbox tries again with backoff, as for an expired pass
+  // (notifier.ts, BOT-3), without the "your pass ended" DM. The id is held in the outbox row only until it is done.
+  if (res === "refused" && r.passId !== null) {
+    enqueue(ctx, { kind: "pass_removed", passId: r.passId, chatId: i.chatId, tgUserId: i.userId, tgUserChatId: null, intruder: true });
+  }
+  return "removed";
 }
 
 // ---------------------------------------------------------------- pay inside Telegram
@@ -146,13 +242,20 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
       ]);
       return;
     }
-    if (param.startsWith("d_")) { await openDealLink(ctx, i, param.slice(2)); return; }
+    // A Kepil invite is "d_" + 22 characters, a pass token 22: a pass token that happens to start with "d_" is still a pass (AUTH-5).
+    if (param.startsWith("d_") && !passByToken(ctx, param)) { await openDealLink(ctx, i, param.slice(2)); return; }
 
     const bound = await bindTelegram(ctx, param, { userId: i.userId, chatId: i.chatId });
     const row = one<{ title: string }>(ctx.db, "SELECT plans.title AS title FROM passes JOIN plans ON plans.id = passes.plan_id WHERE passes.id = ?", bound.passId);
     const title = row?.title ?? "";
-    if (bound.inviteLink) {
-      await say(ctx, i.chatId, t(lang, "pass.bind_active", { title }), [[{ text: t(lang, "btn.join"), url: bound.inviteLink }]]);
+    const join = (link: string | null) => (link ? [[{ text: t(lang, "btn.join"), url: link }]] : undefined);
+    if (bound.via === "member") {
+      await say(ctx, i.chatId, t(lang, "pass.bind_member", { title }), join(bound.inviteLink));
+    } else if (bound.via === "join_request") {
+      await say(ctx, i.chatId, t(lang, "pass.bind_join_request", { title }), join(bound.inviteLink));
+    } else if (bound.inviteLink) {
+      // The link's own end (an hour at most, never past the pass's access): a reused link can have less left (BOT-1).
+      await say(ctx, i.chatId, t(lang, "pass.bind_active", { title, until: fmtDateTime(bound.inviteExpiresAt ?? ctx.clock.now()) }), join(bound.inviteLink));
     } else {
       // Not paid yet: this message is the pass's live message, edited when the payment is seen and confirmed.
       await sendLive(ctx, { kind: "pass", passId: bound.passId }, i.chatId, t(lang, "pass.bind_pending", { title }),
@@ -198,17 +301,35 @@ async function showDealOffer(ctx: Ctx, i: Input, token: string): Promise<void> {
     await say(ctx, i.chatId, t(lang, "deal.accepted_you", { id: deal.id, pageLink: page }), [[{ text: t(lang, "btn.deal_page"), url: page }]]);
     return;
   }
+  if (tooLateToAccept(ctx, deal)) {
+    // No Accept button: acceptDeal would refuse it, and dealDeadlines cancels the offer and tells the creator.
+    await say(ctx, i.chatId, t(lang, "deal.too_late_to_accept", { id: deal.id }), [[{ text: t(lang, "btn.deal_page"), url: page }]]);
+    return;
+  }
   const terms = JSON.parse(deal.terms_json) as DealTerms;
   await say(ctx, i.chatId,
-    t(lang, "deal.accept_prompt", { id: deal.id, what: terms.what, price: zatToZec(deal.price_zat), deliverBy: fmtDateTime(terms.deliverBy), role: t(lang, `deal.role.${role}`) }) + `\n\n${t(lang, "deal.custody_warning")}`,
+    t(lang, "deal.accept_prompt", { id: deal.id, what: quotedWhat(terms.what, lang), price: zatToZec(deal.price_zat), deliverBy: fmtDateTime(terms.deliverBy), role: t(lang, `deal.role.${role}`) }) + `\n\n${t(lang, "deal.custody_warning")}`,
     [[btn(t(lang, "btn.accept"), `d:acc:${token}`), btn(t(lang, "btn.decline"), `d:dec:${token}`)], [{ text: t(lang, "btn.deal_page"), url: page }]]);
+}
+
+/** List bullets a description must not carry: with newlines they could pass for the Price or Deadline lines (BOT-7). */
+const BULLETS = /[\u2022\u25CF\u25AA\u25E6\u2023\u2219\u25A0\u25A1\u25B8\u25BA\u2043]/g;
+/** A deal description on one line, without list bullets: what the bot stores and shows. */
+export function cleanWhat(what: string): string {
+  return what.replace(BULLETS, " ").replace(/[\s\u2028\u2029\u0085]+/g, " ").trim().slice(0, 200);
+}
+/** cleanWhat in quotes, for the terms card and the other side's accept prompt. */
+function quotedWhat(what: string, lang: Lang): string {
+  const w = cleanWhat(what);
+  return lang === "en" ? `"${w}"` : `«${w}»`;
 }
 
 // ---------------------------------------------------------------- deals: /deal conversation
 /** Welcome buttons: "w:setup", "w:deal", "w:how". */
 export async function handleWelcomeCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
   const action = i.data.split(":")[1];
-  if (action === "setup") await handleSetupStart(ctx, i);
+  // Setup and a deal conversation never run at once: typed text would go to the wrong one (BOT-9).
+  if (action === "setup") { state(ctx).convs.delete(i.userId); await handleSetupStart(ctx, i); }
   else if (action === "deal") await handleDealCommand(ctx, i);
   else if (action === "how") await say(ctx, i.chatId, t(lg(ctx, i), "how.text"));
 }
@@ -228,18 +349,38 @@ export async function handleCancel(ctx: Ctx, i: Input): Promise<void> {
 }
 
 /**
+ * The key for a Telegram id in the hourly limits: an HMAC under a server secret that is not in the database (the bot
+ * token, else ADMIN_TOKEN). Telegram ids are few enough (about 10^10) to try them all against a plain hash, so a copy of
+ * the database must not be enough to tell whose row is whose (PRIV-7).
+ */
+function rateKey(ctx: Ctx, kind: { prefix: string; tag: string }, userId: string): string {
+  const secret = createHash("sha256").update(`qaqpa hourly limits\u0000${ctx.cfg.TELEGRAM_BOT_TOKEN || ctx.cfg.ADMIN_TOKEN}`).digest();
+  return kind.prefix + createHmac("sha256", secret).update(`${kind.tag}${userId}`).digest("hex").slice(0, 32);
+}
+
+/** Deletes every hourly-limit row whose newest time is over an hour old (all kinds). Run on every use and at bot start. */
+export function sweepHourlyLimits(ctx: Ctx): number {
+  const since = ctx.clock.now() - DEAL_WINDOW_SEC;
+  let n = 0;
+  // The digits after the last comma are the newest time.
+  for (const prefix of [DEAL_STARTS.prefix, AI_DRAFTS.prefix]) {
+    n += run(ctx.db, "DELETE FROM kv WHERE substr(key, 1, ?) = ? AND CAST(substr(value, length(rtrim(value, '0123456789')) + 1) AS INTEGER) <= ?",
+      prefix.length, prefix, since).changes;
+  }
+  return n;
+}
+
+/**
  * One use for this user if the last hour holds fewer than `limit` (a refused try is not counted). kv value: the
- * times, oldest first. The key is the prefix plus a hash of the Telegram id (never the id itself), and keys of this
- * prefix whose newest time is over an hour old are removed. Survives a restart.
+ * times, oldest first. The key is the prefix plus a keyed hash of the Telegram id (rateKey, never the id itself), and
+ * rows whose newest time is over an hour old are removed. Survives a restart.
  */
 function takeHourlySlot(ctx: Ctx, kind: { prefix: string; tag: string }, userId: string, limit: number): boolean {
   const now = ctx.clock.now();
   const since = now - DEAL_WINDOW_SEC;
   return tx(ctx.db, () => {
-    // The digits after the last comma are the newest time.
-    run(ctx.db, "DELETE FROM kv WHERE substr(key, 1, ?) = ? AND CAST(substr(value, length(rtrim(value, '0123456789')) + 1) AS INTEGER) <= ?",
-      kind.prefix.length, kind.prefix, since);
-    const key = kind.prefix + sha256(`${kind.tag}${userId}`).slice(0, 32);
+    sweepHourlyLimits(ctx);
+    const key = rateKey(ctx, kind, userId);
     const recent = (kvGet(ctx.db, key) ?? "").split(",").map(Number).filter((x) => Number.isSafeInteger(x) && x > since);
     if (recent.length >= limit) return false;
     kvSet(ctx.db, key, [...recent, now].join(","));
@@ -300,18 +441,29 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
         await say(ctx, i.chatId, t(lang, "deal.missing", { questions }));
         return;
       }
-      const terms: DealTerms = { kind: d.kind!, assetRef: d.assetRef, what: d.what!, priceZat: d.priceZat!, deliverBy: d.deliverBy!, acceptance: d.acceptance!, lang };
-      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now, runIds });
+      const terms: DealTerms = { kind: d.kind!, assetRef: d.assetRef, what: cleanWhat(d.what!), priceZat: d.priceZat!, deliverBy: d.deliverBy!, acceptance: d.acceptance!, lang };
+      const card = newToken().slice(0, 8);
+      s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now, runIds, card, text });
       const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
       await say(ctx, i.chatId,
-        t(lang, "deal.terms_card", { what: terms.what, price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
-        [[btn(t(lang, "btn.confirm"), "n:ok"), btn(t(lang, "btn.edit"), "n:edit")]]);
+        t(lang, "deal.terms_card", { what: quotedWhat(terms.what, lang), price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
+        [[btn(t(lang, "btn.confirm"), `n:ok:${card}`), btn(t(lang, "btn.edit"), `n:edit:${card}`)]]);
       return;
     }
 
     if (conv.step === "address") {
       const address = i.text.trim();
-      const r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, terms: conv.terms, address });
+      let r: Awaited<ReturnType<typeof createDeal>>;
+      try {
+        r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, terms: conv.terms, address });
+      } catch (e) {
+        if (!isDeadlineTooCloseNew(e)) throw e;
+        // The deadline on the card was fine then and is too close now: back to the text step with what was written,
+        // so the next message (a new deadline) redoes the terms. Every retry here would fail the same way.
+        s.convs.set(i.userId, { step: "text", role: conv.role, text: conv.text ?? "", drafts: conv.drafts ?? 0, at: now, runIds: conv.runIds });
+        await say(ctx, i.chatId, t(lang, "deal.deadline_retry", { h: draftMinDeadlineSec(ctx) / 3600 }));
+        return;
+      }
       s.convs.delete(i.userId);
       recordDealAiRuns(ctx, r.dealId, conv.runIds ?? []);
       // The share link carries the single-use invite, never the other side's token.
@@ -331,7 +483,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
   });
 }
 
-/** Buttons of the /deal conversation: "n:role:<role>", "n:ok", "n:edit". */
+/** Buttons of the /deal conversation: "n:role:<role>", "n:ok:<card>", "n:edit:<card>". A card's buttons act only on that card (BOT-9). */
 export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
@@ -340,6 +492,10 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
     if (conv === "expired" || !conv) { await say(ctx, i.chatId, t(lang, "deal.expired_conversation")); return; }
     const now = ctx.clock.now();
     const [, action, arg] = i.data.split(":");
+    if ((action === "ok" || action === "edit") && (conv.step !== "confirm" || !arg || arg !== conv.card)) {
+      await say(ctx, i.chatId, t(lang, "errors.stale_button"));
+      return;
+    }
     if (action === "role" && conv.step === "role" && (arg === "buyer" || arg === "seller")) {
       s.convs.set(i.userId, { step: "text", role: arg, text: "", drafts: 0, at: now });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
@@ -347,7 +503,7 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
       s.convs.set(i.userId, { step: "text", role: conv.role, text: "", drafts: conv.drafts, at: now, runIds: conv.runIds });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "ok" && conv.step === "confirm") {
-      s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now, runIds: conv.runIds });
+      s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now, runIds: conv.runIds, text: conv.text, drafts: conv.drafts });
       await say(ctx, i.chatId, t(lang, conv.role === "seller" ? "deal.ask_address" : "deal.ask_address_buyer") + (conv.role === "buyer" ? `\n${t(lang, "deal.refund_address_why")}` : ""));
     }
   });
@@ -365,7 +521,12 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
     if (!token) return;
     switch (action) {
       case "acc": {
-        const { role } = side(ctx, token, i.userId);
+        const { role, deal } = side(ctx, token, i.userId);
+        if (deal.status === "offered" && tooLateToAccept(ctx, deal)) {
+          await say(ctx, i.chatId, t(lang, "deal.too_late_to_accept", { id: deal.id }));
+          return;
+        }
+        clearSetup(ctx, i.userId); // the typed address must reach this step, not a setup waiting for a price (BOT-9)
         state(ctx).convs.set(i.userId, { step: "accept_address", token, at: ctx.clock.now() });
         await say(ctx, i.chatId, t(lang, role === "seller" ? "deal.ask_address" : "deal.ask_address_buyer") + (role === "buyer" ? `\n${t(lang, "deal.refund_address_why")}` : ""));
         return;
@@ -416,6 +577,86 @@ export async function handleDeals(ctx: Ctx, i: Input): Promise<void> {
     if (!mine.length) { await say(ctx, i.chatId, t(lang, "deal.list_empty")); return; }
     const text = mine.map((m) => t(lang, "deal.list_item", { id: m.deal.id, status: m.deal.status, pageLink: links.deal(ctx, m.token) })).join("\n\n");
     await say(ctx, i.chatId, text);
+  });
+}
+
+// ---------------------------------------------------------------- /forget: "Delete my data" for a pass or a finished deal of this account
+interface ForgetRow { id: number; token: string; addr_index: number; status: string; credit_tiyn: number; title: string }
+const FORGET_LIST_MAX = 10;
+/** This account's sides of deals that are over with no payout or refund still unconfirmed: what forgetDealSide accepts. */
+const FORGETTABLE_DEALS = `SELECT id, seller_tg_id, seller_token, buyer_token FROM deals
+  WHERE (seller_tg_id = ? OR buyer_tg_id = ?) AND status IN ('released', 'refunded', 'cancelled', 'expired')
+    AND id NOT IN (SELECT deal_id FROM deal_payouts WHERE status != 'confirmed')`;
+interface DealForgetRow { id: number; seller_tg_id: string | null; seller_token: string; buyer_token: string }
+
+/**
+ * /forget (AUTH-1, PRIV-6): a pass or a deal side held by a Telegram account is deleted only by that account, here (or in
+ * the Mini App); its bare link cannot (passes.ts forgetPass, deals.ts forgetDealSide). Lists this account's passes that
+ * give no access now, then its finished deals, one button each.
+ */
+export async function handleForget(ctx: Ctx, i: Input): Promise<void> {
+  await guarded(ctx, i, async () => {
+    const lang = lg(ctx, i);
+    const rows = all<ForgetRow>(ctx.db,
+      `SELECT p.id, p.token, p.addr_index, p.status, p.credit_tiyn, pl.title FROM passes p JOIN plans pl ON pl.id = p.plan_id
+        WHERE p.tg_user_id = ? AND p.status NOT IN ('active', 'grace') AND substr(p.token, 1, ?) != ? ORDER BY p.id DESC LIMIT ?`,
+      i.userId, FORGOTTEN_PREFIX.length, FORGOTTEN_PREFIX, FORGET_LIST_MAX);
+    const dealRows = all<DealForgetRow>(ctx.db, `${FORGETTABLE_DEALS} ORDER BY id DESC LIMIT ?`, i.userId, i.userId, FORGET_LIST_MAX);
+    if (!rows.length && !dealRows.length) { await say(ctx, i.chatId, t(lang, "forget.none")); return; }
+    if (rows.length) {
+      await say(ctx, i.chatId, t(lang, "forget.list"),
+        rows.map((r) => [btn(t(lang, "btn.forget_pass", { number: r.addr_index, title: r.title }), `f:ask:${r.addr_index}`)]));
+    }
+    if (dealRows.length) {
+      await say(ctx, i.chatId, t(lang, "deal.forget_list"), dealRows.map((d) => [btn(t(lang, "deal.forget_button", { id: d.id }), `f:dask:${d.id}`)]));
+    }
+  });
+}
+
+/**
+ * "f:dask:<deal number>" asks once more; "f:dyes:<deal number>" deletes this account's side of that deal (PRIV-6). The
+ * button carries the deal number only: the side's token is looked up here, for this account's side alone.
+ */
+async function forgetDealCallback(ctx: Ctx, i: Input, lang: Lang, action: string, id: number): Promise<void> {
+  const d = one<DealForgetRow>(ctx.db, "SELECT id, seller_tg_id, seller_token, buyer_token FROM deals WHERE id = ? AND (seller_tg_id = ? OR buyer_tg_id = ?)",
+    id, i.userId, i.userId);
+  if (!d) throw new AppError("not_found", "Deal not found.");
+  if (action === "dask") {
+    await say(ctx, i.chatId, t(lang, "deal.forget_confirm", { id }), [[btn(t(lang, "btn.forget_yes"), `f:dyes:${id}`)]]);
+    return;
+  }
+  try {
+    const r = forgetDealSide(ctx, d.seller_tg_id === i.userId ? d.seller_token : d.buyer_token, { tgUserId: i.userId });
+    await say(ctx, i.chatId, t(lang, r.refundAddressKept ? "deal.forget_done_refund_kept" : "deal.forget_done", { id }));
+  } catch (e) {
+    if (e instanceof AppError && e.code === "conflict" && (e.message === DEAL_FORGET_REFUSED_OPEN || e.message === DEAL_FORGET_REFUSED_PAYOUT)) {
+      await say(ctx, i.chatId, t(lang, e.message === DEAL_FORGET_REFUSED_OPEN ? "deal.forget_open" : "deal.forget_payout", { id }));
+      return;
+    }
+    throw e;
+  }
+}
+
+/** "f:ask:<pass number>" asks once more (a part already paid is lost); "f:yes:<pass number>" deletes. This account's passes only. */
+export async function handleForgetCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
+  await guarded(ctx, i, async () => {
+    const lang = lg(ctx, i);
+    const [, action, num] = i.data.split(":");
+    const n = Number(num);
+    if ((action === "dask" || action === "dyes") && Number.isSafeInteger(n)) { await forgetDealCallback(ctx, i, lang, action, n); return; }
+    if ((action !== "ask" && action !== "yes") || !Number.isSafeInteger(n)) return;
+    const row = one<ForgetRow>(ctx.db,
+      "SELECT p.id, p.token, p.addr_index, p.status, p.credit_tiyn, pl.title FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE p.addr_index = ? AND p.tg_user_id = ?",
+      n, i.userId);
+    if (!row) throw new AppError("not_found", "Pass not found.");
+    const vars = { number: row.addr_index, title: row.title };
+    if (action === "ask") {
+      await say(ctx, i.chatId, t(lang, "forget.confirm", vars) + (row.credit_tiyn > 0 || row.status === "partial" ? `\n\n${t(lang, "forget.credit_lost")}` : ""),
+        [[btn(t(lang, "btn.forget_yes"), `f:yes:${row.addr_index}`)]]);
+      return;
+    }
+    forgetPass(ctx, row.token, { tgUserId: i.userId });
+    await say(ctx, i.chatId, t(lang, "forget.done", vars));
   });
 }
 

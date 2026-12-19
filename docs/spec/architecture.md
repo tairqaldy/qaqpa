@@ -110,6 +110,8 @@ sequenceDiagram
 
 `/join/<plan>` (public page) → create pass without a Telegram ID → pay → page shows "Open in Telegram" = `t.me/<bot>?start=<token>` → bot binds `tg_user_id` → `createChatInviteLink(member_limit: 1, expire_date: +1 h)` → DM with the link → `chat_member` update confirms the join.
 
+*As built* (`bindTelegram` in `packages/core/src/passes.ts`, `handleMemberJoined` in `apps/server/src/bot/handlers.ts`): the invite expires at the earlier of 1 hour and the pass's access end (`expires_at` plus grace), is reused while more than 10 minutes of it are left, and a pass gets at most 3 (`PASS_INVITE_CAP`); after that, or when Telegram refuses a new one, the DM carries the plan's join-request link, which the bot approves only for the bound account. An account already in the channel gets no link. Anyone else who joins through a pass's invite is removed. The kv `passinvite:<id>` keeps the link, its end and a count, no Telegram ID. A pass bound to another Telegram account is refused.
+
 ### 3.3 Renew, remind, remove
 
 ```mermaid
@@ -128,7 +130,7 @@ stateDiagram-v2
 ```
 
 - **Reminders:** at `expires_at − offset`, for each offset in `REMINDER_OFFSETS_SEC` (default `259200,86400`; demo `180,60`), sent only if `offset < period`.
-- **Removal:** `banChatMember(chat, user, until_date = now + 60)` then `unbanChatMember(only_if_banned)`, so the user can come back after paying.
+- **Removal:** `banChatMember(chat, user, until_date = now + 60)` then `unbanChatMember(only_if_banned)`, so the user can come back after paying. *As built* (`apps/server/src/bot/notifier.ts`): skipped while the same account holds another pass that gives access to the channel, or once the channel was handed over in a Kepil sale or has a new owner. A removal Telegram refuses keeps the Telegram IDs and is retried, up to an hour apart, for about a week (200 tries); the creator is told at most once a day per plan. Then the IDs are cleared.
 
 ### 3.4 Esep report
 
@@ -239,9 +241,10 @@ Public:
 | `POST /api/passes` | `{ planSlug }` | `{ token, url }` (rate-limited) |
 | `GET /api/passes/:token` | — | `{ status, plan, expiresAt, creditTiyn, quote: { zat, zec, kzt, uri, expiresAt }, remaining: { zat, uri } \| null, payments: [{ at, zec, confirmations }], testnet }` |
 | `POST /api/passes/:token/quote` | — | a new quote |
-| `POST /api/passes/:token/forget` (P1, not built) | — | `204` |
+| `POST /api/passes/:token/forget` | — | *As built:* `204` (also for a link already forgotten); `401` for a pass a Telegram account holds (deleted with `/forget` in the bot or in the Mini App); `409` while the pass gives access or a payment to it is confirming; `404` |
+| `POST /api/deals/:token/forget` | — | *As built:* `200 { dealId, role, already, refundAddressKept }`; `401` for a side a Telegram account holds (`/forget` in the bot); `409` while the deal is open or its payout is unconfirmed; `404` ([privacy.md](../privacy.md)) |
 | `POST /api/demo/simulate` (DEMO_MODE only) | `{ token, zec? }` | `{ txid }` |
-| `GET /api/health` | — | *As built:* ok flags, network, testnet and demo flags, zecd height (`lag` always null); the escrow balance and the Overpay credit are only in the admin `GET /api/admin/health` ([api-contract.md](api-contract.md)) |
+| `GET /api/health` | — | *As built:* ok flags, network, testnet and demo flags, zecd height and scan lag, `bot: { ok, lastPollSecAgo }`, `jobs: { ok, stale }` (503 when the bot or a job is stale); the escrow balance and the Overpay credit are only in the admin `GET /api/admin/health` ([api-contract.md](api-contract.md)) |
 
 Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 
@@ -254,7 +257,7 @@ Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 | `POST /api/admin/esep/report` | Runs Esep (F-ESEP-2) |
 | `GET /api/admin/export.csv?from&to` | CSV (F-ESEP-5) |
 | `GET /api/admin/overpay` (P1, not built) | Credit balance, allowance address, ZIP-321 URI |
-| `GET /api/admin/health`, `GET /api/admin/deals`, `POST /api/admin/deals/:id/resolve` | *As built:* full health; deals list; release, refund or `retry_payout` |
+| `GET /api/admin/health`, `GET /api/admin/deals`, `POST /api/admin/deals/:id/resolve` | *As built:* full health; deals list; release, refund, `retry_payout`, or `abandon_payout` for a sent payout unmined after 3 hours |
 
 ### 7.2 Pages
 
@@ -270,7 +273,7 @@ Admin (`Authorization: Bearer $ADMIN_TOKEN`):
 | `settle` | after each poll | applies receipts with ≥ 1 confirmation, using the §5 rules; emits `pass.activated` |
 | `lifecycle` | 30 s | active→grace→expired transitions, reminders, removals, forgetting Telegram IDs |
 | `rates` | hourly, and on demand | warms today's NBK and CoinGecko cache |
-| `bot` | long polling | `chat_join_request`, `/start <token>`, `chat_member`, `my_chat_member`, `/stats`; `channel_post` for P1 "Ask the channel" |
+| `bot` | long polling | `chat_join_request`, `/start <token>`, `chat_member`, `my_chat_member`, `/stats`; `channel_post` for P1 "Ask the channel". *As built:* the commands are `/start`, `/deal`, `/deals`, `/esep`, `/forget`, `/cancel` and `/help` (no `/stats`), and there is no `channel_post`; each user's updates run in order on their own queue, join requests on a separate queue per user (`createLanes` in `apps/server/src/bot/bot.ts`); `chat_member` removes anyone who joined through another person's pass invite |
 
 Deal jobs (`deal_poll`, `deal_settle`, `deal_verify`, `deal_deadlines`, `deal_payout`, `retention`) and deal API routes are in [deals.md §9](deals.md).
 

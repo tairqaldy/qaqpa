@@ -70,6 +70,9 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   env: { NEXT_PUBLIC_USE_MOCKS: useMocks },
   poweredByHeader: false,
+  // No next/image in the app. Off, /_next/image answers 404 and never makes its header-less internal request, which
+  // would reach /api/admin, /api/demo and POST routes through the /api rewrite past the edge rules (WEB-1).
+  images: { unoptimized: true },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

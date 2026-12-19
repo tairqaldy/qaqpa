@@ -103,7 +103,7 @@ describe("deals", () => {
     expect(outbox(k)).toContain("deal_released");
   });
 
-  it("returns an overpayment to the buyer together with the release", async () => {
+  it("returns an overpayment to the buyer together with the release, less the 5,000 zat its output costs (MONEY-7)", async () => {
     const k = makeTestKit();
     const d = await liveChannelDeal(k);
     k.escrow.receive(dealById(k.ctx, d.dealId)!.addr_index, PRICE + 1_000_000); k.escrow.mine(1);
@@ -112,8 +112,22 @@ describe("deals", () => {
     await tick(k);
     expect(k.escrow.sent[0]!.outputs).toEqual(expect.arrayContaining([
       { address: await addr(k, 1), zat: 4_950_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} release #[0-9a-f]{6}$`)) },
-      { address: await addr(k, 2), zat: 1_000_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} surplus #[0-9a-f]{6}$`)) },
+      { address: await addr(k, 2), zat: 995_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} surplus #[0-9a-f]{6}$`)) },
     ]));
+  });
+
+  it("MONEY-7: a surplus no bigger than one output's fee stays as fee: one output, no dust note", async () => {
+    for (const extra of [1, 5_000]) {
+      const k = makeTestKit();
+      const d = await liveChannelDeal(k);
+      k.escrow.receive(dealById(k.ctx, d.dealId)!.addr_index, PRICE + extra); k.escrow.mine(1);
+      await tick(k);
+      k.tg.addChat({ id: "-100500", title: "Demo Channel", username: "demo_channel", ownerId: BUYER });
+      await tick(k);
+      expect(k.escrow.sent[0]!.outputs, String(extra)).toEqual([
+        { address: await addr(k, 1), zat: 4_950_000, memo: expect.stringMatching(new RegExp(`^Kepil ${d.dealId} release #[0-9a-f]{6}$`)) },
+      ]);
+    }
   });
 
   it("refunds the buyer when deliver_by passes, minus the network fee", async () => {

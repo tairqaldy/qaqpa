@@ -31,7 +31,7 @@ function sharedWallets(a: TestKit): TestKit {
 async function verifiedDeal(k: TestKit) {
   const seller = await k.watch.addressAt(9001), buyer = await k.watch.addressAt(9002); // the same people in every database
   const d = await createDeal(k.ctx, { role: "seller", tgUserId: "111", address: seller,
-    terms: { kind: "service", assetRef: null, what: "Logo", priceZat: PRICE, deliverBy: k.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+    terms: { kind: "service", assetRef: null, what: "Logo", priceZat: PRICE, deliverBy: k.clock.now() + 24 * 3600, acceptance: "buyer_confirms", lang: "en" } });
   claimInvite(k.ctx, d.inviteCode, "222");
   await acceptDeal(k.ctx, d.buyerToken, { address: buyer, tgUserId: "222" });
   k.escrow.receive(dealById(k.ctx, d.dealId)!.addr_index, PRICE); k.escrow.mine(1);
@@ -168,7 +168,7 @@ describe("a fresh database does not reuse address indexes", () => {
     const b = sharedWallets(a);
     expect(kvGet(b.ctx.db, "cursor:escrow")).toBeNull();
     const d = await createDeal(b.ctx, { role: "buyer", tgUserId: "222",
-      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: b.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: b.clock.now() + 24 * 3600, acceptance: "buyer_confirms", lang: "en" } });
     expect(kvGet(b.ctx.db, "cursor:escrow")).not.toBeNull(); // the full-history poll ran before the index was picked
     expect(dealById(b.ctx, d.dealId)!.addr_index).toBe(2002); // 1000 above the old paid index: room for its unpaid ones
     await tick(b);
@@ -232,12 +232,12 @@ describe("a fresh database does not reuse address indexes", () => {
   it("escrow: a wallet whose only history is a sent note counts as used", async () => {
     const a = makeTestKit();
     const old = await createDeal(a.ctx, { role: "buyer", tgUserId: "222",
-      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: a.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: a.clock.now() + 24 * 3600, acceptance: "buyer_confirms", lang: "en" } });
     expect(dealById(a.ctx, old.dealId)!.addr_index).toBe(1001); // never paid
     walletHolds(a.escrow, "Kepil smoke 2026-12-19T10:00", await a.watch.addressAt(9003), 1_000);
     const b = sharedWallets(a);
     const d = await createDeal(b.ctx, { role: "buyer", tgUserId: "222",
-      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: b.clock.now() + 7200, acceptance: "buyer_confirms", lang: "en" } });
+      terms: { kind: "service", assetRef: null, what: "x", priceZat: PRICE, deliverBy: b.clock.now() + 24 * 3600, acceptance: "buyer_confirms", lang: "en" } });
     expect(dealById(b.ctx, d.dealId)!.addr_index).toBe(2001);
     expect(kvGet(b.ctx.db, "addr_floor:escrow")).toBe("2000");
   });

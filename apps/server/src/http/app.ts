@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { timingSafeEqual } from "node:crypto";
+import { isIPv6 } from "node:net";
 import { z } from "zod";
 import type { Ctx } from "@qaqpa/core/ports";
 import type { HealthDTO, PublicHealthDTO } from "@qaqpa/core/dto";
@@ -64,10 +65,50 @@ export function clientIp(c: Context, trustProxy: boolean): string {
   }
 }
 
-/** Fixed-window counter per key, in memory. */
-class Limiter {
+/** The 8 groups of an IPv6 address (a trailing dotted IPv4 part becomes the last two); null when it does not parse. */
+function ipv6Groups(s: string): number[] | null {
+  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  const hex = v4 ? `${s.slice(0, v4.index)}${((+v4[1]! << 8) | +v4[2]!).toString(16)}:${((+v4[3]! << 8) | +v4[4]!).toString(16)}` : s;
+  const parts = hex.split("::");
+  if (parts.length > 2) return null;
+  const head = parts[0] ? parts[0].split(":") : [];
+  const tail = parts.length === 2 && parts[1] ? parts[1].split(":") : [];
+  const fill = parts.length === 2 ? 8 - head.length - tail.length : 0;
+  const groups = [...head, ...Array<string>(Math.max(0, fill)).fill("0"), ...tail].map((x) => (/^[0-9a-f]{1,4}$/i.test(x) ? parseInt(x, 16) : NaN));
+  return groups.length === 8 && groups.every((x) => Number.isInteger(x)) ? groups : null;
+}
+
+/**
+ * The rate-limit key of a client address (AUTH-2). One IPv6 host or customer usually gets a whole /64, so a key per
+ * full IPv6 address would give it a new budget per request: an IPv6 address counts by its /64 ("2001:db8:1:2::/64").
+ * An IPv4-mapped (::ffff:a.b.c.d) or NAT64 (64:ff9b::a.b.c.d) address counts as its IPv4 address; IPv4 and anything
+ * that is not an address ("unknown" without a socket) stay as they are.
+ */
+export function limitKey(ip: string): string {
+  const s = ip.trim().replace(/^\[(.*)\]$/, "$1").split("%")[0]!;
+  if (!isIPv6(s)) return ip;
+  const g = ipv6Groups(s);
+  if (!g) return ip;
+  const v4 = `${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`;
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4;
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return v4;
+  return `${g.slice(0, 4).map((x) => x.toString(16)).join(":")}::/64`;
+}
+
+/** Keys one Limiter holds at most; a new key past it drops the oldest window (AUTH-3). */
+export const LIMITER_MAX_KEYS = 50_000;
+
+/**
+ * Fixed-window counter per key, in memory. Expired keys are swept at most once per window, and the map never holds
+ * more than `maxKeys` keys (a new one drops the oldest window), so a flood of fresh keys costs O(1) per request and
+ * bounded memory (AUTH-3). Map order is window-start order: a key is re-inserted only when its window starts.
+ */
+export class Limiter {
   private hits = new Map<string, { start: number; n: number }>();
-  constructor(private now: () => number, private max: number, private windowSec = 60) {}
+  private lastSweep = 0;
+  constructor(private now: () => number, private max: number, private windowSec = 60, private maxKeys = LIMITER_MAX_KEYS) {}
+  /** Keys held now (tests). */
+  get size(): number { return this.hits.size; }
   /** True when the key has used up its window (max hits counted), without counting a new one. */
   full(key: string): boolean {
     const h = this.hits.get(key);
@@ -78,7 +119,15 @@ class Limiter {
     const t = this.now();
     const h = this.hits.get(key);
     if (!h || t - h.start >= this.windowSec) {
-      if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (t - v.start >= this.windowSec) this.hits.delete(k);
+      if (t - this.lastSweep >= this.windowSec) {
+        for (const [k, v] of this.hits) if (t - v.start >= this.windowSec) this.hits.delete(k);
+        this.lastSweep = t;
+      }
+      this.hits.delete(key);
+      if (this.hits.size >= this.maxKeys) {
+        const oldest = this.hits.keys().next().value;
+        if (oldest !== undefined) this.hits.delete(oldest);
+      }
       this.hits.set(key, { start: t, n: 1 });
       return true;
     }
@@ -144,12 +193,19 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     c.header("Cache-Control", "no-store");
   });
 
-  const ipOf = (c: Context) => clientIp(c, ctx.cfg.TRUST_PROXY);
+  const ipOf = (c: Context) => limitKey(clientIp(c, ctx.cfg.TRUST_PROXY));
 
   // Rate limits: POST /api/passes 10/min, POST /api/esep/orders 10/min (its own bucket), every other POST 30/min (demo
-  // routes included), per client IP.
+  // routes included), per client IP (an IPv6 client per /64: limitKey). An admin POST with the right token skips the
+  // shared bucket (AUTH-4): anyone who shares the admin's key (a proxy, a NAT, TRUST_PROXY=0 behind a proxy) could
+  // otherwise use it up with 30 anonymous POSTs and lock the operator out of resolving disputes or retrying payouts.
+  // Mini App POSTs (/api/tg/*, except its demo seed) skip it for the same reason: each is limited per signed-in Telegram
+  // account in miniapp-routes.ts, and a forged initData counts toward that file's per-address failure limit.
+  const sharedPostExempt = (c: Context) =>
+    (c.req.path.startsWith("/api/admin/") && adminOk(ctx, c.req.header("authorization"))) ||
+    (c.req.path.startsWith("/api/tg/") && !c.req.path.startsWith("/api/tg/demo/"));
   app.use("/api/*", async (c, next) => {
-    if (c.req.method === "POST") {
+    if (c.req.method === "POST" && !sharedPostExempt(c)) {
       const ip = ipOf(c);
       const limit = c.req.path === "/api/passes" ? passPostLimit : c.req.path === "/api/esep/orders" ? esepPostLimit : postLimit;
       const ok = limit.hit(ip);
@@ -164,16 +220,16 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     onError: (c) => c.json(err("too_large", "Request body is too large"), 413),
   }));
 
-  // The failure limit is checked first: once an address has 30 failed tries in the window, every admin request
-  // from it is refused until the window ends, the right token included, so a guess that lands is not let in.
+  // The right token always gets in (AUTH-4). Refusing it during a lockout would let anyone who shares the admin's key
+  // (one proxy, a NAT, TRUST_PROXY=0 behind a proxy) lock the admin out, and it adds nothing against guessing: outside
+  // demo mode config.ts refuses tokens under 24 characters or with little variety. After 30 wrong tokens in a minute
+  // from one address (an IPv6 /64), further wrong tokens get 429 instead of 401 until the window ends.
   app.use("/api/admin/*", async (c, next) => {
+    if (adminOk(ctx, c.req.header("authorization"))) { await next(); return; }
     const ip = ipOf(c);
     if (authFailLimit.full(ip)) return c.json(err("rate_limited", "Too many requests, try again in a minute"), 429);
-    if (!adminOk(ctx, c.req.header("authorization"))) {
-      authFailLimit.hit(ip);
-      return c.json(err("unauthorized", "Admin token required"), 401);
-    }
-    await next();
+    authFailLimit.hit(ip);
+    return c.json(err("unauthorized", "Admin token required"), 401);
   });
 
   app.use("/api/demo/*", async (c, next) => {
@@ -224,10 +280,11 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     return c.json(await passes.newQuote(ctx, c.req.param("token"), b.periods));
   });
   // "Delete my data" (passes.forgetPass): 204, again 204 for a link already forgotten; 409 "conflict" while the pass gives
-  // access or a payment to it is confirming; 404 for an unknown link. No body is read. Counted in the 30/min POST limit
+  // access or a payment to it is confirming; 401 "unauthorized" for a pass held by a Telegram account (deleted only from
+  // the bot or the Mini App, AUTH-1); 404 for an unknown link. No body is read. Counted in the 30/min POST limit
   // above. A pending join request is declined in the background; the answer does not wait for Telegram.
   app.post("/api/passes/:token/forget", (c) => {
-    passes.forgetPass(ctx, c.req.param("token"));
+    passes.forgetPass(ctx, c.req.param("token"), "link");
     return c.body(null, 204);
   });
 
@@ -265,6 +322,11 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     deals.openDispute(ctx, t, b.text);
     return c.json(await freshDeal(t));
   });
+  // "Delete my data" for one side of a finished deal (deals.forgetDealSide, PRIV-6): 200 { dealId, role, already,
+  // refundAddressKept }, the same answer again for a link already forgotten; 401 "unauthorized" for a side a Telegram
+  // account holds (that account deletes it in the bot: /forget); 409 "conflict" while the deal is open or a payout is
+  // unconfirmed; 404 for an unknown link. No body is read. Counted in the 30/min POST limit above.
+  app.post("/api/deals/:token/forget", (c) => c.json(deals.forgetDealSide(ctx, c.req.param("token"))));
 
   // ------------------------------------------------------------ public: Esep for hire (reports.ts)
   app.get("/api/esep/info", (c) => c.json(reports.reportInfo(ctx)));
@@ -378,8 +440,10 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
   app.post("/api/admin/deals/:id/resolve", async (c) => {
     const id = Number(c.req.param("id"));
     if (!Number.isSafeInteger(id) || id < 1) throw fail("invalid", "id: invalid deal id");
-    const b = parse(z.object({ action: z.enum(["release", "refund", "retry_payout"]) }), await body(c));
-    deals.resolveDispute(ctx, id, b.action);
+    const b = parse(z.object({ action: z.enum(["release", "refund", "retry_payout", "abandon_payout"]) }), await body(c));
+    // abandon_payout (MONEY-3): a sent payout never mined; the row becomes failed, then retry_payout sends a new one.
+    if (b.action === "abandon_payout") await deals.abandonUnminedPayout(ctx, id);
+    else deals.resolveDispute(ctx, id, b.action);
     return c.json(adminDeals().find((d) => d.id === id) ?? { id });
   });
 

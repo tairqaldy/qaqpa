@@ -15,6 +15,14 @@ function seedPlan(slug = "club", chat = "-100500", link: string | null = null) {
   run(k.ctx.db, "INSERT INTO plans(slug, title, chat_id, invite_link, price_tiyn, grace_sec, created_at) VALUES (?, 'Club', ?, ?, 500000, 0, ?)", slug, chat, link, T0);
 }
 const sent = (id: string) => k.tg.sentTo(id);
+/** The Confirm button of the newest terms card in this chat: "n:ok:<card>" (BOT-9). */
+const okButton = (chatId: string) => {
+  for (const c of [...k.tg.calls].reverse()) {
+    const hit = c.op === "send" && c.chatId === chatId ? c.buttons?.flat().find((b) => b.data?.startsWith("n:ok:")) : undefined;
+    if (hit) return hit.data!;
+  }
+  throw new Error("no terms card");
+};
 
 beforeEach(() => { k = makeTestKit(); });
 
@@ -151,7 +159,7 @@ describe("/deal conversation", () => {
     k.ai.answers.push(JSON.stringify({ kind: "service", asset_ref: null, what: "Logo design", price_zec: "0.05", deliver_by: new Date((T0 + 86400) * 1000).toISOString(), acceptance: "buyer_confirms", missing: [], lang: "en" }));
     await handleText(k.ctx, { ...U, text: "I design a logo for 0.05 ZEC by tomorrow" });
     expect(sent("777").at(-1)).toContain("Deal terms");
-    await handleConvCallback(k.ctx, { ...U, data: "n:ok" });
+    await handleConvCallback(k.ctx, { ...U, data: okButton(U.chatId) });
     expect(sent("777").at(-1)).toContain("address");
     await handleText(k.ctx, { ...U, text: await k.escrow.addressAt(1) });
     expect(sent("777").at(-1)).toContain("t.me/qaqpa_demo_bot?start=d_");
@@ -176,7 +184,7 @@ async function sellerCreatesDeal(): Promise<{ invite: string; deal: DealIds }> {
   await handleConvCallback(k.ctx, { ...SELLER, data: "n:role:seller" });
   k.ai.answers.push(JSON.stringify({ kind: "service", asset_ref: null, what: "Logo design", price_zec: "0.05", deliver_by: new Date((T0 + 86400) * 1000).toISOString(), acceptance: "buyer_confirms", missing: [] }));
   await handleText(k.ctx, { ...SELLER, text: "I design a logo for 0.05 ZEC by tomorrow" });
-  await handleConvCallback(k.ctx, { ...SELLER, data: "n:ok" });
+  await handleConvCallback(k.ctx, { ...SELLER, data: okButton(SELLER.chatId) });
   await handleText(k.ctx, { ...SELLER, text: await k.escrow.addressAt(9001) });
   const invite = /start=d_([A-Za-z0-9_-]+)/.exec(sent(SELLER.chatId).at(-1)!)![1]!;
   return { invite, deal: one<DealIds>(k.ctx.db, "SELECT * FROM deals ORDER BY id DESC LIMIT 1")! };

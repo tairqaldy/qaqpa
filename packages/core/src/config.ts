@@ -30,6 +30,9 @@ export const ConfigSchema = z.object({
   TELEGRAM_BOT_TOKEN: str(""), // empty = FakeTelegram (logs only)
   TELEGRAM_CHANNEL_ID: str(""),
   REMINDER_OFFSETS_SEC: str("259200,86400"),
+  // Mini App (apps/server/src/http/miniapp-routes.ts): how old Telegram's signed launch data may be on any request,
+  // 60 s to 7 days; empty = 1 day. A POST also needs it under an hour old.
+  MINIAPP_MAX_AGE_SEC: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(60).max(604_800).default(86_400)),
 
   OVERPAY_BASE_URL: str("https://overpay.com"),
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
@@ -49,7 +52,8 @@ export const ConfigSchema = z.object({
   ESCROW_NETWORK_FEE_ZAT: int(10000), // ZIP-317 estimate kept back from refunds
   ESCROW_MAX_DEAL_ZAT: int(100000000),
   ESCROW_MAX_OPEN_ZAT: int(300000000),
-  ESCROW_PAY_WINDOW_SEC: int(3600),
+  // At least 30 minutes (deals.ts MIN_PAY_WINDOW_SEC): acceptance refuses a deadline that leaves less time to pay.
+  ESCROW_PAY_WINDOW_SEC: z.coerce.number().int().min(1800, "ESCROW_PAY_WINDOW_SEC must be at least 1800 (30 minutes to pay)").default(3600),
   ESCROW_ACCEPT_WINDOW_SEC: int(172800),
   ESCROW_SPEND_CONFS: int(10), // ZIP-315; zecd itself will not spend received notes earlier (checked on testnet). 3 only in demo mode with the in-memory wallet
   // Channel sales: confirmations the buyer's payment needs before the seller is told "funded, hand the channel over"

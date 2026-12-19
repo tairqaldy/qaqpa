@@ -3,7 +3,7 @@
 import type { Ctx } from "./ports.ts";
 import type { PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
 import { AppError, enqueue, links, logEvent, newToken, sha256 } from "./common.ts";
-import { all, kvGet, nextAddressIndex, one, run, tx } from "./db.ts";
+import { all, kvGet, kvSet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { almatyDate, iso, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { reminderOffsets } from "./config.ts";
 import { zip321 } from "./zip321.ts";
@@ -116,10 +116,71 @@ export async function newQuote(ctx: Ctx, token: string, periods: number): Promis
   const pass = passByToken(ctx, token);
   if (!pass) throw new AppError("not_found", "Pass not found.");
   const plan = planOf(ctx, pass.plan_id);
+  // A paused plan (the channel changed hands, BOT-10) takes no more money, renewals included.
+  if (!plan.active || (await pausePlansIfOwnerChanged(ctx, plan.chat_id))) throw new AppError("conflict", PLAN_PAUSED);
   const n = checkPeriods(plan, periods);
   const rates = await liveRates(ctx);
   const q = insertQuote(ctx, pass.id, plan, n, rates);
   return quoteDTO(pass, q);
+}
+
+// ---------------------------------------------------------------- the channel's owner (BOT-10)
+export const PLAN_PAUSED = "This channel no longer sells passes.";
+
+/** kv: the Telegram id of whoever set up plans for this channel through the bot (setup.ts), per channel (BOT-10). */
+export const planOwnerKey = (chatId: string) => `plan_owner:${chatId}`;
+/** kv: set once the channel changed hands (a Kepil sale verified, or Telegram names another owner): no removals there. */
+export const chatHandedOverKey = (chatId: string) => `chat_handed_over:${chatId}`;
+/** Records the channel's owner when the bot's setup makes a plan for it, so pausePlansIfOwnerChanged can check it. */
+export function recordPlanOwner(ctx: Ctx, chatId: string, ownerTgId: string): void {
+  kvSet(ctx.db, planOwnerKey(chatId), ownerTgId);
+  run(ctx.db, "DELETE FROM kv WHERE key = ?", chatHandedOverKey(chatId)); // a new setup by the current owner starts over
+}
+/** True once the channel has changed hands: Qaqpa then removes nobody from it (expiry, intruders), since it is not the creator's. */
+export const chatHandedOver = (ctx: Ctx, chatId: string): boolean => kvGet(ctx.db, chatHandedOverKey(chatId)) !== null;
+
+/**
+ * Pauses every active plan of the channel and marks it handed over: no new pass, no quote, no join request answered, no
+ * removal. Kepil calls it when a channel sale is verified (deals.ts verifyDeals); pausePlansIfOwnerChanged when Telegram
+ * names another owner.
+ */
+export function pauseHandedOverChannel(ctx: Ctx, chatId: string, why: "new_owner" | "kepil_sale"): { paused: number; title: string | null } {
+  return tx(ctx.db, () => {
+    const title = one<{ title: string }>(ctx.db, "SELECT title FROM plans WHERE chat_id = ? AND active = 1 ORDER BY id LIMIT 1", chatId)?.title ?? null;
+    const paused = run(ctx.db, "UPDATE plans SET active = 0 WHERE chat_id = ? AND active = 1", chatId).changes;
+    kvSet(ctx.db, chatHandedOverKey(chatId), String(ctx.clock.now()));
+    if (paused) logEvent(ctx, { type: why === "kepil_sale" ? "plans.paused_kepil_sale" : "plans.paused_new_owner", data: { plans: paused } });
+    return { paused, title };
+  });
+}
+
+/** How long an owner check that found the recorded owner is trusted: the pass routes and join requests check often. */
+export const OWNER_CHECK_TTL_SEC = 60;
+const ownerChecks = new WeakMap<object, Map<string, number>>();
+
+/**
+ * BOT-10: plans charge for their creator's own channel only. When Telegram names another owner than the one recorded when
+ * the bot's setup made the channel's plans (kv plan_owner:<chat>), every active plan of the channel is paused (active = 0)
+ * and the channel is marked handed over (pauseHandedOverChannel). Returns what it paused, or null while the channel is
+ * still its creator's. Plans with no owner on record (the API, the demo seed, plans set up before this record existed)
+ * are not checked, and an owner Telegram will not name (an error, a channel the bot no longer sees) leaves them as they
+ * are. A check that found the recorded owner is reused for OWNER_CHECK_TTL_SEC, so a sale is seen within a minute.
+ */
+export async function pausePlansIfOwnerChanged(ctx: Ctx, chatId: string): Promise<{ paused: number; title: string | null } | null> {
+  if (chatHandedOver(ctx, chatId)) return { paused: 0, title: null }; // already paused: no Telegram call
+  const recorded = kvGet(ctx.db, planOwnerKey(chatId));
+  if (!recorded) return null;
+  const now = ctx.clock.now();
+  let seen = ownerChecks.get(ctx.db);
+  if (!seen) { seen = new Map(); ownerChecks.set(ctx.db, seen); }
+  const at = seen.get(chatId);
+  if (at !== undefined && now - at < OWNER_CHECK_TTL_SEC) return null;
+  let owner: string | null;
+  try { owner = (await ctx.tg.getChatOwner(chatId)).ownerId; } catch { return null; }
+  if (!owner) return null;
+  if (owner === recorded) { seen.set(chatId, now); return null; }
+  seen.delete(chatId);
+  return pauseHandedOverChannel(ctx, chatId, "new_owner");
 }
 
 // ---------------------------------------------------------------- passes
@@ -138,9 +199,12 @@ async function nextIndex(ctx: Ctx): Promise<number> {
 export async function createPass(ctx: Ctx, p: { planSlug: string; periods?: number; tgUserId?: string; tgUserChatId?: string; joinRequest?: boolean }): Promise<{ passId: number; token: string; number: number; url: string }> {
   const plan = one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE slug = ? AND active = 1", p.planSlug);
   if (!plan) throw new AppError("not_found", "Plan not found.");
+  if (await pausePlansIfOwnerChanged(ctx, plan.chat_id)) throw new AppError("not_found", "Plan not found."); // BOT-10
   const periods = checkPeriods(plan, p.periods ?? 1);
   const rates = await liveRates(ctx);
-  const token = newToken();
+  // "d_" starts a Kepil invite in the bot's /start (handlers.ts): a pass token never does, so /start can route it (AUTH-5).
+  let token = newToken();
+  while (token.startsWith("d_")) token = newToken();
 
   for (let attempt = 0; ; attempt++) {
     const index = await nextIndex(ctx);
@@ -215,15 +279,44 @@ export async function getPassDTO(ctx: Ctx, token: string): Promise<PassDTO | nul
     remaining,
     payments,
     telegramUrl: open ? links.botStart(ctx, pass.token) : null,
+    heldByTelegram: pass.tg_user_id !== null,
   };
 }
 
+/** Direct single-use invites one pass may get over its whole life (BOT-1). After that /start offers the plan's
+ * join-request link, which the bot approves only for the account bound to an active pass (handlers.ts handleJoinRequest). */
+export const PASS_INVITE_CAP = 3;
+/** How long a direct invite works at most (never past the pass's access end). Reused while more than PASS_INVITE_REUSE_MIN_SEC of it is left. */
+export const PASS_INVITE_TTL_SEC = 3600;
+export const PASS_INVITE_REUSE_MIN_SEC = 600;
+/** An expired pass's invite stays on record this long past its own end, for a join the bot hears about late (BOT-1). */
+export const PASS_INVITE_LATE_JOIN_SEC = 3600;
+/** kv: the pass's current direct invite and how many it has had. No Telegram id in it. */
+export const passInviteKey = (passId: number) => `passinvite:${passId}`;
+interface PassInvite { link: string; exp: number; n: number }
+function savedInvite(ctx: Ctx, passId: number): PassInvite | null {
+  try {
+    const v = JSON.parse(kvGet(ctx.db, passInviteKey(passId)) ?? "null") as PassInvite | null;
+    return v && typeof v.link === "string" && Number.isFinite(v.exp) && Number.isFinite(v.n) ? v : null;
+  } catch { return null; }
+}
+
+/** How bindTelegram lets an active pass in: a direct single-use invite, the plan's join-request link, or nothing to do. */
+export type BindVia = "invite" | "join_request" | "member";
+
 /**
  * /start <token> in the bot: binds the Telegram user to a pass made on the web (F-BOT-6).
- * Returns the pass and, if it is active, a single-use invite link (1 h). A pass already bound to
- * another Telegram user is refused (AppError "conflict").
+ * A pass already bound to another Telegram user is refused (AppError "conflict"). For an active or grace pass it also
+ * returns a way in (BOT-1: one paid pass must never open the channel to more people):
+ * - "member": the account is already in the channel (getMemberStatus); inviteLink is the plan's link, which opens it;
+ * - "invite": a direct single-use invite (member_limit 1, 1 h, never past the pass's access end: expires_at plus grace).
+ *   One at a time per pass, reused while over PASS_INVITE_REUSE_MIN_SEC of it is left, at most PASS_INVITE_CAP over the
+ *   pass's life. Whoever else joins through it is removed (checkPassInviteJoin). inviteExpiresAt: when it stops working;
+ * - "join_request": past the cap, when Telegram refuses a new invite, or with under PASS_INVITE_REUSE_MIN_SEC of access
+ *   left: the plan's join-request link. The bot approves a request only from the account bound to a pass that gives
+ *   access, so this link is useless to anyone else.
  */
-export async function bindTelegram(ctx: Ctx, token: string, tg: { userId: string; chatId: string }): Promise<{ passId: number; status: string; inviteLink: string | null }> {
+export async function bindTelegram(ctx: Ctx, token: string, tg: { userId: string; chatId: string }): Promise<{ passId: number; status: string; inviteLink: string | null; via: BindVia | null; inviteExpiresAt: number | null }> {
   const pass = passByToken(ctx, token);
   if (!pass) throw new AppError("not_found", "Pass not found.");
   if (pass.tg_user_id !== null && pass.tg_user_id !== tg.userId) throw new AppError("conflict", "This pass is already linked to another Telegram account.");
@@ -237,17 +330,65 @@ export async function bindTelegram(ctx: Ctx, token: string, tg: { userId: string
   }
   const fresh = passById(ctx, pass.id)!;
   if (fresh.tg_user_id !== tg.userId) throw new AppError("conflict", "This pass is already linked to another Telegram account.");
-  let inviteLink: string | null = null;
-  if (fresh.status === "active" || fresh.status === "grace") {
-    const plan = planOf(ctx, fresh.plan_id);
-    try {
-      inviteLink = await ctx.tg.createSingleUseInvite(plan.chat_id, ctx.clock.now() + 3600);
-    } catch (e) {
-      ctx.log.warn("single-use invite failed", { passId: fresh.id, error: e instanceof Error ? e.message : String(e) });
-      throw new AppError("unavailable", "Could not create the invite link. Try again in a minute.");
-    }
+  if (fresh.status !== "active" && fresh.status !== "grace") return { passId: fresh.id, status: fresh.status, inviteLink: null, via: null, inviteExpiresAt: null };
+
+  const plan = planOf(ctx, fresh.plan_id);
+  const out = (inviteLink: string | null, via: BindVia, inviteExpiresAt: number | null = null) => ({ passId: fresh.id, status: fresh.status, inviteLink, via, inviteExpiresAt });
+  const joinLink = () => {
+    if (!plan.invite_link) throw new AppError("unavailable", "Could not create the invite link. Try again in a minute.");
+    return out(plan.invite_link, "join_request");
+  };
+  // Already in: no new link at all.
+  const status = ctx.tg.getMemberStatus ? await ctx.tg.getMemberStatus(plan.chat_id, tg.userId).catch(() => null) : null;
+  if (status === "member") return out(plan.invite_link, "member");
+
+  const now = ctx.clock.now();
+  // BOT-1: a direct invite never works past the pass's access (expires_at plus grace; a lifetime pass has no end). One made
+  // in the last hour of grace would otherwise still let someone in after the pass expired, when nothing removes them.
+  const accessEnd = fresh.expires_at === null ? Number.POSITIVE_INFINITY : fresh.expires_at + plan.grace_sec;
+  const saved = savedInvite(ctx, fresh.id);
+  if (saved && saved.exp > now + PASS_INVITE_REUSE_MIN_SEC && saved.exp <= accessEnd) return out(saved.link, "invite", saved.exp);
+  const n = saved?.n ?? 0;
+  if (n >= PASS_INVITE_CAP) return joinLink();
+  const exp = Math.min(now + PASS_INVITE_TTL_SEC, accessEnd);
+  if (exp <= now + PASS_INVITE_REUSE_MIN_SEC) return joinLink(); // minutes of access left: approved while it lasts
+  let link: string;
+  try {
+    link = await ctx.tg.createSingleUseInvite(plan.chat_id, exp);
+  } catch (e) {
+    ctx.log.warn("single-use invite failed", { passId: fresh.id, error: e instanceof Error ? e.message : String(e) });
+    return joinLink();
   }
-  return { passId: fresh.id, status: fresh.status, inviteLink };
+  kvSet(ctx.db, passInviteKey(fresh.id), JSON.stringify({ link, exp, n: n + 1 } satisfies PassInvite));
+  logEvent(ctx, { type: "pass.invite", passId: fresh.id, data: { n: n + 1 } });
+  return out(link, "invite", exp);
+}
+
+/**
+ * chat_member: someone joined `chatId` through `inviteLink`. When the link is a pass's direct invite (bindTelegram), only
+ * the account bound to that pass, while it is active or in grace, may use it: "ok". Anyone else is an "intruder", whom the
+ * caller removes. "unknown": not a pass invite (the plan's join-request link, an admin's own link). Either way the invite
+ * is spent (member_limit 1), so the next /start makes a new one, within the cap.
+ */
+export function checkPassInviteJoin(ctx: Ctx, j: { chatId: string; userId: string; inviteLink: string }): { verdict: "ok" | "intruder" | "unknown"; passId: number | null } {
+  const row = one<{ key: string; value: string }>(ctx.db,
+    "SELECT key, value FROM kv WHERE substr(key, 1, 11) = 'passinvite:' AND CASE WHEN json_valid(value) THEN json_extract(value, '$.link') END = ?", j.inviteLink);
+  if (!row) return { verdict: "unknown", passId: null };
+  const passId = Number(row.key.slice("passinvite:".length));
+  const saved = savedInvite(ctx, passId);
+  if (saved) kvSet(ctx.db, row.key, JSON.stringify({ ...saved, exp: 0 } satisfies PassInvite));
+  const pass = passById(ctx, passId);
+  const plan = pass ? planOf(ctx, pass.plan_id) : null;
+  const ok = !!pass && !!plan && plan.chat_id === j.chatId && pass.tg_user_id === j.userId && (pass.status === "active" || pass.status === "grace");
+  if (!ok) logEvent(ctx, { type: "pass.invite_misused", passId });
+  return { verdict: ok ? "ok" : "intruder", passId };
+}
+
+/** Another pass of this account for the same channel still gives access (active or grace): its member must stay (BOT-2). */
+export function holdsOtherAccess(ctx: Ctx, chatId: string, tgUserId: string, exceptPassId: number): boolean {
+  return !!one(ctx.db,
+    "SELECT 1 AS x FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE pl.chat_id = ? AND p.tg_user_id = ? AND p.id != ? AND p.status IN ('active', 'grace')",
+    chatId, tgUserId, exceptPassId);
 }
 
 // ---------------------------------------------------------------- settle
@@ -385,6 +526,11 @@ export function runPassLifecycle(ctx: Ctx): void {
     const over = all<PassRow>(ctx.db,
       "SELECT p.* FROM passes p JOIN plans pl ON pl.id = p.plan_id WHERE p.status = 'grace' AND p.expires_at IS NOT NULL AND p.expires_at + pl.grace_sec < ?", now);
     for (const p of over) expire(ctx, p, now);
+    // BOT-1: direct invites of expired passes stay on record (expire()) until Telegram has stopped taking them, plus
+    // PASS_INVITE_LATE_JOIN_SEC for a join update that arrives late.
+    run(ctx.db,
+      `DELETE FROM kv WHERE substr(key, 1, 11) = 'passinvite:' AND CASE WHEN json_valid(value) THEN json_extract(value, '$.exp') END <= ?
+         AND CAST(substr(key, 12) AS INTEGER) IN (SELECT id FROM passes WHERE status = 'expired')`, now - PASS_INVITE_LATE_JOIN_SEC);
 
     // reminders: only the closest due offset is sent; older ones are marked as sent
     const offsets = reminderOffsets(ctx.cfg);
@@ -408,7 +554,14 @@ function expire(ctx: Ctx, p: PassRow, now: number): void {
   const plan = planOf(ctx, p.plan_id);
   run(ctx.db, "UPDATE passes SET status = 'expired', tg_user_id = NULL, tg_user_chat_id = NULL, join_request_pending = 0, updated_at = ? WHERE id = ?", now, p.id);
   logEvent(ctx, { type: "pass.expired", passId: p.id });
-  if (p.tg_user_id !== null) {
+  // BOT-1: a direct invite Telegram still takes stays on record, so whoever joins through it now (the former holder
+  // included) is judged an intruder and removed (checkPassInviteJoin); runPassLifecycle deletes it once it has expired.
+  const inv = savedInvite(ctx, p.id);
+  if (!inv || inv.exp + PASS_INVITE_LATE_JOIN_SEC <= now) run(ctx.db, "DELETE FROM kv WHERE key = ?", passInviteKey(p.id));
+  // A member who holds another pass for the same channel (a lifetime one next to a monthly one) stays (BOT-2);
+  // the notifier checks again before it removes anyone, since that pass can change before delivery.
+  // BOT-10: a channel that changed hands is not the creator's any more, so Qaqpa removes nobody from it.
+  if (p.tg_user_id !== null && !holdsOtherAccess(ctx, plan.chat_id, p.tg_user_id, p.id) && !chatHandedOver(ctx, plan.chat_id)) {
     enqueue(ctx, { kind: "pass_removed", passId: p.id, chatId: plan.chat_id, tgUserId: p.tg_user_id, tgUserChatId: p.tg_user_chat_id });
   }
 }
@@ -436,14 +589,19 @@ export const FORGET_IN_FLIGHT_SEC = 2 * 3600;
 export const FORGET_REFUSED_ACCESS = "This pass still gives access to the channel. When access ends, Qaqpa forgets your Telegram account on its own.";
 export const FORGET_REFUSED_LIFETIME = "A lifetime pass has no end date, so Qaqpa keeps the Telegram account linked to it.";
 export const FORGET_REFUSED_CONFIRMING = "A payment to this pass is still confirming. Try again in a few minutes.";
+/** 401 (AUTH-1): a pass held by a Telegram account is deleted only by that account (the bot's /forget, the Mini App). */
+export const FORGET_REFUSED_TELEGRAM = "This pass is linked to a Telegram account. Delete it from the bot: send /forget.";
 
 export interface ForgetResult { passId: number; status: PassStatus; already: boolean }
 
 /**
- * "Delete my data" on the pass page (POST /api/passes/:token/forget).
+ * "Delete my data" on the pass page (POST /api/passes/:token/forget), in the bot (/forget) and in the Mini App.
  * Allowed while the pass gives no access: awaiting, seen, partial or expired. Refused with AppError("conflict") while it is
  * active or in grace (the bot needs the Telegram id to remove the member when it ends) and while a payment to it is still
  * confirming (it could open the pass). Unknown token: AppError("not_found").
+ * A pass held by a Telegram account (a join request, or /start) is deleted only by that account (see ForgetActor), else
+ * AppError("unauthorized"): the bare link ("link", the HTTP route) acts only on a pass no account holds; an expired pass
+ * never holds one (expire() forgets the ids). AUTH-1: a leaked link must not strand someone's paid credit.
  * In one transaction:
  * - tg_user_id and tg_user_chat_id become NULL, join_request_pending 0;
  * - the token is replaced by a hash of it: the pass page link and the bot's /start link stop working;
@@ -460,7 +618,14 @@ export interface ForgetResult { passId: number; status: PassStatus; already: boo
  * and then scrubs the message. Idempotent: the same token again gives already = true and changes nothing.
  * A payment that reaches the pass later is recorded as its income but opens nothing (applyReceipt).
  */
-export function forgetPass(ctx: Ctx, token: string): ForgetResult {
+/**
+ * Who asks forgetPass: "link", the bare pass link (the HTTP route), which deletes only a pass no Telegram account holds;
+ * { tgUserId }, a Telegram account (the bot's /forget), which deletes only its own pass; or nothing, for a caller that
+ * already found the pass through the signed-in account (the Mini App, miniapp.passTokenFor). AUTH-1.
+ */
+export type ForgetActor = "link" | { tgUserId: string };
+
+export function forgetPass(ctx: Ctx, token: string, by?: ForgetActor): ForgetResult {
   if (typeof token !== "string" || token.length < 16 || token.length > 64) throw new AppError("not_found", "Pass not found.");
   let decline = null as { chatId: string; userId: string } | null; // set inside the transaction (a cast keeps TS from narrowing it to null)
   const result = tx(ctx.db, (): ForgetResult => {
@@ -470,6 +635,9 @@ export function forgetPass(ctx: Ctx, token: string): ForgetResult {
     if (!pass) throw new AppError("not_found", "Pass not found.");
     if (pass.status === "active" || pass.status === "grace") {
       throw new AppError("conflict", planOf(ctx, pass.plan_id).period_sec === null ? FORGET_REFUSED_LIFETIME : FORGET_REFUSED_ACCESS);
+    }
+    if (pass.tg_user_id !== null && by !== undefined && (by === "link" || by.tgUserId !== pass.tg_user_id)) {
+      throw new AppError("unauthorized", FORGET_REFUSED_TELEGRAM);
     }
     const now = ctx.clock.now();
     if (pass.join_request_pending && pass.tg_user_id) decline = { chatId: planOf(ctx, pass.plan_id).chat_id, userId: pass.tg_user_id };

@@ -1,12 +1,21 @@
 // Delivers the outbox: every queued Telegram side effect once, oldest first.
 // Core writes the rows in the same transaction as the state change; this file only reads rows and calls ctx.tg.
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
-import { all, one, run } from "@qaqpa/core/db";
+import { all, kvGet, kvSet, one, run } from "@qaqpa/core/db";
 import { links, type OutboxMsg } from "@qaqpa/core/common";
+import { chatHandedOver, holdsOtherAccess } from "@qaqpa/core/passes";
 import { fmtDate, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { flushLive, forgetLive, liveTg, markLiveJoined, showLive } from "./live-message.ts";
 
 const MAX_ATTEMPTS = 5;
+/**
+ * A removal Telegram refused, or could not take (429, network), keeps its ids and is tried again with backoff, up to an
+ * hour apart, for about a week (BOT-3). A refusal is not a removal: the member would otherwise stay for free.
+ */
+const REMOVAL_MAX_ATTEMPTS = 200;
+const REMOVAL_RETRY_MAX_SEC = 3600;
+/** The creator hears about blocked removals at most this often per plan. */
+const REMOVAL_BLOCKED_NOTICE_SEC = 86400;
 
 interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
 interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
@@ -43,13 +52,18 @@ export async function deliverOutbox(ctx: Ctx, max = 20): Promise<number> {
   running.add(ctx.db);
   let sent = 0;
   try {
-    const rows = all<OutboxRow>(ctx.db, "SELECT * FROM outbox WHERE sent_at IS NULL ORDER BY id LIMIT ?", max);
+    // A removal waiting for its next try (payload retryAt) is skipped, so it never holds up the rows behind it.
+    const rows = all<OutboxRow>(ctx.db,
+      `SELECT * FROM outbox WHERE sent_at IS NULL
+         AND NOT (kind = 'pass_removed' AND json_valid(payload) AND COALESCE(json_extract(payload, '$.retryAt'), 0) > ?)
+       ORDER BY id LIMIT ?`, ctx.clock.now(), max);
     for (const row of rows) {
       try {
         const done = await deliverOne(ctx, row);
         markSent(ctx, row);
         if (done) sent++;
       } catch (e) {
+        if (row.kind === "pass_removed") { failRemoval(ctx, row, e); continue; }
         const attempts = row.attempts + 1;
         const give = attempts >= MAX_ATTEMPTS;
         run(ctx.db, "UPDATE outbox SET attempts = ?, last_error = ?, sent_at = ?, payload = CASE WHEN ? AND kind = 'pass_removed' THEN '{}' ELSE payload END WHERE id = ?",
@@ -63,6 +77,36 @@ export async function deliverOutbox(ctx: Ctx, max = 20): Promise<number> {
     running.delete(ctx.db);
   }
   return sent;
+}
+
+function retryAfterSec(e: unknown): number {
+  const p = (e as { parameters?: { retry_after?: unknown } } | null)?.parameters?.retry_after;
+  return typeof p === "number" && p > 0 ? p : 0;
+}
+
+/** A removal that did not happen: keep the ids, try again later (BOT-3). Only counts and the row id go to the log. */
+function failRemoval(ctx: Ctx, row: OutboxRow, e: unknown): void {
+  const attempts = row.attempts + 1;
+  const now = ctx.clock.now();
+  const give = attempts >= REMOVAL_MAX_ATTEMPTS;
+  const wait = Math.min(REMOVAL_RETRY_MAX_SEC, Math.max(retryAfterSec(e), 30 * 2 ** Math.min(attempts, 7)));
+  let p: Record<string, unknown> = {};
+  try { p = JSON.parse(row.payload) as Record<string, unknown>; } catch { /* closed below if it cannot be read */ }
+  run(ctx.db, "UPDATE outbox SET attempts = ?, last_error = ?, sent_at = ?, payload = ? WHERE id = ?",
+    attempts, give ? "gave up" : scrub(e), give ? now : null, give ? "{}" : JSON.stringify({ ...p, retryAt: now + wait }), row.id);
+  const waiting = one<{ n: number }>(ctx.db, "SELECT COUNT(*) AS n FROM outbox WHERE kind = 'pass_removed' AND sent_at IS NULL")?.n ?? 0;
+  ctx.log.warn(give ? "member removal given up" : "member removal failed, will retry", { id: row.id, attempts, retryInSec: give ? null : wait, waiting, error: scrub(e) });
+}
+
+/** Tells the creator, at most once a day per plan, that Telegram refuses to remove members (the bot lost Ban users). */
+async function tellRemovalBlocked(ctx: Ctx, plan: PlanRow): Promise<void> {
+  const creator = kvGet(ctx.db, "creator_tg_id");
+  if (!creator) return;
+  const key = `removalblocked:${plan.id}`;
+  const now = ctx.clock.now();
+  if (now - Number(kvGet(ctx.db, key) ?? 0) < REMOVAL_BLOCKED_NOTICE_SEC) return;
+  kvSet(ctx.db, key, String(now));
+  await ctx.tg.sendMessage(creator, t(ctx.cfg.DEFAULT_LANG, "pass.removal_blocked", { title: plan.title })).catch(() => false);
 }
 
 function markSent(ctx: Ctx, row: OutboxRow): void {
@@ -88,7 +132,7 @@ async function send(ctx: Ctx, m: Msg): Promise<void> {
 // ---------------------------------------------------------------- passes
 async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<boolean> {
   // A removed pass's live message entry holds a chat id: it goes even when the pass row is already gone.
-  if (msg.kind === "pass_removed") forgetLive(ctx, { kind: "pass", passId: Number(msg.passId) });
+  if (msg.kind === "pass_removed" && !msg.intruder) forgetLive(ctx, { kind: "pass", passId: Number(msg.passId) });
   const pass = one<PassRow>(ctx.db, "SELECT * FROM passes WHERE id = ?", Number(msg.passId));
   const plan = pass ? one<PlanRow>(ctx.db, "SELECT * FROM plans WHERE id = ?", pass.plan_id) : undefined;
   if (!pass || !plan) { run(ctx.db, "UPDATE outbox SET last_error = 'missing row' WHERE id = ?", row.id); return false; }
@@ -102,9 +146,22 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<bool
     const chatId = String(msg.chatId ?? ""); const userId = String(msg.tgUserId ?? "");
     if (!chatId || !userId || userId === "undefined") return false;
     const dmTo = msg.tgUserChatId ? String(msg.tgUserChatId) : userId;
-    // Kicking is idempotent. A refused kick (already gone) is not an error.
-    await ctx.tg.removeMember(chatId, userId);
-    await send(ctx, { chatId: dmTo, text: t(lang, "pass.removed", vars), buttons: pageBtn("btn.renew") });
+    // Another pass of this account for the channel gives access now (bought or renewed since expiry): they stay (BOT-2).
+    if (holdsOtherAccess(ctx, chatId, userId, Number(msg.passId))) return false;
+    // The channel changed hands since this was queued (BOT-10): it is not the creator's, so Qaqpa removes nobody.
+    if (chatHandedOver(ctx, chatId)) return false;
+    // Kicking is idempotent. Nobody to remove (already gone) is done; a refusal is retried with the ids kept (BOT-3).
+    const removed = await ctx.tg.removeMember(chatId, userId);
+    if (removed === "refused") {
+      await tellRemovalBlocked(ctx, plan);
+      throw new Error("telegram refused the removal");
+    }
+    // An intruder (BOT-1: joined through someone else's pass invite) had no pass of their own: no "your pass ended" DM.
+    if (msg.intruder) return true;
+    // The member is out: the DM is best effort, so a blocked bot never repeats the removal.
+    if (!(await ctx.tg.sendMessage(dmTo, t(lang, "pass.removed", vars), { buttons: pageBtn("btn.renew") }))) {
+      ctx.log.warn("removed member was not told", { passId: pass.id });
+    }
     return true;
   }
 
@@ -204,10 +261,15 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
       return { [creator]: { text: t(lang, "deal.new_share", { ...v, shareLink: links.botStart(ctx, `d_${d.invite_code}`) }) } };
     }
     case "deal_accepted": return both("deal.accepted");
-    case "deal_cancelled": return both("deal.cancelled");
+    case "deal_cancelled": return both("reason" in msg && msg.reason === "too_late" ? "deal.cancelled_too_late" : "deal.cancelled");
     case "deal_payment_seen": return both("deal.payment_seen");
     case "deal_owner_confirmed": return both("deal.owner_confirmed");
-    case "deal_seller_still_admin": return { seller: { text: t(lang, "deal.seller_still_admin", v) } };
+    case "deal_seller_still_admin": {
+      // BOT-6: the buyer owns the channel but other admins remain. Both sides hear it: the buyer is the one who can dismiss them.
+      const others = { ...v, others: "others" in msg && typeof msg.others === "number" ? msg.others : "?" };
+      return { seller: { text: t(lang, "deal.seller_still_admin", others) }, buyer: { text: t(lang, "deal.other_admins_buyer", others) } };
+    }
+    case "deal_refund_started": return both("deal.refund_started");
     case "deal_disputed": return both("deal.disputed");
     case "deal_released": return both("deal.released");
     case "deal_refunded": return both(v.txid ? "deal.refunded" : "deal.refunded_dust");
@@ -259,7 +321,7 @@ async function deliverDeal(ctx: Ctx, row: OutboxRow, msg: DealMsg, p: Record<str
 
 // ---------------------------------------------------------------- deals: live messages
 /** Deal events that move each side's live message (live-message.ts) instead of sending a new message each. */
-const LIVE_DEAL_KINDS: ReadonlySet<string> = new Set(["deal_accepted", "deal_payment_seen", "deal_funded", "deal_owner_confirmed", "deal_delivered", "deal_disputed", "deal_released", "deal_refunded", "deal_expired"]);
+const LIVE_DEAL_KINDS: ReadonlySet<string> = new Set(["deal_accepted", "deal_payment_seen", "deal_funded", "deal_owner_confirmed", "deal_delivered", "deal_disputed", "deal_refund_started", "deal_released", "deal_refunded", "deal_expired"]);
 
 /**
  * Each side's live message follows the deal (live-message.ts decides edit or new message: a side hears, as a new

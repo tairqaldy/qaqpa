@@ -63,6 +63,7 @@ export interface PassDTO extends Flags {
   remaining: (ZecAmount & { uri: string }) | null;   // after an underpayment (F-PASS-5)
   payments: PaymentDTO[];
   telegramUrl: string | null;       // where "Open Telegram" goes once active
+  heldByTelegram: boolean;          // as built: a Telegram account holds it, so "Delete my data" works only in the bot (/forget) or the Mini App; POST /api/passes/:token/forget answers 401
 }
 
 // ---------- deals (Kepil)
@@ -150,7 +151,7 @@ export interface HealthDTO extends Flags {
 // As built: this full shape is GET /api/admin/health. The public GET /api/health returns
 // { testnet, demo, network, zecd: { ok, height, lag }, escrow: { ok } | null, overpay: { ok },
 //   bot: { ok, lastPollSecAgo } | null, jobs: { ok, stale: string[] } | null };
-// 503 with the same body when bot.ok or jobs.ok is false (long poll or a job stale). lag is always null for now. Examples: docs/api-examples/health.json, admin-health.json.
+// 503 with the same body when bot.ok or jobs.ok is false (long poll or a job stale). lag: blocks the watch-only wallet's scan is behind the chain tip (null when zecd is down or in demo mode). Examples: docs/api-examples/health.json, admin-health.json.
 
 // The Esep report shape is defined in ai-and-tax.md §5 (EsepReport, validated with zod).
 ```

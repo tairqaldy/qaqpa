@@ -363,6 +363,22 @@ export function checkEsepNumbers(report: EsepReportT, payload: Record<string, un
   return null;
 }
 
+/**
+ * The class of a run's problem (checkEsepNumbers, the JSON check or the request), with no figure or text from the
+ * model in it: what log lines carry (PRIV-8). null when there was none.
+ */
+export function problemClass(problem: string): string | null {
+  if (!problem) return null;
+  if (/not in payload/.test(problem)) return "number_not_in_payload";
+  if (/^unparseable digit/.test(problem)) return "unparseable_digit";
+  if (/^unparseable amount/.test(problem)) return "unparseable_amount";
+  if (/^(base|tax)_kzt differs$/.test(problem)) return "computed_differs";
+  if (/^cut off; /.test(problem)) return "cut_off";
+  if (/^invalid JSON shape/.test(problem)) return "invalid_json";
+  if (/^request failed/.test(problem)) return "request_failed";
+  return "other";
+}
+
 /** Sentences, split after . ! ? … when the next one starts with a capital letter, a digit or an opening quote or
  * bracket, so "7 тыс. ₸" and "т.е." stay whole. Used only to decide what to drop; the result is checked again whole. */
 function sentences(text: string): string[] {
@@ -512,8 +528,10 @@ export async function runEsepPayload(ctx: Ctx, payload: Record<string, unknown>,
   if (!report && candidate) { report = candidate.report; cuts = candidate.cuts; lastProblem = candidate.problem; }
 
   const fallback = report === null;
-  if (fallback) ctx.log.warn("esep.fallback", { problem: lastProblem, attempts, simulated });
-  else if (cuts.length) ctx.log.info("esep.repaired", { problem: lastProblem, cuts, attempts });
+  // Logs get the class of problem only (PRIV-8): the text can quote a figure the model wrote about someone's income,
+  // and logs outlive every retention job. The full reason stays in the result for the caller.
+  if (fallback) ctx.log.warn("esep.fallback", { problem: problemClass(lastProblem), attempts, simulated });
+  else if (cuts.length) ctx.log.info("esep.repaired", { problem: problemClass(lastProblem), cuts, attempts });
   const final = report ?? fallbackReport(payload, p.lang);
   // An uploaded list (reports.ts, kind "esep_report") is someone else's income, deleted 7 days after the report: its
   // ai_runs row keeps the cost and no payload hash or output, so nothing of it outlives the order's own data.

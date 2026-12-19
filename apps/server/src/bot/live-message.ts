@@ -266,8 +266,11 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
       try { const j = JSON.parse(d.dispute_json ?? "{}") as Record<string, unknown>; opener = typeof j.buyer === "string" ? "buyer" : typeof j.seller === "string" ? "seller" : null; } catch { /* a system dispute */ }
       return show("deal.disputed", { notify: opener !== role });
     }
-    case "refunding":
-      return show("deal.refunding");
+    case "refunding": {
+      // MONEY-1: news for both sides (a new message, not a silent edit); the seller is told to hand nothing over.
+      const r = show("deal.refunding", { notify: true });
+      return role === "seller" ? { ...r, text: `${r.text}\n${t(lang, "deal.refund_seller_note")}` } : r;
+    }
     case "released":
     case "refunded": {
       const txid = one<{ txid: string | null }>(ctx.db, "SELECT txid FROM deal_payouts WHERE deal_id = ? AND txid IS NOT NULL ORDER BY rowid DESC LIMIT 1", d.id)?.txid ?? "";
