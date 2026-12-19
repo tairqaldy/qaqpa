@@ -210,9 +210,18 @@ export const getAdminDeals = (): AdminDealRow[] => clone(adminDeals as AdminDeal
 
 const planList: PlanDTO[] = clone(plans as PlanDTO[]);
 export const getPlans = (): PlanDTO[] => clone(planList);
-export function createPlan(input: Omit<PlanDTO, "joinUrl">): PlanDTO {
+export function createPlan(input: { slug: string; title: string; priceKzt: string; periodDays: number | null; graceDays: number; maxPeriods: number }): PlanDTO {
   if (planList.some((p) => p.slug === input.slug)) throw new Error("conflict");
-  const plan: PlanDTO = { ...input, joinUrl: "https://t.me/+SIMULATED" };
+  const tiyn = Math.round(Number(input.priceKzt) * 100);
+  const plan: PlanDTO = {
+    slug: input.slug,
+    title: input.title,
+    price: { tiyn: String(tiyn), kzt: (tiyn / 100).toFixed(2) },
+    periodDays: input.periodDays,
+    graceDays: input.graceDays,
+    maxPeriods: input.maxPeriods,
+    joinUrl: "https://t.me/+SIMULATED",
+  };
   planList.push(plan);
   return clone(plan);
 }

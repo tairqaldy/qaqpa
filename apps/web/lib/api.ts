@@ -9,6 +9,16 @@ import { getAdminToken } from "./admin-token";
 
 export type ApiErrorCode = "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "unauthorized";
 
+export interface NewPlanInput {
+  slug: string;
+  title: string;
+  priceKzt: string; // "2000.00"
+  periodDays: number | null;
+  graceDays: number;
+  maxPeriods: number;
+  chatId?: string; // default: the server's TELEGRAM_CHANNEL_ID
+}
+
 export class ApiError extends Error {
   constructor(public code: ApiErrorCode, message: string, public status: number) {
     super(message);
@@ -92,14 +102,14 @@ export const api = {
   admin: {
     summary: (month: string) =>
       USE_MOCKS ? fromMock((m) => m.getSummary()) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
-    ledger: (from?: string, to?: string) => {
-      const q = new URLSearchParams();
-      if (from) q.set("from", from);
-      if (to) q.set("to", to);
-      return USE_MOCKS ? fromMock((m) => m.getLedger()) : http<LedgerRowDTO[]>(`/api/admin/ledger?${q}`, { admin: true });
-    },
+    /** Both dates are required by the server (YYYY-MM-DD, inclusive). */
+    ledger: (from: string, to: string) =>
+      USE_MOCKS
+        ? fromMock((m) => m.getLedger())
+        : http<LedgerRowDTO[]>(`/api/admin/ledger?${new URLSearchParams({ from, to })}`, { admin: true }),
     plans: () => (USE_MOCKS ? fromMock((m) => m.getPlans()) : http<PlanDTO[]>(`/api/admin/plans`, { admin: true })),
-    createPlan: (input: Omit<PlanDTO, "joinUrl">) =>
+    /** Body as apps/server validates it: price as a tenge string, period in days or null for lifetime. */
+    createPlan: (input: NewPlanInput) =>
       USE_MOCKS
         ? fromMock((m) => m.createPlan(input))
         : http<PlanDTO>(`/api/admin/plans`, { method: "POST", body: JSON.stringify(input), admin: true }),

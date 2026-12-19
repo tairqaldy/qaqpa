@@ -93,11 +93,10 @@ function NewPlanForm({ onCreated }: { onCreated: (p: PlanDTO) => void }) {
     if (!valid) return;
     setBusy(true);
     try {
-      const tiyn = Math.round(priceNum * 100);
       const plan = await api.admin.createPlan({
         slug: slugify(title),
         title: title.trim(),
-        price: { tiyn: String(tiyn), kzt: (tiyn / 100).toFixed(2) },
+        priceKzt: (Math.round(priceNum * 100) / 100).toFixed(2),
         periodDays: lifetime ? null : Number(period),
         graceDays: lifetime ? 0 : Number(grace),
         maxPeriods: lifetime ? 1 : Number(maxPeriods),
@@ -107,7 +106,13 @@ function NewPlanForm({ onCreated }: { onCreated: (p: PlanDTO) => void }) {
       setTitle("");
       setPrice("");
     } catch (err) {
-      toast.error(err instanceof ApiError && err.code === "conflict" ? "A plan with this name already exists." : "Couldn't create the plan.");
+      toast.error(
+        err instanceof ApiError && err.code === "conflict"
+          ? "A plan with this name already exists."
+          : err instanceof ApiError && err.code === "invalid"
+            ? err.message
+            : "Couldn't create the plan.",
+      );
     } finally {
       setBusy(false);
     }
