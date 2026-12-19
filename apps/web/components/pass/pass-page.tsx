@@ -78,7 +78,7 @@ function Checkout({ token, pass, replace, refresh }: Mutators) {
   const owed = pass.remaining ?? pass.quote;
   const uri = pass.remaining?.uri ?? pass.quote.uri;
   const canPick = pass.status === "awaiting";
-  const requote = useRequote(token, replace);
+  const requote = useRequote(token, pass, replace);
 
   return (
     <>
@@ -135,17 +135,18 @@ function Checkout({ token, pass, replace, refresh }: Mutators) {
   );
 }
 
-function useRequote(token: string, replace: (p: PassDTO) => void) {
+function useRequote(token: string, pass: PassDTO, replace: (p: PassDTO) => void) {
   return useCallback(
     async (periods: number, silent = false) => {
       try {
-        replace(await api.requestQuote(token, periods));
+        const quote = await api.requestQuote(token, periods);
+        replace({ ...pass, quote });
         if (silent) toast.info("New amount for today's rate.");
       } catch {
         toast.error("Couldn't get a new amount. Try again.");
       }
     },
-    [token, replace],
+    [token, pass, replace],
   );
 }
 
@@ -339,7 +340,7 @@ function PassView({ token, pass, replace, refresh }: Mutators) {
 }
 
 function Renew({ token, pass, replace, refresh }: Mutators) {
-  const requote = useRequote(token, replace);
+  const requote = useRequote(token, pass, replace);
   const adds = periodLabel(pass.quote.periods, pass.plan.periodDays).toLowerCase();
   return (
     <GlassCard className="grid gap-3 p-4" spotlight={false}>

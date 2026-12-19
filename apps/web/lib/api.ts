@@ -1,7 +1,7 @@
 // The one place the web talks to the backend. Endpoints: spec/architecture.md §7.1 and deals.md §9.
 // With NEXT_PUBLIC_USE_MOCKS=1 every call is answered by lib/mock-server.ts from apps/web/mocks.
 
-import type { DealDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, SummaryDTO } from "./dto";
+import type { DealDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, QuoteDTO, SummaryDTO } from "./dto";
 import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { USE_MOCKS } from "./config";
 type Mock = typeof import("./mock-server");
@@ -62,14 +62,11 @@ export const api = {
   // ---------- passes (public)
   getPass: (token: string) => (USE_MOCKS ? fromMock((m) => m.getPass(token)) : http<PassDTO>(`/api/passes/${enc(token)}`)),
 
-  /**
-   * New quote. F-PASS-7 lets the subscriber pick 1, 3 or 12 periods; architecture §7.1 has no body for
-   * this route yet, so `{ periods }` is an OPEN QUESTION for Tair (raised in the PR, not a contract change).
-   */
+  /** New quote for N periods (F-PASS-7). The server returns the quote alone, not the whole pass. */
   requestQuote: (token: string, periods: number) =>
     USE_MOCKS
       ? fromMock((m) => m.quotePass(token, periods))
-      : http<PassDTO>(`/api/passes/${enc(token)}/quote`, { method: "POST", body: JSON.stringify({ periods }) }),
+      : http<QuoteDTO>(`/api/passes/${enc(token)}/quote`, { method: "POST", body: JSON.stringify({ periods }) }),
 
   /** DEMO_MODE only (F-DEMO-1). `fraction` < 1 is a mock-only underpayment helper. */
   simulatePayment: (token: string, fraction = 1) =>

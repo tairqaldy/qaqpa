@@ -4,7 +4,7 @@
 //   deal: awaiting_payment → funded → awaiting_transfer → verified → releasing → released
 // Everything it produces is labelled simulated, like DEMO_MODE (F-DEMO-1, F-DEAL-14).
 
-import type { DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, SummaryDTO } from "./dto";
+import type { DealDTO, DealEventDTO, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, QuoteDTO, SummaryDTO } from "./dto";
 import type { AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { zatToZec } from "./format";
 
@@ -100,7 +100,7 @@ export function getPass(token: string): PassDTO {
   return clone(d);
 }
 
-export function quotePass(token: string, periods: number): PassDTO {
+export function quotePass(token: string, periods: number): QuoteDTO {
   const s = passState(token);
   const d = s.dto;
   const p = d.plan.periodDays === null ? 1 : Math.max(1, Math.min(periods, d.plan.maxPeriods));
@@ -114,7 +114,7 @@ export function quotePass(token: string, periods: number): PassDTO {
     uri: `zcash:${d.address}?amount=${zec}&memo=${memoFor(d.number)}`,
     expiresAt: nowIso(Date.now() + 30 * 60_000),
   };
-  return clone(d);
+  return clone(d.quote);
 }
 
 /** "Simulate payment" (DEMO_MODE). `fraction` < 1 simulates an underpayment (F-PASS-5). */
