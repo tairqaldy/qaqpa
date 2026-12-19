@@ -1,0 +1,168 @@
+/*
+ * Cross-page view transitions (flow spec §1.5, job F7). Imported by components/flow/page-transition.tsx,
+ * so every page that renders <PageTransition>, <TabTransition> or <PublicShell> loads it; globals.css stays
+ * out of this build.
+ *
+ * Classes (React <ViewTransition> puts them on the pseudo-elements):
+ *   .nav-forward  page body slides 24 px left and crossfades (Link transitionTypes={["nav-forward"]})
+ *   .nav-back     the mirror (Back / Home links)
+ *   .morph        a shared element (`pay-card`, `ledger-month`) grows into its partner in 320 ms
+ *   to-pass       a transition type (NAV_TO_PASS): /start's card and the pass skeleton's card share `pay-card`
+ *   .q-fade       dashboard tabs crossfade in 180 ms (transitionTypes={["nav-tab"]})
+ *   site-header   the public header: never animates, so it anchors the slide
+ *   site-banners  the testnet / demo banners above it: the same
+ * Transform and opacity only. Reduced motion (the media query, or ?rm=1 → data-rm on <html>): a 150 ms fade.
+ */
+
+/* Clicks during a transition reach the live page. */
+::view-transition {
+  pointer-events: none;
+}
+
+/* ---------- Forward: old content leaves to the left, new arrives from the right. */
+::view-transition-old(.nav-forward) {
+  animation:
+    120ms ease-in both q-fade reverse,
+    320ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-slide-out;
+}
+::view-transition-new(.nav-forward) {
+  animation:
+    180ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) 120ms both q-fade,
+    320ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-slide-in;
+}
+
+/* ---------- Back: the mirror. */
+::view-transition-old(.nav-back) {
+  animation:
+    120ms ease-in both q-fade reverse,
+    320ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-slide-out-back;
+}
+::view-transition-new(.nav-back) {
+  animation:
+    180ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) 120ms both q-fade,
+    320ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-slide-in-back;
+}
+
+/* ---------- No type (Home, a redirect, router.replace): React still starts a transition when a page with a
+   <PageTransition> mounts, so the root swaps at once, as if there were none. Browsers without transition
+   types drop this rule and keep their 250 ms crossfade. */
+:root:not(:active-view-transition-type(nav-forward, nav-back, nav-tab))::view-transition-old(root) {
+  display: none !important;
+}
+:root:not(:active-view-transition-type(nav-forward, nav-back, nav-tab))::view-transition-new(root) {
+  animation: none !important;
+}
+
+/* ---------- Shared element: the card grows into its partner. */
+::view-transition-group(.morph) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+/* ---------- /start → /p (NAV_TO_PASS): the pass route's loading.tsx commits first, so React's `pay-card` pair
+   never meets. Under the "to-pass" type the /start card and the pass skeleton's main card carry the name, and
+   the card grows into the skeleton's card while the page slides; the skeleton then fills in where it landed.
+   If the pass card commits at once instead, React names both cards `pay-card` itself (the same name). */
+:root:active-view-transition-type(to-pass) :is([data-pay-card], [data-skeleton="pass"] [data-skel-card]) {
+  view-transition-name: pay-card;
+  view-transition-class: morph;
+}
+
+/* ---------- Dashboard tabs: same place, different content. */
+::view-transition-old(.q-fade) {
+  animation: 180ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-fade reverse;
+}
+::view-transition-new(.q-fade) {
+  animation: 180ms var(--ease-q, cubic-bezier(0.2, 0.8, 0.2, 1)) both q-fade;
+}
+
+/* ---------- The header and the banners stay put. The old snapshot is hidden so the glass never doubles. */
+::view-transition-group(site-header),
+::view-transition-group(site-banners) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header),
+::view-transition-old(site-banners) {
+  display: none;
+  animation: none;
+}
+::view-transition-new(site-header),
+::view-transition-new(site-banners) {
+  animation: none;
+}
+
+/* ---------- Reduced motion: no movement, a 150 ms fade. The header and banners still do nothing. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+  }
+  ::view-transition-old(*) {
+    animation: 150ms linear both q-fade reverse !important;
+  }
+  ::view-transition-new(*) {
+    animation: 150ms linear both q-fade !important;
+  }
+  ::view-transition-old(site-header),
+  ::view-transition-new(site-header),
+  ::view-transition-old(site-banners),
+  ::view-transition-new(site-banners) {
+    animation: none !important;
+  }
+}
+:root[data-rm]::view-transition-group(*) {
+  animation-duration: 0s !important;
+}
+:root[data-rm]::view-transition-old(*) {
+  animation: 150ms linear both q-fade reverse !important;
+}
+:root[data-rm]::view-transition-new(*) {
+  animation: 150ms linear both q-fade !important;
+}
+:root[data-rm]::view-transition-old(site-header),
+:root[data-rm]::view-transition-new(site-header),
+:root[data-rm]::view-transition-old(site-banners),
+:root[data-rm]::view-transition-new(site-banners) {
+  animation: none !important;
+}
+
+@keyframes q-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes q-slide-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-24px);
+  }
+}
+@keyframes q-slide-in {
+  from {
+    transform: translateX(24px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes q-slide-out-back {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(24px);
+  }
+}
+@keyframes q-slide-in-back {
+  from {
+    transform: translateX(-24px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
