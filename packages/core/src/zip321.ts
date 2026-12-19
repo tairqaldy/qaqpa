@@ -1,5 +1,5 @@
 // ZIP-321 payment URI, one payment per URI. Tested against the ZIP's own memo examples
-// (research/zcash-payment-stack.md §5 in the context repo).
+// (https://zips.z.cash/zip-0321; how the app uses it: docs/zcash.md §3).
 import { zatToZec } from "./money.ts";
 
 export const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url");

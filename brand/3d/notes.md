@@ -1,12 +1,12 @@
 # Qaqpa coin: notes
 
-## Re-render (one command)
+## Re-render (one command, from the repo root)
 
 ```
 /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-  /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/3d/coin.py -- \
-  --svg /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/mark-mono.svg \
-  --out /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/3d
+  "$PWD/brand/3d/coin.py" -- \
+  --svg "$PWD/brand/mark-mono.svg" \
+  --out "$PWD/brand/3d"
 ```
 
 When the final mark is ready, point `--svg` at it. Add `--quick` for a half-size check in about 10 s. Other flags are listed at the top of `coin.py` (`--finish satin`, `--relief deboss`, `--mark-size`, `--shots`, `--suffix`).

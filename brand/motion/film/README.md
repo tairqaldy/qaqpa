@@ -23,9 +23,11 @@ All MP4s are fast-start (the index is in front, so a browser can play before the
 
 ## Re-render
 
+From the repo root:
+
 ```
 /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-  /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/motion/film/motion.py
+  "$PWD/brand/motion/film/motion.py"
 ```
 
 Flags go after `--`:
@@ -41,7 +43,7 @@ Flags go after `--`:
 
 `motion.py` loads `../../3d/coin.py` as a library: it runs the file without its final `main()` call, and `coin.py` itself is not modified. From it, `motion.py` reuses the chrome material (`metal`), the soft-box studio (`build_studio`, `softbox`, `sph`, `aim_sweep`), the camera and the render setup: Cycles on the Metal GPU, adaptive sampling, OpenImageDenoise, and AgX with the Medium High Contrast look. The coin geometry is new: the B-10 and C-2 outlines are computed from the SVG numbers (each `<path>` is written out in the code), then extruded to 3.4 mm with a rounded 0.5 mm edge. Each B-10 leaf is its own object, hinged on the outer rim.
 
-Fonts: Instrument Serif and Geist, taken from local copies on this Mac (the paths are at the top of `motion.py`). If a font is missing, the script falls back to Iowan Old Style or Georgia for the serif and Helvetica for the sans.
+Fonts: Instrument Serif and Geist, from the copies in `fonts/` (both SIL Open Font License 1.1; the licence texts are `fonts/LICENSE-InstrumentSerif.txt` and `fonts/OFL.txt`). The search order is at the top of `motion.py`. If a font is missing, the script falls back to Iowan Old Style or Georgia for the serif and Helvetica for the sans.
 
 ## Render times and sizes (Apple M5, Metal, `-t 6`, 40 samples)
 
@@ -57,7 +59,7 @@ The first render after a Blender update compiles the Metal kernels once (about 2
 
 ## How it was checked
 
-- Each MP4 was decoded back through Blender's sequencer (this Mac has no ffmpeg), checking size, frame count, fps, the background pixel and the frames themselves:
+- Each MP4 was decoded back through Blender's sequencer (the build machine had no ffmpeg), checking size, frame count, fps, the background pixel and the frames themselves:
   - loader: 512×512, 60 frames, 2.00 s
   - hero: 1080×1350, 180 frames, 6.00 s
   - both you're-in clips: 1080×1080, 105 frames, 3.50 s

@@ -91,10 +91,12 @@ Text on surfaces passes AA (text-3 is 5.0:1 on surface-2). Glass tints are set s
 
 ## Licences of external pieces
 
+The full list for the whole repo is in `docs/licenses.md`.
+
 - Instrument Serif: SIL Open Font License 1.1 (Google Fonts).
-- Geist and Geist Mono: SIL Open Font License 1.1 (Vercel; `geist` npm package or Google Fonts).
-- Lucide icons: ISC licence (lucide.dev). The sprite copies their paths.
-- Liquid-glass approach: plain CSS from `research/liquid-glass-web.md`; no third-party code.
+- Geist and Geist Mono: SIL Open Font License 1.1 (Vercel; Google Fonts). The copy committed for the film renders has its licence in `brand/motion/film/fonts/OFL.txt`.
+- Lucide icons: ISC licence (lucide.dev); some icons are MIT via Feather (© Cole Bemis). The sprite copies their paths; both notices are in `assets/LICENSE-lucide.txt`.
+- Liquid-glass approach: plain CSS written by the team from public write-ups on liquid glass on the web; no third-party code.
 - The mark is the team's draft (`brand/mark-mono.svg`), not the Zcash logo. The QR is a generated placeholder.
 
 ## Renders

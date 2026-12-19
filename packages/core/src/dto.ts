@@ -1,5 +1,5 @@
-// Shared DTOs: the API contract (spec/api-contract.md in tairqaldy/zcash-hackathon).
-// Change only through a `contract` issue reviewed by Tair.
+// Shared DTOs: the API contract (docs/spec/api-contract.md).
+// Change only with Tair's review.
 
 export type Network = "testnet" | "mainnet";
 

@@ -94,14 +94,16 @@ In React, keep the markup in a component that never re-mounts on a state change 
 - Weight: a 48 px coin loads `coin-turn.webp` (100 KB) and `coin-light.webp` (72 KB) at first paint and `coin-open.webp` (78 KB) once the payment is seen. A 96 px coin loads `coin-turn@2x.webp` (240 KB), the same light, and `coin-open@2x.webp` (196 KB).
 - **Open question for Tair:** `tokens.css` says nothing loops forever on screens where people pay, and the waiting coin turns until the payment is seen. Either add an exception for the waiting coin to `tokens.css`, or stop the turn face-on after about 20 s of waiting (call `setCoinState` logic with a still frame). Not decided here.
 - On a light background the frames still work (transparent), but the white doorway light has little contrast. The loader is designed for the dark theme.
-- Checking the demo: headless Chrome on this Mac lays pages out at least 500 px wide whatever `--window-size` says. Check 390 px with device emulation (DevTools, or CDP `Emulation.setDeviceMetricsOverride`) or inside a 390 px iframe.
+- Checking the demo: headless Chrome on macOS laid pages out at least 500 px wide whatever `--window-size` says. Check 390 px with device emulation (DevTools, or CDP `Emulation.setDeviceMetricsOverride`) or inside a 390 px iframe.
 - A pure-CSS 3D build (stacked layers masked by the B-10 path) was tried and dropped: it read as grey plastic, not chrome, and its slices showed edge-on. One build keeps one look for the brand object.
 
 ## Re-render the frames
 
+From the repo root:
+
 ```
 /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-  /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/motion/css/sprite.py -- --samples 128 --open-samples 512
+  "$PWD/brand/motion/css/sprite.py" -- --samples 128 --open-samples 512
 ```
 
-About 2 minutes on the M5 GPU. `--test` renders a few frames into `frames/test/` for a quick look. The coin is B-10 extruded to the brand coin's size (40 × 3.4 mm, 1.15 mm rounded edge), so the leaves are the coin and the doorway goes right through it. It uses `coin.py`'s studio, with fill boxes in the turntable ring's gaps so the silhouette holds at 24 px, and it spins the coin about its own tilted axis so the back face catches the same light as the front. The light behind the doorway is a plane whose emission has B-10's pointed-arch shape, brightest at the floor. If the team picks C-2, point `B10` in `sprite.py` at the C-2 SVG and change the arch numbers in `door_emission()`; C-2 has no leaves, so its "confirmed" needs light flooding the doorway instead of the opening.
+About 2 minutes on an Apple M5 GPU. `--test` renders a few frames into `frames/test/` for a quick look. The coin is B-10 extruded to the brand coin's size (40 × 3.4 mm, 1.15 mm rounded edge), so the leaves are the coin and the doorway goes right through it. It uses `coin.py`'s studio, with fill boxes in the turntable ring's gaps so the silhouette holds at 24 px, and it spins the coin about its own tilted axis so the back face catches the same light as the front. The light behind the doorway is a plane whose emission has B-10's pointed-arch shape, brightest at the floor. If the team picks C-2, point `B10` in `sprite.py` at the C-2 SVG and change the arch numbers in `door_emission()`; C-2 has no leaves, so its "confirmed" needs light flooding the doorway instead of the opening.

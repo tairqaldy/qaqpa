@@ -1,7 +1,7 @@
 import sys, json, os, html
 sys.path.insert(0, os.path.dirname(__file__))
 from geo import *
-OUT='/Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/explore/monogram'
+OUT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # brand/explore/monogram
 ROUND=int(sys.argv[1]) if len(sys.argv)>1 else 1
 FONTS="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&display=swap"
 FONTS2="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wdth,wght@62.5..100,400&display=swap"

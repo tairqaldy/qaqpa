@@ -8,8 +8,9 @@ brand/3d/coin.py (SVG import, curve bevel, chrome material, studio, render
 settings) by running that file without its main(), so the light and the
 finish match the other renders.
 
+  # from the repo root
   /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-    /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/motion/css/sprite.py -- \
+    "$PWD/brand/motion/css/sprite.py" -- \
     [--size 384] [--samples 128] [--open-samples 512] [--frames 36] [--open-frames 16] [--test]
 
 B-10 is mirror-symmetric, so half a turn is a whole loop: the turn covers 180

@@ -25,7 +25,7 @@ unless `NEXT_PUBLIC_USE_MOCKS=1` is set. Every page shows a banner when it runs 
 | `components/primitives/` | GlassCard, MoneyText, Stepper, banners, QR, copy field, countdown, logo |
 | `components/shell/` | Public (mobile-first) and dashboard (desktop) layouts |
 | `components/ui/` | shadcn components |
-| `lib/dto.ts` | Copy of the API contract types (spec/api-contract.md §2). Change only through a `contract` issue |
+| `lib/dto.ts` | Copy of the API contract types (spec/api-contract.md §2). Change only with Tair's review |
 | `lib/api.ts` | The only module that calls the backend; answers from `lib/mock-server.ts` in mock mode |
 | `mocks/*.json` | Fixtures from spec/api-contract.md §3 |
 

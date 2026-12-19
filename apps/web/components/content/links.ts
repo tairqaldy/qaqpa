@@ -14,7 +14,7 @@ export const DOCS = {
 } as const;
 export const FAUCET_URL = "https://faucet.testnet.valargroup.dev";
 
-/** Sources for the Kazakhstan summary on /terms (research/kazakhstan-context.md, checked 19 Dec 2026). */
+/** Sources for the Kazakhstan summary on /terms (checked 19 Dec 2026). */
 export const LAW = {
   own: "https://zakon.uchet.kz/rus/docs/Z2300000193",
   payment: "https://zakon.uchet.kz/rus/docs/Z2300000193",

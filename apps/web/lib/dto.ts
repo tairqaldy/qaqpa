@@ -1,5 +1,5 @@
 // Shared API types, copied verbatim from spec/api-contract.md §2 (packages/core/src/dto.ts).
-// Owner: Tair. Do not edit here: change the contract through a `contract` issue.
+// Owner: Tair. Do not edit here: change the contract with Tair's review.
 // When packages/core lands, this file becomes `export * from "@qaqpa/core/dto"`.
 
 export type Network = "testnet" | "mainnet";

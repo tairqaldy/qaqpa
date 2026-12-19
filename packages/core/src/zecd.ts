@@ -1,5 +1,5 @@
 // Real zecd JSON-RPC client (watch-only or spending wallet). Owner: W-ZECD.
-// Spec: research/zcash-payment-stack.md §3 and raw/ecosystem/zecd.txt in the context repo.
+// Spec: docs/zcash.md and the zecd README (github.com/zecrocks/zecd).
 // Every call shape below was checked against zecd 0.11.0-rc1 on testnet on 19 Dec 2026 (receive, send from the
 // escrow, operation status, memo lookup); see docs/zcash.md §8 for the transactions.
 import { rpcAmountToZat, zatToZec } from "./money.ts";

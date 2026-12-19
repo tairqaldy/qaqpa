@@ -21,7 +21,7 @@ function Block({ id, title, children }: { id: string; title: string; children: R
   );
 }
 
-/** /terms: testnet, Kepil custody, the Kazakhstan legal status (research/kazakhstan-context.md), no advice, contact. */
+/** /terms: testnet, Kepil custody, the Kazakhstan legal status (sources in content/links.ts), no advice, contact. */
 export function Terms() {
   const t = useT(content);
   return (

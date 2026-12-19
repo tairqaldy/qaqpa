@@ -1,10 +1,10 @@
 """
 Qaqpa coin motion: short MP4 clips for Telegram, rendered in Blender.
 
-Re-render everything (one command, from any folder):
+Re-render everything (one command, run from the repo root):
 
   /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-    /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/motion/film/motion.py
+    "$PWD/brand/motion/film/motion.py"
 
 Writes next to this file:
   loader-loop.mp4    512x512,   2.0 s loop: the coin turns 360 degrees, a glint crosses the chrome

@@ -1,12 +1,12 @@
 """
 Qaqpa chrome coin: geometry, black studio, renders and a web GLB, all from one SVG mark.
 
-Re-render everything for a new mark (one command, from any folder):
+Re-render everything for a new mark (one command, run from the repo root):
 
   /Applications/Blender.app/Contents/MacOS/Blender -b -t 6 -P \
-    /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/3d/coin.py -- \
-    --svg /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/mark-mono.svg \
-    --out /Users/tairkaldybayev/codespace/zcash-hackathon/qaqpa/brand/3d
+    "$PWD/brand/3d/coin.py" -- \
+    --svg "$PWD/brand/mark-mono.svg" \
+    --out "$PWD/brand/3d"
 
 Writes into --out:
   renders/hero.png      1600x1000, 3/4 view, coin right of centre, background #0a0a0a
