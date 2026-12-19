@@ -382,6 +382,8 @@
 .text-display-1:is(:lang(ru), :lang(kk)) {
   letter-spacing: -0.03em;
   line-height: 1.04;
+  /* Their words are longer too: 60 at 1440, 36 at 390 (landing spec §2.3), so the hero h1 keeps 2–3 lines. */
+  font-size: clamp(2.25rem, 1.693rem + 2.286vw, 3.75rem);
 }
 .text-display-2:is(:lang(ru), :lang(kk)) {
   letter-spacing: -0.025em;
@@ -612,6 +614,10 @@
     left: 12px;
     top: -60px;
     z-index: 100;
+    /* A 44 px target (WCAG 2.5.8 and the contract's touch size). */
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     padding: 10px 14px;
     border-radius: var(--radius-control);
     background: var(--text);

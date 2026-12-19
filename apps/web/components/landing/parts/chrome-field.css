@@ -1,0 +1,423 @@
+/* The liquid chrome field (chrome-field.tsx) and the wordmark hero's own motion (sections/01-hero-wordmark.tsx).
+   Only transform and opacity move. Scroll effects read one custom property, --p (0..1, how far the hero has
+   scrolled away), that the hero sets on its section; under reduced motion --p stays 0 and nothing moves. */
+
+/* ---------- Field ---------- */
+.cf-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  background: #060606;
+}
+/* First paint, no JS, and under the canvas while the shader warms up: a dark studio with the field's light. */
+.cf-poster {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(55% 50% at 74% 72%, rgba(255, 255, 255, 0.075), transparent 70%),
+    radial-gradient(30% 26% at 88% 88%, rgba(255, 255, 255, 0.05), transparent 72%),
+    radial-gradient(70% 55% at 18% 6%, rgba(255, 255, 255, 0.035), transparent 72%),
+    radial-gradient(120% 90% at 50% 120%, rgba(255, 255, 255, 0.03), transparent 70%),
+    #060606;
+}
+.cf-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 900ms var(--ease-out-q);
+}
+.cf-layer.cf-in {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cf-layer {
+    transition: none;
+  }
+}
+.hw[data-reduced] .cf-layer,
+.cf-layer.cf-instant {
+  transition: none;
+}
+
+/* ---------- Wordmark hero ---------- */
+.hw {
+  --p: 0;
+  /* The coin's own progress (0..1): it reaches 1 when the coin's centre passes under the header, however tall
+     the hero is, so the turn and the roll play while the coin is on screen (set by the hero, like --p). */
+  --pc: 0;
+  /* The coin's scale once face-on, and how far it moves left meanwhile (px; negative: right), so the face
+     rests clear of the lead and the glass card (measured by the hero, see coinGeometry). */
+  --coin-s: 0.7;
+  --coin-dodge: 0px;
+  /* Light pages: the stage is an inset card, this far from the header and the sides. */
+  --hw-inset: 0px;
+  /* Tracking of the wordmark, em. Tighter as it grows (optical sizing). The font size is solved from it so the
+     ink of QAQPA spans the frame exactly: ink = (3.558 + 4 * tracking) em for Geist 900 (measured). */
+  --hw-t: -0.03;
+  /* The wordmark's side margin. Below 1280 px it is the shell's gutter, so the Q lines up with the logo; from
+     1280 px the word bleeds wider than the header's 1200 px grid, which the small text keeps (.hw-col). */
+  --hw-pad: 1rem;
+  /* The shell's side padding (--gutter). Spelled out here: inside a .dark element globals.css resets --gutter
+     to 1rem at every width, so var(--gutter) would not match the header. */
+  --hw-gutter: 1rem;
+  /* The shell above: the testnet banner (2rem + its border) and the sticky header (h-16 + its border). */
+  --hw-banner: calc(2rem + 1px);
+  --hw-hdr: calc(4rem + 1px);
+  --hw-pt: 1.25rem;
+  color-scheme: dark;
+  /* Full bleed out of a narrower <main>: --hw-vw is the page's width without a classic scrollbar, set by the
+     hero before paint; until then 100vw (the shell's root clips the difference, see the end of this file). */
+  width: calc(var(--hw-vw, 100vw) - 2 * var(--hw-inset));
+  margin-inline: calc(50% - var(--hw-vw, 100vw) / 2 + var(--hw-inset));
+}
+@media (min-width: 640px) {
+  .hw {
+    --hw-pad: 1.5rem;
+    --hw-gutter: 1.5rem;
+  }
+}
+@media (min-width: 768px) {
+  .hw {
+    --hw-t: -0.04;
+  }
+}
+@media (min-width: 1024px) {
+  .hw {
+    --hw-pt: 1.5rem;
+  }
+}
+@media (min-width: 1280px) {
+  .hw {
+    --hw-t: -0.05;
+    --hw-pad: 2.5rem;
+  }
+}
+
+/* Dark pages: the stage runs up under the header, which is clear at the top of the page (see the header rules
+   below). Light pages: the stage is a dark card inset from the page's edges, under the shell's light header, so
+   the white glass reads as the page's chrome and the change to the light page below as a deliberate edge.
+   Its corner radius is the glass card's (20 px) plus the card's inset from the stage's side, so the two curves
+   are concentric. */
+.hw-frame {
+  container-type: inline-size;
+  padding-top: var(--hw-pt);
+  padding-bottom: 2rem;
+  min-height: calc(100svh - var(--hw-banner) - var(--hw-hdr) - 2 * var(--hw-inset));
+}
+/* A little more air under the buttons only where the screen is tall enough: 1280 x 800 keeps the whole stage
+   above the fold. */
+@media (min-width: 1280px) and (min-height: 860px) {
+  .hw-frame {
+    padding-bottom: 2.5rem;
+  }
+}
+html:not(.light) .hw {
+  margin-top: calc(-1 * var(--hw-hdr));
+}
+html:not(.light) .hw-frame {
+  padding-top: calc(var(--hw-hdr) + var(--hw-pt));
+  min-height: calc(100svh - var(--hw-banner));
+}
+html.light .hw {
+  --hw-inset: 0.5rem;
+  margin-top: var(--hw-inset);
+  border-radius: 36px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6),
+    0 28px 56px -32px rgba(28, 25, 23, 0.55);
+}
+@media (min-width: 640px) {
+  html.light .hw {
+    --hw-inset: 0.75rem;
+    border-radius: 44px;
+  }
+}
+@media (min-width: 1024px) {
+  html.light .hw {
+    --hw-inset: 1rem;
+  }
+}
+
+/* The frame is the container the wordmark measures (cqi = 1% of the frame's width; the frame has no side
+   padding of its own). --hw-ink: the width the ink of QAQPA spans. */
+.hw-frame > * {
+  --hw-ink: calc(100cqi - 2 * var(--hw-pad));
+  --hw-fs: clamp(4rem, calc(var(--hw-ink) / (3.558 + 4 * var(--hw-t))), 46rem);
+}
+/* The small text sits on the header's grid: the same 1200 px column and side padding as the logo above it. */
+.hw-col {
+  width: 100%;
+  max-width: var(--container-landing);
+  margin-inline: auto;
+  padding-left: max(var(--hw-gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--hw-gutter), env(safe-area-inset-right, 0px));
+}
+
+/* Parallax: the field sinks at 72% of the scroll speed and grows a little. */
+.hw-field {
+  transform: translate3d(0, calc(var(--p) * 28%), 0) scale(calc(1 + var(--p) * 0.06));
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+/* Dark pages: the stage's lower edge melts into the page itself (its colour and ambient light), not into a
+   guessed grey. The mask sits on a wrapper that does not move, so the field's parallax never exposes an edge. */
+html:not(.light) .hw {
+  background-color: transparent;
+}
+html:not(.light) .hw-field-mask {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 9rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 9rem), transparent);
+}
+
+/* The wordmark: one line, letters drawn one by one (kerning pairs as margins, see LETTERS in the hero). */
+.hw-word {
+  font-size: var(--hw-fs);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: calc(var(--hw-t) * 1em);
+  white-space: nowrap;
+  margin-left: calc(var(--hw-pad) - 0.04em); /* minus Q's left side bearing: the ink starts at --hw-pad */
+  transform: translate3d(0, calc(var(--p) * 34%), 0) scale(calc(1 + var(--p) * 0.035));
+  transform-origin: 53.5% 60%;
+  opacity: clamp(0, calc(1 - (var(--p) - 0.42) / 0.42), 1);
+}
+.hw-letter {
+  display: inline-block;
+  /* Clip only the bottom edge: the glyph rises out of it. Sides and top stay open for the overlaps. */
+  overflow-x: visible;
+  overflow-y: clip;
+  vertical-align: top;
+  /* The gentle split on scroll: each letter moves away from the coin by its own distance (--dx, em). */
+  transform: translate3d(calc(var(--p) * var(--dx, 0) * 1em), 0, 0);
+}
+.hw-glyph {
+  display: inline-block;
+  animation: hw-rise 1050ms var(--ease-out-q) both;
+  animation-delay: calc(60ms + var(--i, 0) * 65ms);
+}
+/* Starts with the top half of each letter showing, rising out of the clip at the baseline. The text paints in
+   the first frame (it is real HTML), so the entrance costs the LCP nothing. */
+@keyframes hw-rise {
+  from {
+    transform: translate3d(0, 0.5em, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* The coin's size: its box is about two letter heights on phones and tablets (it has the middle of the screen to
+   itself there), 1.32 from 1024 px. The coin fills 80% of the box. */
+.hw-stage {
+  --coin-box: clamp(15rem, calc(var(--hw-fs) * 2.1), min(46svh, 36rem));
+}
+/* From 1024 px the coin stands beside the lead and the card, and its visible part (0.8 x box - 0.26 x the word's
+   size, see .hw-coin-cell) would set the stage's height. So it also never grows past the height left under
+   the word: the screen, minus the shell above, the frame's top padding, the tagline and the frame's bottom
+   padding (4.75rem), and the word down to where the stage starts (0.68 x its size). The text block then sets
+   the height, and the buttons sit above the fold on 1280 x 720, 1366 x 768 and a 1440 x 900 browser window. */
+@media (min-width: 1024px) {
+  .hw-stage {
+    --coin-box: clamp(
+      15rem,
+      min(
+        calc(var(--hw-fs) * 1.32),
+        calc((100svh - var(--hw-banner) - var(--hw-hdr) - 2 * var(--hw-inset) - var(--hw-pt) - 4.75rem - 0.68 * var(--hw-fs)) / 0.8)
+      ),
+      40rem
+    );
+  }
+}
+
+/* The coin's box: it overlaps the wordmark's lower fifth, and its centre sits on the second Q's tail, 53.5% of
+   the word's ink, as in the mockup. The stage is on the header's grid (.hw-col), so the offset is the tail's
+   x in the frame minus where the column's content starts. */
+.hw-coin-cell {
+  width: var(--coin-box);
+  height: var(--coin-box);
+  justify-self: start;
+  margin-top: calc(var(--coin-box) * -0.1 - var(--hw-fs) * 0.26);
+  margin-bottom: calc(var(--coin-box) * -0.1);
+  margin-left: calc(
+    var(--hw-pad) + 0.535 * var(--hw-ink) - max(0px, (100cqi - var(--container-landing)) / 2) - var(--hw-gutter) - var(--coin-box) / 2
+  );
+}
+@media (min-width: 1024px) {
+  .hw-coin-cell {
+    align-self: start;
+  }
+}
+
+/* Portrait tablets (768 x 1024, 1024 x 1366): the phone's composition, scaled. The coin stands in a row of its
+   own under the word at the phone's size ratio, the lead and the card follow in a row below it, and the frame
+   is no taller than 64rem, so the text comes up to the coin instead of leaving a field of droplets between. */
+@media (min-width: 700px) and (orientation: portrait) {
+  .hw-frame {
+    min-height: min(calc(100svh - var(--hw-banner) - var(--hw-hdr) - 2 * var(--hw-inset)), 64rem);
+  }
+  html:not(.light) .hw-frame {
+    min-height: min(calc(100svh - var(--hw-banner)), 64rem);
+  }
+  .hw-stage {
+    --coin-box: clamp(15rem, calc(var(--hw-fs) * 2.1), min(44svh, 40rem));
+    /* Rows as tall as their content, the text right under the coin; spare height stays below the buttons. */
+    grid-template-rows: auto auto;
+    align-content: start;
+    row-gap: 3.5rem;
+  }
+  .hw-coin-cell {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: start;
+  }
+}
+
+/* The coin on scroll, on its own progress --pc (see .hw). First (0.06 to 0.32) it drops out of the letters and
+   shrinks to --coin-s (70% or less), as if it stepped back from the word, so that it shows its face only below
+   them (the hero's faceOnAt turns it face-on from 0.2 to 0.4): its top clears the second Q's tail (0.174 em
+   above the disc's rest top) plus the word's own sink (which follows the hero's --p), and its bottom stays
+   inside the stage. Meanwhile it moves by --coin-dodge into the gap between the lead and the glass card. From
+   0.4 to 0.52 it rests there face-on, then rolls to the right along its edge, travel = angle x radius (the
+   radius is 41% of the box, scaled), behind the glass card, and fades as it passes under the header. */
+.hw-coin-roll {
+  --turn: clamp(0, calc((var(--pc) - 0.06) / 0.26), 1);
+  --roll: clamp(0, calc((var(--pc) - 0.52) / 0.48), 1);
+  transform: translate3d(
+      calc(var(--roll) * 4.4 * 0.41 * var(--coin-s) * var(--coin-box) - var(--turn) * var(--coin-dodge)),
+      calc(var(--turn) * max(0px, var(--hw-fs) * 0.2 - var(--coin-box) * 0.12) + min(var(--p), 0.45) * var(--hw-fs) * 0.34),
+      0
+    )
+    rotate(calc(var(--roll) * 4.4rad)) scale(calc(1 - (1 - var(--coin-s)) * var(--turn)));
+  opacity: clamp(0, calc(1 - (var(--pc) - 0.82) / 0.18), 1);
+  will-change: transform;
+}
+/* The entrance plays on the still from the first paint, in step with the letters (the third letter's slot);
+   the live coin crossfades in over it later, with no second drop. */
+.hw-coin-in {
+  animation: hw-coin-in 900ms var(--ease-spring) 190ms both;
+}
+/* The still itself, inlined (public/landing/hero-wordmark/coin-edge.webp, 157 x 800, regenerated with the
+   preview's export script): it arrives with this stylesheet, before the first paint, so the drop can never play
+   on an empty box, on any network, with or without JS. A background, not an <img>: no request of its own. */
+.hw-coin-still {
+  background: var(--hw-coin-edge) center / 100% 100% no-repeat;
+}
+.hw {
+  /* coin-edge:begin */
+  --hw-coin-edge: url("data:image/webp;base64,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");
+  /* coin-edge:end */
+}
+@keyframes hw-coin-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -7%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Dark liquid glass: smoked, blurred and brightened a little, a curved light on the top edge, a bevel. The blur
+   is kept small: it sits over a canvas that redraws while anything moves. */
+.hw-glass {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(140% 70% at 12% -20%, rgba(255, 255, 255, 0.13), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015) 40%, rgba(255, 255, 255, 0.03)),
+    rgba(14, 14, 13, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    inset 0 0 28px rgba(255, 255, 255, 0.03),
+    0 30px 60px -28px rgba(0, 0, 0, 0.85);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .hw-glass {
+    background-color: rgba(18, 18, 17, 0.92);
+  }
+}
+/* The secondary button over the field: solid smoke and a rim, no backdrop blur. */
+.hw-glass-btn {
+  background-color: rgba(20, 20, 20, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.hw-glass-btn:hover {
+  background-color: rgba(36, 36, 35, 0.8);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* Reduced motion (system or forced by the hero's prop): everything in place, nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .hw-glyph,
+  .hw-coin-in {
+    animation: none;
+  }
+}
+.hw[data-reduced] .hw-glyph,
+.hw[data-reduced] .hw-coin-in {
+  animation: none;
+}
+
+/* ---------- The shell's header over the stage (dark pages only) ----------
+   The hero sets data-hw on <html> as the page scrolls: "top" (the first 8 px), "under" (the stage is still
+   behind the header), "past". Before that (first paint), :has() already gives the clear header. Light pages keep
+   the shell's own light glass, which reads over the dark stage as it is. */
+@media not (prefers-contrast: more) {
+  html:not(.light):has(.hw):not([data-hw="past"]) header.glass-strong {
+    background-image: none;
+    transition:
+      background-color 240ms var(--ease-out-q),
+      border-color 240ms var(--ease-out-q),
+      box-shadow 240ms var(--ease-out-q),
+      -webkit-backdrop-filter 240ms var(--ease-out-q),
+      backdrop-filter 240ms var(--ease-out-q);
+  }
+  /* At the top: no slab, no rim, the stage runs on under the nav. */
+  html:not(.light):has(.hw):not([data-hw]) header.glass-strong,
+  html:not(.light):has(.hw)[data-hw="top"] header.glass-strong {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* Scrolled, with the white letters passing under: smoke the glass instead of lightening it, so the white nav
+     keeps its contrast whatever passes behind. */
+  html:not(.light):has(.hw)[data-hw="under"] header.glass-strong {
+    background-color: rgb(8 8 8 / 0.62);
+    border-color: rgb(255 255 255 / 0.06);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(24px) saturate(140%) brightness(0.55);
+    backdrop-filter: blur(24px) saturate(140%) brightness(0.55);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    html:not(.light):has(.hw)[data-hw="under"] header.glass-strong {
+      background-color: rgb(12 12 12);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+  /* The banners above the header (testnet, demo): on the stage's colour, so the top of the page is one dark
+     plane rather than a grey slab over the clear header. Same text and icon, white at 70% (about 10:1). */
+  html:not(.light):has(.hw) :has(> header.glass-strong) > div:first-child [role="note"] {
+    background-color: rgb(6 6 6 / 0.9);
+    border-color: rgb(255 255 255 / 0.06);
+    color: rgb(255 255 255 / 0.7);
+  }
+}
+
+/* Before the hero has measured the page (--hw-vw), its 100vw is wider than the page where scrollbars take room
+   (Windows, Linux, macOS with scrollbars always shown). The shell's root clips that difference, so the page
+   never scrolls sideways or shifts. clip, not hidden: no scroll container, the sticky header still sticks. */
+:has(> header.glass-strong):has(> main .hw) {
+  overflow-x: clip;
+}

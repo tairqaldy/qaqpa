@@ -45,8 +45,16 @@ export function LangProvider({ lang: initial, children }: { lang: Lang; children
       setState(l);
       document.cookie = `${LANG_COOKIE}=${l}; path=/; max-age=31536000; samesite=lax`;
       document.documentElement.lang = l;
-      // Server components that translate with getT() pick the new language up on refresh.
-      router.refresh();
+      // Server components that translate with getT() pick the new language up on refresh. A URL that still carries
+      // ?lang (the bot's links) would bring the old language back: the refresh sends it, and proxy.ts writes the
+      // cookie again from it. So such a URL is replaced with the same one carrying the new language.
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("lang")) {
+        url.searchParams.set("lang", l);
+        router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+      } else {
+        router.refresh();
+      }
     },
     [router],
   );

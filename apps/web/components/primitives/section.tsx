@@ -12,7 +12,8 @@ const WIDTH = {
  * mobile (--section-y), 48 / 32 inside (--section-gap). Label (sentence case), display-2 title, lead.
  *   <Section id="how" label="How it works" title="Request → Pay → You're in" lead="…">…</Section>
  * `width`: landing 1200 (default), read 680, pay 560, dash 1120. `align="center"` centres the heading.
- * `divider` draws a hairline above the section.
+ * `divider` draws a hairline above the section. `labelledBy` names the section by a heading the caller renders
+ * itself (when it passes no `title`), e.g. labelledBy="faq-title".
  */
 export function Section({
   id,
@@ -22,6 +23,7 @@ export function Section({
   width = "landing",
   align = "start",
   divider = false,
+  labelledBy,
   as: Tag = "section",
   className,
   headClassName,
@@ -34,6 +36,7 @@ export function Section({
   width?: keyof typeof WIDTH;
   align?: "start" | "center";
   divider?: boolean;
+  labelledBy?: string;
   as?: "section" | "div" | "footer" | "aside";
   className?: string;
   headClassName?: string;
@@ -43,7 +46,7 @@ export function Section({
   return (
     <Tag
       id={id}
-      aria-labelledby={title && headingId ? headingId : undefined}
+      aria-labelledby={labelledBy ?? (title && headingId ? headingId : undefined)}
       className={cn("section-y scroll-mt-20 px-4 sm:px-6", divider && "border-t border-stroke", className)}
     >
       <div className={cn("mx-auto grid w-full section-gap", WIDTH[width])}>

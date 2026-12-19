@@ -1,5 +1,5 @@
 // Server side of <NetworkProvider>: the root layout reads the public health once per request (memoized
-// per process for 10 minutes, 300 ms budget) and hands it to the client, so the first HTML already has
+// per process for 20 seconds, 300 ms budget) and hands it to the client, so the first HTML already has
 // the right coin unit (TAZ or ZEC) and the demo banner, with no layout shift after hydration.
 // Only the public GET /api/health (network and ok flags, never balances). Server components only.
 
@@ -7,7 +7,9 @@ import type { PublicHealthDTO } from "@/lib/dto";
 import { USE_MOCKS } from "@/lib/config";
 
 const API_ORIGIN = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
-const TTL_MS = 10 * 60_000;
+// 20 s, under one testnet block (about 26 s): the landing's proof strip prints zecd.height from this in its
+// first HTML, so it must stay within a block of the chain. The API is local; a miss costs one fast fetch.
+const TTL_MS = 20_000;
 const BUDGET_MS = 300;
 
 let memo: { at: number; h: PublicHealthDTO } | null = null;

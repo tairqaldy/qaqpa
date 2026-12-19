@@ -3,7 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import { ArrowUpRight, Menu } from "lucide-react";
+import { REPO_URL } from "@/components/content/links";
+import { NAV_BACK, NAV_FORWARD, PageTransition } from "@/components/flow/page-transition";
 import { FlagBanners } from "@/components/primitives/banners";
 import { LangSwitch, PrefsMenu } from "@/components/primitives/lang-switch";
 import { Logo, LogoMark } from "@/components/primitives/logo";
@@ -12,7 +14,7 @@ import { ThemeToggle } from "@/components/primitives/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { common } from "@/lib/i18n/common";
-import { useT } from "@/lib/i18n";
+import { defineDict, useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** Public navigation. Page teams own these routes; the labels live in lib/i18n/common.ts (nav.*). */
@@ -23,7 +25,59 @@ export const PUBLIC_NAV = [
   { href: "/creators", key: "nav.creators" },
 ] as const;
 
-const SOURCE_URL = "https://github.com/tairqaldy/qaqpa";
+/**
+ * Shell words that lib/i18n/common.ts (read-only for the flow build) does not have yet. `tagline` replaces
+ * common's footer.tagline, whose "safe deals" read as a promise for a custodial, unaudited escrow; `notices` names
+ * the banners' region, so the testnet line sits inside a landmark (axe "region").
+ */
+const shell = defineDict({
+  en: {
+    status: "Status",
+    newTab: "opens in a new tab",
+    esep: "Esep",
+    notices: "Network notices",
+    tagline: "Shielded payments for private Telegram channels, custodial escrow deals and a tenge tax draft.",
+  },
+  ru: {
+    status: "Статус",
+    newTab: "откроется в новой вкладке",
+    esep: "Esep",
+    notices: "Уведомления о сети",
+    tagline: "Экранированные платежи для закрытых Telegram-каналов, сделки через кастодиальный эскроу и черновик налога в тенге.",
+  },
+  kk: {
+    status: "Күйі",
+    newTab: "жаңа қойындыда ашылады",
+    esep: "Esep",
+    notices: "Желі туралы хабарламалар",
+    tagline: "Жабық Telegram арналарына экрандалған төлемдер, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы.",
+  },
+});
+
+/**
+ * The nav as shown: PUBLIC_NAV plus Esep for hire (/esep), the paid AI product. In the header Esep shows from 1024
+ * only, so five links never squeeze the bar between 768 and 1023; the menu sheet and the footer always list it.
+ */
+function useNavItems(): { href: string; label: string; lgOnly?: boolean }[] {
+  const t = useT(common);
+  const ts = useT(shell);
+  return [
+    ...PUBLIC_NAV.map(({ href, key }) => ({ href, label: t(key) })),
+    { href: "/esep", label: ts("esep"), lgOnly: true },
+  ];
+}
+
+/** Every public footer links these (flow spec §2.5 e5–e9): what a judge needs without Telegram. */
+function GithubLink({ className }: { className?: string }) {
+  const ts = useT(shell);
+  return (
+    <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1", className)}>
+      GitHub
+      <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />
+      <span className="sr-only"> ({ts("newTab")})</span>
+    </a>
+  );
+}
 
 /** Content widths (contract): pay 560, read 680, landing 1200. `narrow` and `wide` are older names. */
 const WIDTH = {
@@ -36,16 +90,17 @@ const WIDTH = {
 export type ShellWidth = keyof typeof WIDTH;
 
 function NavLinks({ vertical = false, onNavigate }: { vertical?: boolean; onNavigate?: () => void }) {
-  const t = useT(common);
+  const items = useNavItems();
   const path = usePathname();
   return (
     <ul className={cn(vertical ? "grid gap-1" : "flex items-center gap-1")}>
-      {PUBLIC_NAV.map(({ href, key }) => {
+      {items.map(({ href, label, lgOnly }) => {
         const active = path === href || path.startsWith(`${href}/`);
         return (
-          <li key={href}>
+          <li key={href} className={cn(lgOnly && !vertical && "hidden lg:block")}>
             <Link
               href={href}
+              transitionTypes={NAV_FORWARD}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(
@@ -55,12 +110,31 @@ function NavLinks({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
                 active && vertical && "bg-glass-strong",
               )}
             >
-              {t(key)}
+              {label}
             </Link>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * The logo as the Home link, a `nav-back` navigation like every Back link (flow spec §1.5). <Logo> has no
+ * transitionTypes prop, so the shell draws the link and <Logo href={null}> only the mark and the word.
+ */
+function HomeLogo({ className, onClick }: { className?: string; onClick?: () => void }) {
+  const t = useT(common);
+  return (
+    <Link
+      href="/"
+      transitionTypes={NAV_BACK}
+      onClick={onClick}
+      aria-label={t("nav.home")}
+      className={cn("inline-flex min-w-0 max-w-full items-center rounded-control", className)}
+    >
+      <Logo href={null} />
+    </Link>
   );
 }
 
@@ -94,131 +168,162 @@ export function PublicShell({
   mainClassName?: string;
 }) {
   const t = useT(common);
+  const ts = useT(shell);
+  const navItems = useNavItems();
   const net = useNetwork();
   const [open, setOpen] = useState(false);
   const pay = width === "pay" || width === "narrow";
   const showNav = nav ?? !pay;
   const w = WIDTH[width];
   const testnet = flags?.testnet ?? net.testnet;
+  const demo = flags?.demo ?? net.demo;
 
+  // The whole frame is the page's view transition (flow spec §1.5): React runs enter and exit only for a
+  // <ViewTransition> that sits above every DOM node of the page, so it wraps the root div, not <main>. The
+  // banners and the header carry their own names and never move, so on a typed navigation (NAV_FORWARD /
+  // NAV_BACK) only the body and footer slide 24 px and crossfade. A page.tsx may wrap this in its own
+  // <PageTransition> as well; React then animates the outer one, with the same result.
   return (
-    <div className="flex min-h-dvh flex-col pt-safe">
-      <FlagBanners testnet={flags?.testnet} demo={flags?.demo} />
-      <header className="glass-strong no-print sticky top-safe z-40 rounded-none border-x-0 border-t-0 shadow-(--glass-rim)">
-        <div className={cn("mx-auto flex h-16 w-full items-center gap-3 px-gutter", w)}>
-          <div className="-m-1 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-1 md:flex-initial">{brand ?? <Logo />}</div>
-          {showNav && (
-            <nav aria-label={t("nav.main")} className="ml-4 hidden md:block">
-              <NavLinks />
-            </nav>
-          )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {right}
-            {!showNav && <PrefsMenu className="sm:hidden" />}
-            <LangSwitch className="hidden sm:inline-flex" />
-            <ThemeToggle className="hidden sm:inline-flex" />
-            {showNav && (
-              <Sheet open={open} onOpenChange={setOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="md:hidden" aria-label={t("nav.openMenu")}>
-                    <Menu aria-hidden />
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="right" className="flex w-[86%] max-w-sm flex-col gap-6 p-5 pt-6">
-                  <SheetTitle className="sr-only">{t("nav.menu")}</SheetTitle>
-                  <Logo onClick={() => setOpen(false)} />
-                  <nav aria-label={t("nav.main")}>
-                    <NavLinks vertical onNavigate={() => setOpen(false)} />
-                  </nav>
-                  <div className="mt-auto flex items-center justify-between gap-3">
-                    <LangSwitch />
-                    <ThemeToggle />
-                  </div>
-                </SheetContent>
-              </Sheet>
-            )}
-          </div>
+    <PageTransition>
+      <div className="flex min-h-dvh flex-col pt-safe">
+        <div
+          style={{ viewTransitionName: "site-banners" }}
+          {...(testnet || demo ? { role: "region", "aria-label": ts("notices") } : {})}
+        >
+          <FlagBanners testnet={flags?.testnet} demo={flags?.demo} />
         </div>
-      </header>
-
-      <main
-        id="main"
-        tabIndex={-1}
-        className={cn(
-          "mx-auto w-full flex-1 outline-none",
-          pay && "grid content-start gap-4 px-gutter pt-5 pb-14 [--gutter:1rem]",
-          !pay && w !== "max-w-landing" && "px-gutter pt-10 pb-20",
-          w,
-          mainClassName,
-        )}
-      >
-        {children}
-      </main>
-
-      {footer && (
-        <footer className="no-print border-t border-stroke pb-safe">
-          {pay ? (
-            <div className={cn("mx-auto flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 px-gutter py-6 text-small", w)}>
-              <span className="inline-flex items-center gap-2">
-                <LogoMark size={16} />
-                {testnet ? t("footer.testnet") : t("footer.mainnet")}
-              </span>
-              <Link href="/privacy" className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink">
-                {t("nav.privacy")}
-              </Link>
-              <Link href="/how-it-works" className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink">
-                {t("nav.howItWorks")}
-              </Link>
+        <header
+          style={{ viewTransitionName: "site-header" }}
+          className="glass-strong no-print sticky top-safe z-40 rounded-none border-x-0 border-t-0 shadow-(--glass-rim)"
+        >
+          {/* With the nav shown the bar is landing-wide whatever the page's width: at 680 (read) the logo and the
+              links did not fit side by side. Pay pages hide the nav and keep the bar on their own column. */}
+          <div className={cn("mx-auto flex h-16 w-full items-center gap-3 px-gutter", showNav ? "max-w-landing" : w)}>
+            <div className="-m-1 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-1 md:flex-initial">{brand ?? <HomeLogo className="max-md:min-h-11" />}</div>
+            {showNav && (
+              <nav aria-label={t("nav.main")} className="ml-4 hidden md:block">
+                <NavLinks />
+              </nav>
+            )}
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {right}
+              {!showNav && <PrefsMenu className="sm:hidden" />}
+              <LangSwitch className="hidden sm:inline-flex" />
+              <ThemeToggle className="hidden sm:inline-flex" />
+              {showNav && (
+                <Sheet open={open} onOpenChange={setOpen}>
+                  <SheetTrigger asChild>
+                    <Button variant="ghost" size="icon" className="md:hidden" aria-label={t("nav.openMenu")}>
+                      <Menu aria-hidden />
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent side="right" className="flex w-[86%] max-w-sm flex-col gap-6 p-5 pt-6">
+                    <SheetTitle className="sr-only">{t("nav.menu")}</SheetTitle>
+                    <HomeLogo onClick={() => setOpen(false)} />
+                    <nav aria-label={t("nav.main")}>
+                      <NavLinks vertical onNavigate={() => setOpen(false)} />
+                    </nav>
+                    <div className="mt-auto flex items-center justify-between gap-3">
+                      <LangSwitch />
+                      <ThemeToggle />
+                    </div>
+                  </SheetContent>
+                </Sheet>
+              )}
             </div>
-          ) : (
-            <div className="mx-auto grid w-full max-w-landing gap-10 px-gutter py-12 md:grid-cols-[1.4fr_1fr_1fr]">
-              <div className="grid content-start gap-3">
-                <Logo />
-                <p className="max-w-[36ch] text-small">{t("footer.tagline")}</p>
-              </div>
-              <div className="grid content-start gap-3">
-                <p className="text-label">{t("footer.product")}</p>
-                <ul className="grid gap-2 text-ui">
-                  {PUBLIC_NAV.map(({ href, key }) => (
-                    <li key={href}>
-                      <Link href={href} className="rounded-chip text-ink-2 hover:text-ink">
-                        {t(key)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="grid content-start gap-3">
-                <p className="text-label">{t("footer.learn")}</p>
-                <ul className="grid gap-2 text-ui">
-                  <li>
-                    <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="rounded-chip text-ink-2 hover:text-ink">
-                      {t("footer.source")}
-                    </a>
-                  </li>
-                  <li>
-                    <Link href="/styleguide" className="rounded-chip text-ink-2 hover:text-ink">
-                      {t("footer.styleguide")}
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/dashboard" className="rounded-chip text-ink-2 hover:text-ink">
-                      {t("nav.dashboard")}
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-stroke pt-6 text-small md:col-span-3">
-                <span className="inline-flex items-center gap-2 text-ink">
+          </div>
+        </header>
+
+        <main
+          id="main"
+          tabIndex={-1}
+          className={cn(
+            "mx-auto w-full flex-1 outline-none",
+            pay && "grid content-start gap-4 px-gutter pt-5 pb-14 [--gutter:1rem]",
+            !pay && w !== "max-w-landing" && "px-gutter pt-10 pb-20",
+            w,
+            mainClassName,
+          )}
+        >
+          {children}
+        </main>
+
+        {footer && (
+          <footer className="no-print border-t border-stroke pb-safe">
+            {pay ? (
+              <div className={cn("mx-auto flex w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 px-gutter py-6 text-small", w)}>
+                <span className="inline-flex items-center gap-2">
                   <LogoMark size={16} />
                   {testnet ? t("footer.testnet") : t("footer.mainnet")}
                 </span>
-                {testnet && <span>{t("footer.testCoins")}</span>}
+                <Link href="/how-it-works" transitionTypes={NAV_FORWARD} className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
+                  {t("nav.howItWorks")}
+                </Link>
+                <Link href="/privacy" transitionTypes={NAV_FORWARD} className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
+                  {t("nav.privacy")}
+                </Link>
+                <Link href="/status" transitionTypes={NAV_FORWARD} className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
+                  {ts("status")}
+                </Link>
+                <GithubLink className="rounded-chip underline decoration-stroke-strong underline-offset-4 hover:text-ink max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center" />
               </div>
-            </div>
-          )}
-        </footer>
-      )}
-    </div>
+            ) : (
+              <div className="mx-auto grid w-full max-w-landing gap-10 px-gutter py-12 max-md:grid-cols-2 max-md:gap-x-6 md:grid-cols-[1.4fr_1fr_1fr]">
+                <div className="grid content-start gap-3 max-md:col-span-2 max-md:gap-4">
+                  <HomeLogo className="justify-self-start max-md:-mx-2 max-md:-my-[calc((44px-26px)/2)] max-md:min-h-11 max-md:px-2" />
+                  <p className="max-w-[36ch] text-small">{ts("tagline")}</p>
+                </div>
+                <div className="grid content-start gap-3 max-md:gap-4">
+                  <p className="text-label">{t("footer.product")}</p>
+                  <ul className="grid gap-2 text-ui max-md:-my-3 max-md:gap-0">
+                    {navItems.map(({ href, label }) => (
+                      <li key={href}>
+                        <Link href={href} transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
+                          {label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="grid content-start gap-3 max-md:gap-4">
+                  <p className="text-label">{t("footer.learn")}</p>
+                  <ul className="grid gap-2 text-ui max-md:-my-3 max-md:gap-0">
+                    <li>
+                      <Link href="/status" transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
+                        {ts("status")}
+                      </Link>
+                    </li>
+                    <li>
+                      <GithubLink className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2" />
+                    </li>
+                    <li>
+                      <Link href="/styleguide" transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
+                        {t("footer.styleguide")}
+                      </Link>
+                    </li>
+                    {/* The creator dashboard is reachable only on a tailnet device or a demo server: the public
+                        edge (infra/homeserver/Caddyfile) answers 404 for /dashboard*, so the link shows in demo only. */}
+                    {demo && (
+                      <li>
+                        <Link href="/dashboard" transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
+                          {t("nav.dashboard")}
+                        </Link>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-stroke pt-6 text-small max-md:col-span-2 md:col-span-3">
+                  <span className="inline-flex items-center gap-2 text-ink">
+                    <LogoMark size={16} />
+                    {testnet ? t("footer.testnet") : t("footer.mainnet")}
+                  </span>
+                  {testnet && <span>{t("footer.testCoins")}</span>}
+                </div>
+              </div>
+            )}
+          </footer>
+        )}
+      </div>
+    </PageTransition>
   );
 }
