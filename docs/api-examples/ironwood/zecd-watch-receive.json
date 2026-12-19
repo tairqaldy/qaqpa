@@ -1,0 +1,33 @@
+{
+  "wallet": "watch-receive",
+  "method": "listsinceblock \"\" 1",
+  "zecd": "ghcr.io/zecrocks/zecd:0.11.0-rc1 (testnet, lightwalletd testnet.zec.rocks)",
+  "addresses": "shortened for privacy",
+  "lastblock": "000010984cd96b54309f315bceaf0a016b3b2954575672e790bbb14ad9231a32",
+  "transactions": [
+    {
+      "category": "receive",
+      "amount": 0.00641309,
+      "confirmations": 583,
+      "txid": "67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30",
+      "pool": "ironwood",
+      "blockheight": 4762404,
+      "blocktime": 1797683532,
+      "time": 1797683532,
+      "memoStr": "(redacted)",
+      "address": "utest17dd7…xn80wa"
+    },
+    {
+      "category": "receive",
+      "amount": 0.0198,
+      "confirmations": 465,
+      "txid": "e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483",
+      "pool": "ironwood",
+      "blockheight": 4762522,
+      "blocktime": 1797686632,
+      "time": 1797686632,
+      "memoStr": "Kepil 1 release",
+      "address": "utest1nt94…cen77x"
+    }
+  ]
+}

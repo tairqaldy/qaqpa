@@ -1,0 +1,23 @@
+# Ironwood evidence, 19 Dec 2026
+
+Every live testnet transaction Qaqpa made or received on 19 Dec, as two public explorers and our own zecd wallets report it. All seven are version 6 transactions with an Ironwood bundle of 2 actions, no transparent inputs or outputs, no Orchard, Sapling or Sprout parts, and a fee of 10,000 zat. How to check them yourself: [docs/verify.md](../../verify.md).
+
+| Tx | What it was | Block (UTC time) | Explorer JSON |
+| --- | --- | --- | --- |
+| `67a41354…79ae30` | Pass 1001 paid: 0.00641309 TAZ to the pass's own address | 4,762,404 (12:32:12) | [zcashexplorer](67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30.json), [cipherscan](67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30.cipherscan.json) |
+| `3c2bb4ab…af8690` | The test payer funds the escrow wallet with 0.05 TAZ for the smoke tests | 4,762,406 (12:32:58) | [zcashexplorer](3c2bb4ab6cba325b706bfa432eb8a31f356a839e7e3651e40c66176a64af8690.json), [cipherscan](3c2bb4ab6cba325b706bfa432eb8a31f356a839e7e3651e40c66176a64af8690.cipherscan.json) |
+| `7224b5db…577850` | Escrow smoke payout: 0.01 TAZ back to the test payer | 4,762,418 (12:38:43) | [zcashexplorer](7224b5db94bb1da0b4ff1060d150689a4b2ec73b0197a25dbc2a3698c9577850.json), [cipherscan](7224b5db94bb1da0b4ff1060d150689a4b2ec73b0197a25dbc2a3698c9577850.cipherscan.json) |
+| `553a3862…234c8c` | 0.01 TAZ to the escrow's address at index 900 | 4,762,422 (12:40:27) | [zcashexplorer](553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c.json), [cipherscan](553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c.cipherscan.json) |
+| `a7c20ebe…47430f` | Escrow payout of 0.045 TAZ, more than the escrow held outside the index-900 note | 4,762,435 (12:47:56) | [zcashexplorer](a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f.json), [cipherscan](a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f.cipherscan.json) |
+| `60c1e1c2…2a3ae3` | Kepil deal №1 funded: 0.02 TAZ to the deal's escrow address | 4,762,462 (12:58:39) | [zcashexplorer](60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3.json), [cipherscan](60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3.cipherscan.json) |
+| `e06a17d9…481483` | Kepil deal №1 released: 0.0198 TAZ to the seller | 4,762,522 (13:23:52) | [zcashexplorer](e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483.json), [cipherscan](e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483.cipherscan.json) |
+
+Open any transaction on the explorers' own pages: `https://testnet.zcashexplorer.app/transactions/<txid>` and `https://testnet.cipherscan.app/tx/<txid>` (CipherScan's pages sit behind a browser check; its API at `https://api.testnet.cipherscan.app/api/tx/<txid>` answers scripts).
+
+## The files
+
+- **`<txid>.json`**: the response of `https://testnet.zcashexplorer.app/transactions/<txid>/raw`, byte for byte, fetched on 19 Dec 2026 at 17:07 UTC. It is the node's `getrawtransaction <txid> 1`. Look at `"version": 6`, `"vin": []`, `"vout": []`, `"ironwood": { "actions": [ 2 entries ], "valueBalanceZat": 10000 }`, `"orchard": { "actions": [] }`, `"vShieldedSpend": []`, `"vShieldedOutput": []` and `"vjoinsplit": []`. The Ironwood value balance is the fee, because nothing else enters or leaves the shielded pool. `hex` is the whole raw transaction.
+- **`<txid>.cipherscan.json`**: the response of `https://api.testnet.cipherscan.app/api/tx/<txid>` at the same time, indented, values unchanged. Look at `"version": 6`, `"hasIronwood": true`, `"ironwoodActions": 2`, `"orchardActions": 0`, `"inputs": []`, `"outputs": []` and `"feeZat": "10000"`.
+- **`zecd-watch-receive.json`** and **`zecd-escrow.json`**: `listsinceblock "" 1` on our two zecd 0.11.0-rc1 wallets (the creator's watch-only wallet and the Kepil escrow), trimmed to the fields shown (`vout`, `diversifier_index`, `blockhash`, `blockindex`, `timereceived`, the hex `memo` and other fields left out), addresses shortened, two memos replaced by `(redacted)`; `wallet`, `method`, `zecd` and `addresses` are our labels. Every entry, received and sent, carries `"pool": "ironwood"`. `blockheight`, `blocktime` and `time` are zecd's own fields (zecd 0.11.0-rc1 adds the block fields to mined entries, `push_wallet_tx_fields` in its `src/rpc/wallet_methods.rs`) and match both explorers' height and block time for every entry. The watch-only listing was taken at block 4,762,986, the escrow's at 4,762,987. These are our own wallets' records, not public data: they are what links a txid to an amount and a pass or deal.
+
+`confirmations` in all files is the count at the time of fetching; it only grows.

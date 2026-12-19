@@ -1,0 +1,84 @@
+{
+  "wallet": "escrow",
+  "method": "listsinceblock \"\" 1",
+  "zecd": "ghcr.io/zecrocks/zecd:0.11.0-rc1 (testnet, lightwalletd testnet.zec.rocks)",
+  "addresses": "shortened for privacy",
+  "lastblock": "00001eda6897fbdd9e536d68f2afffc31a6591ec81d8ee9008b9f7d5dc72f80a",
+  "transactions": [
+    {
+      "category": "receive",
+      "amount": 0.05,
+      "confirmations": 582,
+      "txid": "3c2bb4ab6cba325b706bfa432eb8a31f356a839e7e3651e40c66176a64af8690",
+      "pool": "ironwood",
+      "blockheight": 4762406,
+      "blocktime": 1797683578,
+      "time": 1797683578,
+      "memoStr": "(redacted)",
+      "address": "utest17z77…trvdf4"
+    },
+    {
+      "category": "send",
+      "amount": -0.01,
+      "fee": -0.0001,
+      "confirmations": 570,
+      "txid": "7224b5db94bb1da0b4ff1060d150689a4b2ec73b0197a25dbc2a3698c9577850",
+      "pool": "ironwood",
+      "blockheight": 4762418,
+      "blocktime": 1797683923,
+      "time": 1797683923,
+      "memoStr": "Kepil smoke 2026-12-19T12:38",
+      "address": "utest136uu…4se4l7"
+    },
+    {
+      "category": "receive",
+      "amount": 0.01,
+      "confirmations": 566,
+      "txid": "553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c",
+      "pool": "ironwood",
+      "blockheight": 4762422,
+      "blocktime": 1797684027,
+      "time": 1797684027,
+      "memoStr": "Kepil index-900 check",
+      "address": "utest1xk92…u574f0"
+    },
+    {
+      "category": "send",
+      "amount": -0.045,
+      "fee": -0.0001,
+      "confirmations": 553,
+      "txid": "a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f",
+      "pool": "ironwood",
+      "blockheight": 4762435,
+      "blocktime": 1797684476,
+      "time": 1797684476,
+      "memoStr": "Kepil smoke 2026-12-19T12:47",
+      "address": "utest136uu…4se4l7"
+    },
+    {
+      "category": "receive",
+      "amount": 0.02,
+      "confirmations": 526,
+      "txid": "60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3",
+      "pool": "ironwood",
+      "blockheight": 4762462,
+      "blocktime": 1797685119,
+      "time": 1797685119,
+      "memoStr": "Kepil 1",
+      "address": "utest136s7…h9mltg"
+    },
+    {
+      "category": "send",
+      "amount": -0.0198,
+      "fee": -0.0001,
+      "confirmations": 466,
+      "txid": "e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483",
+      "pool": "ironwood",
+      "blockheight": 4762522,
+      "blocktime": 1797686632,
+      "time": 1797686632,
+      "memoStr": "Kepil 1 release",
+      "address": "utest1nt94…cen77x"
+    }
+  ]
+}
