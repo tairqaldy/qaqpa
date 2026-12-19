@@ -43,7 +43,8 @@ export function DealMoment({ status, role }: { status: DealStatus; role: "buyer"
           <span
             className={cn(
               "grid size-[26px] place-items-center rounded-full font-serif text-[13px] shadow-[inset_0_0_0_1px_var(--stroke-strong)]",
-              side === "held" && "opacity-0",
+              // Before payment the money is still the buyer's: no coin on the track yet.
+              (side === "held" || (side === "buyer" && status !== "refunded")) && "opacity-0",
             )}
             style={{
               background: gold
