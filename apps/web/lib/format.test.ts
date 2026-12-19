@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatCountdown,
+  formatDate,
+  formatDateTime,
+  formatKzt,
+  formatTime,
+  formatZec,
+  periodLabel,
+  periodOptions,
+  secondsUntil,
+  shortAddress,
+  zatToZec,
+} from "./format";
+
+// Intl uses no-break spaces for grouping; compare with plain spaces.
+const plain = (s: string) => s.replace(/[  ]/g, " ");
+
+describe("formatKzt", () => {
+  it("groups thousands ru-KZ style with the tenge sign", () => {
+    expect(plain(formatKzt("2000.00"))).toBe("2 000 ₸");
+    expect(plain(formatKzt("96000"))).toBe("96 000 ₸");
+    expect(plain(formatKzt(15803.65))).toBe("15 804 ₸");
+  });
+  it("can show tiyn", () => {
+    expect(plain(formatKzt("15803.65", { tiyn: true }))).toBe("15 803,65 ₸");
+  });
+  it("never prints NaN", () => {
+    expect(plain(formatKzt("oops"))).toBe("— ₸");
+  });
+});
+
+describe("formatZec", () => {
+  it("keeps every digit of the string and uses a decimal comma", () => {
+    expect(formatZec("0.00632766")).toBe("0,00632766");
+    expect(plain(formatZec("0.05", { unit: true }))).toBe("0,05 ZEC");
+  });
+  it("trims trailing zeros but respects minDecimals", () => {
+    expect(formatZec("0.0500")).toBe("0,05");
+    expect(formatZec("1", { minDecimals: 2 })).toBe("1,00");
+    expect(formatZec("0.0495", { minDecimals: 4 })).toBe("0,0495");
+  });
+  it("groups large integer parts", () => {
+    expect(plain(formatZec("12345.5"))).toBe("12 345,5");
+  });
+  it("does not go through floats", () => {
+    expect(formatZec("0.30372768")).toBe("0,30372768");
+    expect(formatZec("123456789.12345678").endsWith(",12345678")).toBe(true);
+  });
+});
+
+describe("zatToZec", () => {
+  it("converts zatoshi exactly", () => {
+    expect(zatToZec("632766")).toBe("0.00632766");
+    expect(zatToZec("5000000")).toBe("0.05");
+    expect(zatToZec("100000000")).toBe("1");
+    expect(zatToZec("0")).toBe("0");
+    expect(zatToZec("1898298")).toBe("0.01898298");
+  });
+});
+
+describe("dates in Almaty time (UTC+5)", () => {
+  it("formats times and dates", () => {
+    expect(formatTime("2026-12-19T11:30:00Z")).toBe("16:30");
+    expect(formatDateTime("2026-12-19T11:30:00Z")).toBe("19 Dec, 16:30");
+    expect(formatDate("2027-01-18T11:31:00Z")).toBe("18.01.2027");
+  });
+  it("rolls over midnight correctly", () => {
+    expect(formatDate("2026-12-31T20:00:00Z")).toBe("01.01.2027");
+  });
+});
+
+describe("countdown helpers", () => {
+  it("formats mm:ss", () => {
+    expect(formatCountdown(1799)).toBe("29:59");
+    expect(formatCountdown(0)).toBe("00:00");
+    expect(formatCountdown(-5)).toBe("00:00");
+  });
+  it("never goes negative", () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    expect(secondsUntil("2026-12-19T12:00:30Z", now)).toBe(30);
+    expect(secondsUntil("2026-12-19T11:00:00Z", now)).toBe(0);
+  });
+});
+
+describe("periods (F-PASS-7, F-PASS-9)", () => {
+  it("offers 1, 3, 12 up to maxPeriods", () => {
+    expect(periodOptions(12)).toEqual([1, 3, 12]);
+    expect(periodOptions(3)).toEqual([1, 3]);
+    expect(periodOptions(1)).toEqual([1]);
+    expect(periodOptions(0)).toEqual([1]);
+  });
+  it("labels periods and lifetime", () => {
+    expect(periodLabel(1, 30)).toBe("1 month");
+    expect(periodLabel(12, 30)).toBe("12 months");
+    expect(periodLabel(1, null)).toBe("Forever");
+    expect(periodLabel(2, 7)).toBe("14 days");
+  });
+});
+
+describe("shortAddress", () => {
+  it("keeps short values and shortens long ones", () => {
+    expect(shortAddress("utest1abc")).toBe("utest1abc");
+    expect(shortAddress("utest1PLACEHOLDERpassaddress")).toBe("utest1PLAC…ddress");
+  });
+});

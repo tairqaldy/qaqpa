@@ -1,0 +1,172 @@
+[
+  {
+    "at": "2026-12-19T12:06:00Z",
+    "source": "deal_fee",
+    "plan": null,
+    "passNumber": null,
+    "dealId": 7,
+    "zec": "0.0005",
+    "kzt": "158.04",
+    "rate": {
+      "zecUsd": "612.40",
+      "usdKzt": "516.12",
+      "date": "2026-12-19",
+      "stale": false
+    },
+    "confirmations": 4,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-19T11:31:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1042,
+    "dealId": null,
+    "zec": "0.00632766",
+    "kzt": "2000.00",
+    "rate": {
+      "zecUsd": "612.40",
+      "usdKzt": "516.12",
+      "date": "2026-12-19",
+      "stale": false
+    },
+    "confirmations": 12,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-19T09:02:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1041,
+    "dealId": null,
+    "zec": "0.01898298",
+    "kzt": "6000.00",
+    "rate": {
+      "zecUsd": "612.40",
+      "usdKzt": "516.12",
+      "date": "2026-12-19",
+      "stale": false
+    },
+    "confirmations": 40,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-18T16:47:00Z",
+    "source": "pass",
+    "plan": "Insider KZ · Forever",
+    "passNumber": 1040,
+    "dealId": null,
+    "zec": "0.0949149",
+    "kzt": "30000.00",
+    "rate": {
+      "zecUsd": "610.10",
+      "usdKzt": "518.04",
+      "date": "2026-12-18",
+      "stale": false
+    },
+    "confirmations": 520,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-18T07:15:00Z",
+    "source": "deal_fee",
+    "plan": null,
+    "passNumber": null,
+    "dealId": 5,
+    "zec": "0.01",
+    "kzt": "3121.00",
+    "rate": {
+      "zecUsd": "610.10",
+      "usdKzt": "518.04",
+      "date": "2026-12-18",
+      "stale": false
+    },
+    "confirmations": 880,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-17T04:30:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1039,
+    "dealId": null,
+    "zec": "0.0064892",
+    "kzt": "2000.00",
+    "rate": {
+      "zecUsd": "596.50",
+      "usdKzt": "516.67",
+      "date": "2026-12-17",
+      "stale": true
+    },
+    "confirmations": 1650,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-15T14:10:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1038,
+    "dealId": null,
+    "zec": "0.00637755",
+    "kzt": "2000.00",
+    "rate": {
+      "zecUsd": "606.20",
+      "usdKzt": "517.30",
+      "date": "2026-12-15",
+      "stale": false
+    },
+    "confirmations": 2410,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-12T10:44:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1037,
+    "dealId": null,
+    "zec": "0.01923077",
+    "kzt": "6000.00",
+    "rate": {
+      "zecUsd": "603.00",
+      "usdKzt": "517.40",
+      "date": "2026-12-12",
+      "stale": false
+    },
+    "confirmations": 3560,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-08T18:20:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1036,
+    "dealId": null,
+    "zec": "0.00641026",
+    "kzt": "2000.00",
+    "rate": {
+      "zecUsd": "602.00",
+      "usdKzt": "518.20",
+      "date": "2026-12-08",
+      "stale": false
+    },
+    "confirmations": 5120,
+    "simulated": false
+  },
+  {
+    "at": "2026-12-03T06:05:00Z",
+    "source": "pass",
+    "plan": "Insider KZ",
+    "passNumber": 1035,
+    "dealId": null,
+    "zec": "0.00645161",
+    "kzt": "2000.00",
+    "rate": {
+      "zecUsd": "598.80",
+      "usdKzt": "517.70",
+      "date": "2026-12-03",
+      "stale": false
+    },
+    "confirmations": 7030,
+    "simulated": false
+  }
+]

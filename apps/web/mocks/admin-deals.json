@@ -1,0 +1,68 @@
+[
+  {
+    "id": 9,
+    "kind": "service",
+    "status": "disputed",
+    "what": "Logo for @demo_channel: three options",
+    "priceZec": "0.03",
+    "feeZec": "0.0003",
+    "deliverBy": "2026-12-21T07:00:00Z",
+    "createdAt": "2026-12-19T13:00:00Z",
+    "disputed": true
+  },
+  {
+    "id": 8,
+    "kind": "tg_channel",
+    "status": "awaiting_payment",
+    "what": "Channel @kz_tech_digest with its username",
+    "priceZec": "0.12",
+    "feeZec": "0.0012",
+    "deliverBy": "2026-12-21T12:00:00Z",
+    "createdAt": "2026-12-19T12:50:00Z",
+    "disputed": false
+  },
+  {
+    "id": 7,
+    "kind": "tg_channel",
+    "status": "released",
+    "what": "Channel @demo_channel with its username",
+    "priceZec": "0.05",
+    "feeZec": "0.0005",
+    "deliverBy": "2026-12-20T15:00:00Z",
+    "createdAt": "2026-12-19T11:20:00Z",
+    "disputed": false
+  },
+  {
+    "id": 6,
+    "kind": "service",
+    "status": "in_progress",
+    "what": "Ten posts for a coffee shop channel",
+    "priceZec": "0.02",
+    "feeZec": "0.0002",
+    "deliverBy": "2026-12-22T09:00:00Z",
+    "createdAt": "2026-12-18T15:30:00Z",
+    "disputed": false
+  },
+  {
+    "id": 5,
+    "kind": "tg_channel",
+    "status": "released",
+    "what": "Channel @almaty_deals with its username",
+    "priceZec": "1",
+    "feeZec": "0.01",
+    "deliverBy": "2026-12-18T12:00:00Z",
+    "createdAt": "2026-12-17T10:00:00Z",
+    "disputed": false
+  },
+  {
+    "id": 4,
+    "kind": "tg_channel",
+    "status": "refunded",
+    "what": "Channel @old_memes_kz",
+    "priceZec": "0.08",
+    "feeZec": "0.0008",
+    "deliverBy": "2026-12-16T12:00:00Z",
+    "createdAt": "2026-12-15T09:00:00Z",
+    "disputed": false
+  }
+]
