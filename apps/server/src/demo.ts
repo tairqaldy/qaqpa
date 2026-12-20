@@ -10,6 +10,8 @@ import { zecToZat } from "@qaqpa/core/money";
 export const DEMO_SELLER = "100001";
 export const DEMO_BUYER = "100002";
 const DEMO_CHAT = "-1009990001";
+/** The personal username the demo seller holds (a username sale). */
+const DEMO_USERNAME = "qaqpa_demo_name";
 
 /** With the in-memory escrow wallet, wait 3 confirmations instead of 10 so a deal releases in about 15 s on camera. */
 export function tuneDemo(ctx: Ctx): void {
@@ -20,6 +22,7 @@ export function tuneDemo(ctx: Ctx): void {
 export async function seedDemo(ctx: Ctx): Promise<void> {
   if (ctx.tg instanceof FakeTelegram) {
     ctx.tg.addChat({ id: DEMO_CHAT, title: "Qaqpa Demo Channel", username: "qaqpa_demo_channel", members: 1240, ownerId: DEMO_SELLER, botIsAdmin: true });
+    ctx.tg.addChat({ id: DEMO_SELLER, title: "Demo seller", username: DEMO_USERNAME, ownerId: null, botIsAdmin: false, type: "private" });
   }
   const chatId = ctx.cfg.TELEGRAM_CHANNEL_ID || DEMO_CHAT;
   if (listPlans(ctx).length === 0) {
@@ -45,11 +48,16 @@ export async function seedDemo(ctx: Ctx): Promise<void> {
 
 type DemoLang = "en" | "ru" | "kk";
 /** The demo deal's terms in each language, so the deal page reads as one language (its h1 is terms.what). */
-const DEMO_WHAT: Record<"tg_channel" | "service", Record<DemoLang, string>> = {
+const DEMO_WHAT: Record<"tg_channel" | "tg_username" | "service", Record<DemoLang, string>> = {
   tg_channel: {
     en: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer",
     ru: "Канал @qaqpa_demo_channel вместе с юзернеймом; права владельца переходят покупателю",
     kk: "@qaqpa_demo_channel арнасы атымен бірге; иелік құқығы сатып алушыға өтеді",
+  },
+  tg_username: {
+    en: "The username @qaqpa_demo_name moves to the buyer's account",
+    ru: "Юзернейм @qaqpa_demo_name переходит на аккаунт покупателя",
+    kk: "@qaqpa_demo_name юзернеймі сатып алушының аккаунтына өтеді",
   },
   service: { en: "Logo design, three options", ru: "Дизайн логотипа, три варианта", kk: "Логотип дизайны, үш нұсқа" },
 };
@@ -63,7 +71,7 @@ const DEMO_WHAT: Record<"tg_channel" | "service", Record<DemoLang, string>> = {
 export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: string; lang?: string }): Promise<{ dealId: number; seller: string; buyer: string; sellerToken: string; buyerToken: string }> {
   // Same rule as simulateDeal and simulatePassPayment: only with the in-memory wallet, never a real one.
   if (!ctx.cfg.DEMO_MODE || !ctx.escrow || !ctx.escrow.simulated) throw new AppError("not_found", "Not found");
-  const kind = input.kind === "service" ? "service" : "tg_channel";
+  const kind = input.kind === "service" || input.kind === "tg_username" ? input.kind : "tg_channel";
   const lang: DemoLang = input.lang === "ru" || input.lang === "kk" ? input.lang : "en";
   const what = DEMO_WHAT[kind][lang];
   let priceZat: number;
@@ -72,9 +80,11 @@ export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: str
   const seller = await ctx.escrow.addressAt(900_001);
   const buyer = await ctx.escrow.addressAt(900_002);
   const d = await createDeal(ctx, {
-    role: "seller", tgUserId: DEMO_SELLER, address: seller,
+    role: "seller", tgUserId: DEMO_SELLER, tgUsername: DEMO_USERNAME, address: seller,
     terms: kind === "tg_channel"
       ? { kind, assetRef: "@qaqpa_demo_channel", what, priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang }
+      : kind === "tg_username"
+      ? { kind, assetRef: `@${DEMO_USERNAME}`, what, priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_username_check", lang }
       : { kind, assetRef: null, what, priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang },
   });
   await acceptDeal(ctx, d.buyerToken, { address: buyer, tgUserId: DEMO_BUYER });
