@@ -9,6 +9,7 @@ import { useLang, useT } from "@/lib/i18n";
 import { esepPublic } from "@/lib/i18n/esep-public";
 import { ApiError } from "@/lib/api";
 import { formatZec } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { PublicShell } from "@/components/shell/public-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { useNetwork } from "@/components/primitives/network";
@@ -17,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { esepApi, type ReportInfoDTO, type ReportLang, type ReportRegime } from "./api";
+import { form } from "./plural";
 import { almatyToday, MAX_FILE_BYTES, MAX_ROWS, monthRange, monthsOf, normalizedCsv, parsePayments, zatToZec } from "./csv";
 
 const REGIMES: ReportRegime[] = ["self_employed", "simplified", "general"];
@@ -29,6 +31,15 @@ function example(today: string): string {
   const ym = today.slice(0, 7), d = Number(today.slice(8, 10));
   const day = (n: number) => `${ym}-${String(Math.min(n, d)).padStart(2, "0")}`;
   return ["date,zec", `${day(1)},0.25`, `${day(5)},0.1`, `${day(9)},0.05`].join("\n");
+}
+
+/** Invisible copies of every option in their grid cell, from 640 up: the cell is as wide as the widest of them. */
+function Widest({ texts, className }: { texts: string[]; className: string }) {
+  return texts.map((text) => (
+    <span key={text} aria-hidden className={cn("invisible col-start-1 row-start-1 hidden h-0 overflow-hidden whitespace-nowrap sm:block", className)}>
+      {text}
+    </span>
+  ));
 }
 
 export function UploadPage() {
@@ -44,7 +55,9 @@ export function UploadPage() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [regime, setRegime] = useState<ReportRegime>("self_employed");
-  const [reportLang, setReportLang] = useState<ReportLang>(lang);
+  /** The report language the reader picked; until then it follows the site language (also after a switch in the header). */
+  const [pickedLang, setPickedLang] = useState<ReportLang | null>(null);
+  const reportLang: ReportLang = pickedLang ?? lang;
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -52,6 +65,31 @@ export function UploadPage() {
     let live = true;
     esepApi.info().then((i) => { if (live) setInfo(i); }).catch(() => {});
     return () => { live = false; };
+  }, []);
+
+  // Back (or "New report") after an order. Next keeps this page mounted but hidden (React Activity) while the order
+  // page shows, and hiding runs this cleanup: it ends the "Creating your order…" hold, so the page comes back usable
+  // with the list still in it. The hold lasts until the order page has replaced this one, so no second order slips in.
+  // A restore from the browser's back-forward cache runs no effects: pageshow does the same there.
+  // "New report" on an order page links here with ?new=1: that one comes back empty, so the list just ordered isn't paid
+  // for twice by mistake. The flag leaves the address at once, so a later Back to this page keeps its list.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("new")) {
+      url.searchParams.delete("new");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time read of the address on arrival
+      setText(""); setMonth(null); setFileError(null);
+    }
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) { setBusy(false); setSubmitError(null); }
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("pageshow", onShow);
+      setBusy(false);
+      setSubmitError(null);
+    };
   }, []);
 
   const today = almatyToday();
@@ -162,10 +200,10 @@ export function UploadPage() {
         {parsed && problems.length === 0 && rows.length > 0 && (
           <GlassCard as="section" spotlight={false} className="grid gap-3 p-4 sm:p-5" aria-labelledby="esep-preview">
             <h2 id="esep-preview" className="text-[15px] font-medium">{t("upload.preview.title")}</h2>
-            <p className="text-sm">{t("upload.preview.rows", { n: rows.length, zec: formatZec(zatToZec(totalZat), { unit }) })}</p>
+            <p className="text-sm">{t(`upload.preview.rows.${form(lang, rows.length)}`, { n: rows.length, zec: formatZec(zatToZec(totalZat), { unit }) })}</p>
             {parsed.columns && parsed.columns.total > 2 && (
               <p className="text-xs text-ink-3">
-                {t("upload.preview.columns", { date: parsed.columns.date + 1, amount: parsed.columns.amount + 1, ignored: parsed.columns.total - 2 })}
+                {t(`upload.preview.columns.${form(lang, parsed.columns.total - 2)}`, { date: parsed.columns.date + 1, amount: parsed.columns.amount + 1, ignored: parsed.columns.total - 2 })}
               </p>
             )}
             <table className="w-full text-sm">
@@ -197,18 +235,28 @@ export function UploadPage() {
             )}
             <div className="grid w-full gap-1.5 sm:w-auto">
               <Label htmlFor="esep-regime">{t("upload.options.regime")}</Label>
-              <Select value={regime} onValueChange={(v) => setRegime(v as ReportRegime)}>
-                {/* Wraps under 640: "Өзін-өзі жұмыспен қамтыған (4%)" on one line is wider than a 320 screen. */}
-                <SelectTrigger id="esep-regime" className="w-full py-2 text-left whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-11 sm:w-72 sm:whitespace-nowrap sm:data-[size=default]:h-10 sm:data-[size=default]:min-h-10"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {REGIMES.map((r) => <SelectItem key={r} value={r}>{t(`upload.regimes.${r}`)}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-ink-3">{t(`upload.regimes.${regime}Hint`)}</p>
+              {/* Under 640 the trigger is full width and wraps: "Өзін-өзі жұмыспен қамтыған (4%)" on one line is wider than
+                  a 320 screen. From 640 it stays on one line, and the column is as wide as the longest regime name or hint
+                  in this language (Widest), so no name is cut and the row doesn't move when the choice changes. */}
+              <div className="grid">
+                <Select value={regime} onValueChange={(v) => setRegime(v as ReportRegime)}>
+                  <SelectTrigger id="esep-regime" className="col-start-1 row-start-1 w-full py-2 text-left whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-11 sm:whitespace-nowrap sm:data-[size=default]:h-10 sm:data-[size=default]:min-h-10"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {REGIMES.map((r) => <SelectItem key={r} value={r}>{t(`upload.regimes.${r}`)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {/* The trigger's border, padding, gap and chevron around the name. */}
+                <Widest texts={REGIMES.map((r) => t(`upload.regimes.${r}`))} className="border-x border-transparent pr-9 pl-3.5 text-body" />
+              </div>
+              <div className="grid">
+                <p className="col-start-1 row-start-1 text-xs text-ink-3">{t(`upload.regimes.${regime}Hint`)}</p>
+                <Widest texts={REGIMES.map((r) => t(`upload.regimes.${r}Hint`))} className="text-xs" />
+              </div>
             </div>
             <div className="grid gap-1.5">
               <span className="text-small leading-snug font-medium text-ink-2">{t("upload.options.lang")}</span>
-              <ToggleGroup type="single" value={reportLang} onValueChange={(v) => v && setReportLang(v as ReportLang)} variant="outline" aria-label={t("upload.options.lang")}>
+              {/* A click on the language already on sends "": that is a choice too, so it stays on after a site switch. */}
+              <ToggleGroup type="single" value={reportLang} onValueChange={(v) => setPickedLang((v || reportLang) as ReportLang)} variant="outline" aria-label={t("upload.options.lang")}>
                 {LANGS.map((l) => <ToggleGroupItem key={l.id} value={l.id} className="px-3">{l.label}</ToggleGroupItem>)}
               </ToggleGroup>
             </div>
@@ -228,7 +276,8 @@ export function UploadPage() {
           <ul className="grid gap-1.5 text-sm text-ink-2">
             <li>{t("upload.privacy.sent")}</li>
             <li>{t("upload.privacy.ai")}</li>
-            <li>{t("upload.privacy.deleted", { days: info?.keepDays ?? 7, hours: info?.unpaidHours ?? 24 })}</li>
+            {/* Until /api/esep/info answers (and in the server-rendered HTML): core's REPORT_KEEP_SEC and REPORT_UNPAID_SEC. */}
+            <li>{t("upload.privacy.deleted", { days: info?.keepDays ?? 7, hours: info?.unpaidHours ?? 2 })}</li>
             <li>{t("upload.privacy.link")}</li>
           </ul>
         </GlassCard>

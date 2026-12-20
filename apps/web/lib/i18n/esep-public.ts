@@ -39,8 +39,12 @@ export const esepPublic = defineDict({
       },
       preview: {
         title: "Check before you pay",
-        rows: "{n} payments, {zec} in all",
-        columns: "Read from column {date} (date) and column {amount} (amount). The other {ignored} columns stay in your browser.",
+        /** Picked by form() in components/esep-public/plural.ts: EN counts; RU and KK use one text for both forms. */
+        rows: { one: "1 payment, {zec} in all", other: "{n} payments, {zec} in all" },
+        columns: {
+          one: "Read from column {date} (date) and column {amount} (amount). The other column stays in your browser.",
+          other: "Read from column {date} (date) and column {amount} (amount). The other {ignored} columns stay in your browser.",
+        },
         month: "Report month",
         outside: "Payments from other months ({n}) are left out. Order another report for them.",
         first: "First payments",
@@ -76,8 +80,9 @@ export const esepPublic = defineDict({
       regimes: {
         self_employed: "Self-employed (4%)",
         self_employedHint: "No sole proprietorship; limit 1 297 500 ₸ a month",
-        simplified: "Sole proprietor, form 910 (4%)",
-        simplifiedHint: "Simplified declaration twice a year",
+        // The server's own name (core tax-kz.ts), which the finished report prints in its tax box.
+        simplified: "Sole proprietor, simplified declaration 910 (4%)",
+        simplifiedHint: "Filed twice a year",
         general: "Ledger only, no tax",
         generalHint: "Income in tenge, no tax estimate",
       },
@@ -98,7 +103,7 @@ export const esepPublic = defineDict({
       title: "Esep report {n}",
       network: { testnet: "Testnet", mainnet: "Mainnet" },
       period: "{from} to {to}",
-      rows: "{n} payments, {zec}",
+      rows: { one: "1 payment, {zec}", other: "{n} payments, {zec}" },
       status: {
         awaiting: "Waiting for payment",
         seen: "Payment seen",
@@ -162,7 +167,7 @@ export const esepPublic = defineDict({
         next: "Next steps",
         fallback: "AI explanation unavailable: showing the numbers with fixed text.",
         simulatedAi: "Written by a simulated AI (demo): no Overpay credits were spent.",
-        cost: "AI cost: {cents} US cents through Overpay, {n} call(s).",
+        cost: { one: "AI cost: {cents} US cents through Overpay, 1 call.", other: "AI cost: {cents} US cents through Overpay, {n} calls." },
         print: "Print or save as PDF",
         made: "Made {date}",
         deleteOn: "This page and its data are deleted on {date}.",
@@ -218,8 +223,11 @@ export const esepPublic = defineDict({
       },
       preview: {
         title: "Проверьте перед оплатой",
-        rows: "Платежей: {n}, всего {zec}",
-        columns: "Взяты столбец {date} (дата) и столбец {amount} (сумма). Остальные столбцы ({ignored}) остаются в браузере.",
+        rows: { one: "Платежей: {n}, всего {zec}", other: "Платежей: {n}, всего {zec}" },
+        columns: {
+          one: "Взяты столбец {date} (дата) и столбец {amount} (сумма). Остальные столбцы ({ignored}) остаются в браузере.",
+          other: "Взяты столбец {date} (дата) и столбец {amount} (сумма). Остальные столбцы ({ignored}) остаются в браузере.",
+        },
         month: "Месяц отчёта",
         outside: "Платежи из других месяцев ({n}) не входят. Для них закажите отдельный отчёт.",
         first: "Первые платежи",
@@ -274,7 +282,7 @@ export const esepPublic = defineDict({
       title: "Отчёт Esep {n}",
       network: { testnet: "Тестовая сеть", mainnet: "Основная сеть" },
       period: "с {from} по {to}",
-      rows: "Платежей: {n}, {zec}",
+      rows: { one: "Платежей: {n}, {zec}", other: "Платежей: {n}, {zec}" },
       status: {
         awaiting: "Ждём оплату",
         seen: "Платёж виден",
@@ -338,7 +346,7 @@ export const esepPublic = defineDict({
         next: "Что сделать",
         fallback: "Пояснение ИИ недоступно: показаны числа с готовым текстом.",
         simulatedAi: "Написано симулированным ИИ (демо): кредиты Overpay не потрачены.",
-        cost: "Стоимость ИИ: {cents} центов США через Overpay, вызовов: {n}.",
+        cost: { one: "Стоимость ИИ: {cents} центов США через Overpay, вызовов: {n}.", other: "Стоимость ИИ: {cents} центов США через Overpay, вызовов: {n}." },
         print: "Распечатать или сохранить в PDF",
         made: "Сделан {date}",
         deleteOn: "Страница и её данные удаляются {date}.",
@@ -392,8 +400,11 @@ export const esepPublic = defineDict({
       },
       preview: {
         title: "Төлемес бұрын тексеріңіз",
-        rows: "{n} төлем, барлығы {zec}",
-        columns: "{date}-баған (күні) және {amount}-баған (сомасы) алынды. Қалған {ignored} баған браузерде қалады.",
+        rows: { one: "{n} төлем, барлығы {zec}", other: "{n} төлем, барлығы {zec}" },
+        columns: {
+          one: "{date}-баған (күні) және {amount}-баған (сомасы) алынды. Қалған {ignored} баған браузерде қалады.",
+          other: "{date}-баған (күні) және {amount}-баған (сомасы) алынды. Қалған {ignored} баған браузерде қалады.",
+        },
         month: "Есеп айы",
         outside: "Басқа айлардағы {n} төлем кірмейді. Олар үшін бөлек есеп тапсырыңыз.",
         first: "Алғашқы төлемдер",
@@ -448,7 +459,7 @@ export const esepPublic = defineDict({
       title: "Esep есебі {n}",
       network: { testnet: "Тестілік желі", mainnet: "Негізгі желі" },
       period: "{from} – {to}",
-      rows: "{n} төлем, {zec}",
+      rows: { one: "{n} төлем, {zec}", other: "{n} төлем, {zec}" },
       status: {
         awaiting: "Төлем күтілуде",
         seen: "Төлем көрінді",
@@ -512,7 +523,7 @@ export const esepPublic = defineDict({
         next: "Келесі қадамдар",
         fallback: "ЖИ түсіндірмесі қолжетімсіз: сандар дайын мәтінмен көрсетілген.",
         simulatedAi: "Симуляцияланған ЖИ жазды (демо): Overpay кредиттері жұмсалмады.",
-        cost: "ЖИ құны: Overpay арқылы {cents} АҚШ центі, шақырулар: {n}.",
+        cost: { one: "ЖИ құны: Overpay арқылы {cents} АҚШ центі, шақырулар: {n}.", other: "ЖИ құны: Overpay арқылы {cents} АҚШ центі, шақырулар: {n}." },
         print: "Басып шығару немесе PDF ретінде сақтау",
         made: "Жасалды: {date}",
         deleteOn: "Бет пен оның деректері {date} жойылады.",

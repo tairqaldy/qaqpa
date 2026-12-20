@@ -6,10 +6,11 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { RotateCcw, Wallet } from "lucide-react";
-import { useLang, useT } from "@/lib/i18n";
+import { makeT, useLang, useT, type TFunction } from "@/lib/i18n";
 import { esepPublic } from "@/lib/i18n/esep-public";
 import { usePoll } from "@/lib/use-poll";
 import { formatZec } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { PublicShell } from "@/components/shell/public-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { QrCode } from "@/components/primitives/qr-code";
@@ -21,11 +22,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { esepApi, type ReportOrderDTO, type ReportStatus } from "./api";
 import { esepDateTime } from "./dates";
+import { form } from "./plural";
 import { PayloadPanel, ReportView } from "./report-view";
+
+type EsepT = TFunction<(typeof esepPublic)["en"]>;
 
 /** Statuses that can still change by themselves: the page polls every 3 s while one shows. */
 const LIVE: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial", "paid", "running"]);
 const PAYING: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial"]);
+/** "New report" opens an empty upload page (upload-page.tsx reads the flag and drops it); Back keeps the list instead. */
+const NEW_REPORT = "/esep?new=1";
 
 /**
  * `missing`: the route already asked the API server-side and got its 404 (app/(public)/esep/r/[token]/page.tsx), so
@@ -61,7 +67,7 @@ function DeadEnd({ title, body, retry }: { title: string; body: string; retry?: 
         action={
           <div className="flex flex-wrap justify-center gap-2">
             {retry && <Button variant="outline" onClick={retry}><RotateCcw aria-hidden /> {t("order.loadFailed.retry")}</Button>}
-            <Button asChild variant={retry ? "ghost" : "primary"}><Link href="/esep">{t("order.newReport")}</Link></Button>
+            <Button asChild variant={retry ? "ghost" : "primary"}><Link href={NEW_REPORT}>{t("order.newReport")}</Link></Button>
             <Button asChild variant="ghost"><Link href="/">{t("order.home")}</Link></Button>
           </div>
         }
@@ -86,21 +92,17 @@ function LiveOrder({ token }: { token: string }) {
 
   const unit = o.testnet ? "TAZ" : "ZEC";
   const step = PAYING.has(o.status) ? 0 : o.status === "paid" ? 1 : o.status === "running" ? 2 : 3;
+  /** The report's language when a finished report shows in a language other than the site's: what prints. */
+  const printLang = o.status === "done" && o.report && o.lang !== lang ? o.lang : null;
+  const printT = printLang ? makeT(esepPublic, printLang) : null;
   return (
     <PublicShell flags={o} width="read" right={<Pill>{t(o.testnet ? "order.network.testnet" : "order.network.mainnet")}</Pill>}>
       {/* grid-cols-1 is minmax(0, 1fr): without it the track grows to the payload's longest JSON line (wider than a phone). */}
       <div className="grid grid-cols-1 gap-4">
-        <header className="grid gap-1.5 print:text-black">
-          <p className="eyebrow print:text-neutral-700">{t("upload.eyebrow")}</p>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="font-serif text-[34px] leading-none">{t("order.title", { n: o.number })}</h1>
-            <Pill className="print:border-neutral-400 print:text-neutral-700">{t(`order.status.${o.status}`)}</Pill>
-          </div>
-          <p className="text-sm text-ink-2 print:text-neutral-700">
-            {t("order.period", { from: o.period.from, to: o.period.to })} · {t(`upload.regimes.${o.regime}`)}
-            {o.rowsZec !== null && <> · {t("order.rows", { n: o.rows, zec: formatZec(o.rowsZec, { unit }) })}</>}
-          </p>
-        </header>
+        {/* A finished report prints in its own language (ReportView), so the printed title block does too: the
+            site-language one is for the screen, a report-language copy for paper. */}
+        <OrderTitle order={o} t={t} unit={unit} className={printT ? "print:hidden" : undefined} />
+        {printT && <OrderTitle order={o} t={printT} unit={unit} className="hidden print:grid" />}
 
         {(o.status !== "failed" && o.status !== "expired") && (
           <Stepper className="no-print" steps={[t("order.steps.pay"), t("order.steps.confirm"), t("order.steps.write"), t("order.steps.ready")]} current={step} done={o.status === "done"} />
@@ -137,17 +139,34 @@ function LiveOrder({ token }: { token: string }) {
         {o.status === "done" && o.deleted && <Notice title={t("order.deleted.title")} body={t("order.deleted.body", { days: o.keepDays })} />}
 
         {o.status === "done" && o.report && <ReportView order={o} report={o.report} />}
-        {!o.deleted && o.status !== "expired" && <PayloadPanel payload={o.payload} status={o.status} />}
+        {!o.deleted && o.status !== "expired" && <PayloadPanel payload={o.payload} status={o.status} printLang={printLang} />}
 
         <div className="no-print grid gap-1 text-xs text-ink-3">
           <p>{t("upload.draft")}</p>
           {o.testnet && <p>{t("upload.testnet")}</p>}
         </div>
         <div className="no-print">
-          <Button asChild variant="ghost" size="sm"><Link href="/esep">{t("order.newReport")}</Link></Button>
+          <Button asChild variant="ghost" size="sm"><Link href={NEW_REPORT}>{t("order.newReport")}</Link></Button>
         </div>
       </div>
     </PublicShell>
+  );
+}
+
+/** Eyebrow, "Esep report 18", the status pill and the period · regime · payments line, in the language of `t`. */
+function OrderTitle({ order: o, t, unit, className }: { order: ReportOrderDTO; t: EsepT; unit: "TAZ" | "ZEC"; className?: string }) {
+  return (
+    <header className={cn("grid gap-1.5 print:text-black", className)}>
+      <p className="eyebrow print:text-neutral-700">{t("upload.eyebrow")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-serif text-[34px] leading-none">{t("order.title", { n: o.number })}</h1>
+        <Pill className="print:border-neutral-400 print:text-neutral-700">{t(`order.status.${o.status}`)}</Pill>
+      </div>
+      <p className="text-sm text-ink-2 print:text-neutral-700">
+        {t("order.period", { from: o.period.from, to: o.period.to })} · {t(`upload.regimes.${o.regime}`)}
+        {o.rowsZec !== null && <> · {t(`order.rows.${form(t.lang, o.rows)}`, { n: o.rows, zec: formatZec(o.rowsZec, { unit }) })}</>}
+      </p>
+    </header>
   );
 }
 

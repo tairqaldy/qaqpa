@@ -4,19 +4,41 @@
 // footer and every .no-print part are hidden by globals.css @media print).
 import { useMemo } from "react";
 import { Eye, Info, Printer, TriangleAlert } from "lucide-react";
-import { makeT, useT } from "@/lib/i18n";
+import { makeT, useT, type Lang } from "@/lib/i18n";
 import { esepPublic } from "@/lib/i18n/esep-public";
 import { formatKzt } from "@/lib/format";
+import { kztInText } from "@/lib/flow/esep-insights";
 import { cn } from "@/lib/utils";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { Button } from "@/components/ui/button";
 import type { EsepReport, ReportOrderDTO, ReportStatus } from "./api";
 import { esepDateTime } from "./dates";
+import { form } from "./plural";
+
+/**
+ * The server writes tenge with a decimal comma in every language ("41 874,76 ₸", core formatKztText). In English a
+ * comma before exactly two digits and the unit can only be that decimal (a grouping comma has three), so it becomes a
+ * dot first and kztInText then reads the amount.
+ */
+const EN_COMMA_TIYN = /(\d),(\d{2})(?=[ \u00A0\u202F\u2009]?(?:₸|KZT\b))/g;
 
 export function ReportView({ order, report }: { order: ReportOrderDTO; report: EsepReport }) {
   // In the report's own language, so a printed page reads as one document whatever language the site is in.
   const t = useMemo(() => makeT(esepPublic, order.lang), [order.lang]);
-  const r = report;
+  // Every tenge amount in the AI's text written as the tax box writes it (EN "81 712.90 ₸", RU and KK "81 712,90 ₸"),
+  // as the dashboard's Esep report does. Only the format changes; the server checked each amount against the payload.
+  const r = useMemo(() => {
+    const fix = (s: string) => kztInText(order.lang === "en" ? s.replace(EN_COMMA_TIYN, "$1.$2") : s, order.lang);
+    return {
+      ...report,
+      headline: fix(report.headline),
+      summary: fix(report.summary),
+      highlights: report.highlights.map(fix),
+      tax: { ...report.tax, explanation: fix(report.tax.explanation) },
+      flags: report.flags.map((f) => ({ ...f, text: fix(f.text) })),
+      next_steps: report.next_steps.map(fix),
+    };
+  }, [report, order.lang]);
   const ai = order.ai;
   return (
     <GlassCard as="article" spotlight={false} className="grid grid-cols-1 gap-5 p-5 print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none sm:p-6" aria-labelledby="esep-headline">
@@ -43,17 +65,19 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
         <dl className="flex flex-wrap gap-3">
           <div className="flex-1 basis-[8.5rem]">
             <dt className="text-xs text-ink-2 print:text-neutral-700">{t("order.report.base")}</dt>
-            <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.base_kzt, { tiyn: true })}</dd>
+            <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.base_kzt, { tiyn: true, lang: order.lang })}</dd>
           </div>
           <div className="flex-1 basis-[8.5rem]">
             <dt className="text-xs text-ink-2 print:text-neutral-700">{t("order.report.tax")}</dt>
             {/* "Ledger only, no tax" promises no tax estimate: a 0 ₸ here would read as "no tax due". */}
             {order.regime === "general"
               ? <dd className="pt-1.5 text-sm text-ink-2 print:text-neutral-700">{t("order.report.noTax")}</dd>
-              : <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.tax_kzt, { tiyn: true })}</dd>}
+              : <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.tax_kzt, { tiyn: true, lang: order.lang })}</dd>}
           </div>
         </dl>
-        <p className="text-[13.5px] text-ink-2 print:text-neutral-700">{r.tax.explanation}</p>
+        {/* Not for "Ledger only": the cell above already says no tax is computed, and an explanation that names a tax
+            amount ("… 0 ₸") would read as "no tax due". */}
+        {order.regime !== "general" && <p className="text-[13.5px] text-ink-2 print:text-neutral-700">{r.tax.explanation}</p>}
       </div>
 
       {r.flags.length > 0 && (
@@ -87,7 +111,7 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
         <p>{t("order.report.note2")}</p>
         <p>{t("order.report.note3")}</p>
         {ai && (
-          <p>{ai.simulated ? t("order.report.simulatedAi") : t("order.report.cost", { cents: ai.costCents, n: ai.attempts })}</p>
+          <p>{ai.simulated ? t("order.report.simulatedAi") : t(`order.report.cost.${form(order.lang, ai.attempts)}`, { cents: ai.costCents, n: ai.attempts })}</p>
         )}
         {order.doneAt && <p>{t("order.report.made", { date: esepDateTime(order.doneAt, order.lang) })} · {t("order.report.deleteOn", { date: esepDateTime(order.deleteAt, order.lang) })}</p>}
       </div>
@@ -105,21 +129,26 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
 const PAYING: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial"]);
 
 /** "What the AI sees": the exact JSON Esep sent (or will send), as on the dashboard's Esep page. */
-export function PayloadPanel({ payload, status }: { payload: Record<string, unknown> | null; status: ReportStatus }) {
+export function PayloadPanel({ payload, status, printLang = null }: { payload: Record<string, unknown> | null; status: ReportStatus; printLang?: Lang | null }) {
   const t = useT(esepPublic);
+  // Under a finished report in another language the panel prints in the report's language, as the rest of the page.
+  const pt = useMemo(() => (printLang && printLang !== t.lang ? makeT(esepPublic, printLang) : null), [printLang, t.lang]);
+  const text = (key: Parameters<typeof t>[0]) => (pt
+    ? <><span className="print:hidden">{t(key)}</span><span className="hidden print:inline">{pt(key)}</span></>
+    : t(key));
   const empty = PAYING.has(status) ? "order.ai.waiting" : status === "paid" || status === "running" ? "order.ai.preparing" : "order.ai.none";
   return (
     <GlassCard as="section" spotlight={false} aria-labelledby="esep-ai-sees" className="min-w-0 print:break-before-page print:border-0 print:bg-white print:text-black print:shadow-none">
       <div className="flex items-center justify-between border-b border-stroke px-4 py-3 print:border-neutral-400">
-        <h2 id="esep-ai-sees" className="inline-flex items-center gap-2 text-[15px] font-medium"><Eye className="size-4" aria-hidden /> {t("order.ai.title")}</h2>
-        <span className="font-mono text-[11px] text-ink-3 print:text-neutral-700">{t("order.ai.exact")}</span>
+        <h2 id="esep-ai-sees" className="inline-flex items-center gap-2 text-[15px] font-medium"><Eye className="size-4" aria-hidden /> {text("order.ai.title")}</h2>
+        <span className="font-mono text-[11px] text-ink-3 print:text-neutral-700">{text("order.ai.exact")}</span>
       </div>
       {payload ? (
         <pre className="max-h-[520px] overflow-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed text-ink-2 print:max-h-none print:overflow-visible print:whitespace-pre-wrap print:text-black">{JSON.stringify(payload, null, 2)}</pre>
       ) : (
-        <p className="px-4 py-3 text-sm text-ink-2">{t(empty)}</p>
+        <p className="px-4 py-3 text-sm text-ink-2">{text(empty)}</p>
       )}
-      <p className="border-t border-stroke px-4 py-2.5 text-xs text-ink-3 print:border-neutral-400 print:text-neutral-700">{t("order.ai.never")}</p>
+      <p className="border-t border-stroke px-4 py-2.5 text-xs text-ink-3 print:border-neutral-400 print:text-neutral-700">{text("order.ai.never")}</p>
     </GlassCard>
   );
 }

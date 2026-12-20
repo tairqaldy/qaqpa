@@ -1,15 +1,54 @@
 // Mock answers for /esep and /esep/r/<token> under NEXT_PUBLIC_USE_MOCKS=1 (plain `next dev` with no server), loaded on
 // demand by ./api.ts. Orders live in this browser tab's memory (a reload forgets them): "Simulate payment" makes one
 // seen, it confirms 3 s later, and a demo report is ready 3 s after that. The numbers follow the server's rule at fixed
-// rates (ZEC/USD 678.87 × USD/KZT 465.59); the text is a fixed English demo, labelled as a simulated AI.
+// rates (ZEC/USD 678.87 × USD/KZT 465.59); the text is a fixed demo in the report's language (the server's labels and
+// FakeOverpay's sentences), labelled as a simulated AI.
 import { ApiError } from "@/lib/api";
-import type { EsepReport, NewOrder, ReportInfoDTO, ReportOrderDTO, ReportRegime } from "./api";
+import { formatKzt } from "@/lib/format";
+import type { EsepReport, NewOrder, ReportInfoDTO, ReportLang, ReportOrderDTO, ReportRegime } from "./api";
 import { zatToZec } from "./csv";
 
 const PRICE_ZAT = 100_000;
 const KZT_PER_ZEC = 678.87 * 465.59;
 const STEP_MS = 3000;
-const LABEL: Record<ReportRegime, string> = { self_employed: "Self-employed", simplified: "Sole proprietor, form 910", general: "Ledger only" };
+/** packages/core/src/tax-kz.ts REGIMES labels. */
+const LABEL: Record<ReportLang, Record<ReportRegime, string>> = {
+  en: { self_employed: "Self-employed (4%)", simplified: "Sole proprietor, simplified declaration 910 (4%)", general: "Ledger only, no tax" },
+  ru: { self_employed: "Самозанятый (4%)", simplified: "ИП, упрощённая декларация 910 (4%)", general: "Только учёт, без налога" },
+  kk: { self_employed: "Өзін-өзі жұмыспен қамтыған (4%)", simplified: "ЖК, оңайлатылған декларация 910 (4%)", general: "Тек есеп, салықсыз" },
+};
+const TEXT = {
+  en: {
+    headline: (k: string) => `Income for the period: ${k}`,
+    summary: (k: string, n: number) => `You received ${k} over the period (${n === 1 ? "1 payment" : `${n} payments`}).`,
+    highlight: (k: string) => `Uploaded payments: ${k}`,
+    tax: (k: string, l: string) => `Tax under "${l}": ${k}. A draft for your accountant.`,
+    ledger: "Ledger only: no tax is computed for this regime.",
+    testnet: "Testnet: the tenge values are illustrative.",
+    next: "Show this report to your accountant.",
+    disclaimer: "Draft for your accountant, not tax advice.",
+  },
+  ru: {
+    headline: (k: string) => `Доход за период: ${k}`,
+    summary: (k: string, n: number) => `За период получено ${k}. Платежей: ${n}.`,
+    highlight: (k: string) => `Загруженные платежи: ${k}`,
+    tax: (k: string, l: string) => `Налог по режиму «${l}»: ${k}. Это черновик для бухгалтера.`,
+    ledger: "Только учёт: налог для этого режима не считается.",
+    testnet: "Тестовая сеть: суммы в тенге условные.",
+    next: "Покажите отчёт бухгалтеру.",
+    disclaimer: "Черновик для бухгалтера, не налоговая консультация.",
+  },
+  kk: {
+    headline: (k: string) => `Кезең табысы: ${k}`,
+    summary: (k: string, n: number) => `Кезеңде ${k} алынды (${n} төлем).`,
+    highlight: (k: string) => `Жүктелген төлемдер: ${k}`, // KK: proofread
+    tax: (k: string, l: string) => `«${l}» режимі бойынша салық: ${k}. Бұл бухгалтерге арналған жоба.`,
+    ledger: "Тек есеп: бұл режимде салық есептелмейді.", // KK: proofread
+    testnet: "Тест желісі: теңге сомалары шартты.",
+    next: "Есепті бухгалтерге көрсетіңіз.",
+    disclaimer: "Бухгалтерге арналған жоба, салық кеңесі емес.",
+  },
+} satisfies Record<ReportLang, unknown>;
 
 interface MockOrder { dto: ReportOrderDTO; rows: [string, number][]; paidAt: number | null }
 const orders = new Map<string, MockOrder>();
@@ -55,21 +94,23 @@ function payloadOf(o: MockOrder): { payload: Record<string, unknown>; report: Es
   const income = round2(incomeZec * KZT_PER_ZEC);
   const rate = o.dto.regime === "general" ? 0 : 0.04;
   const tax = round2(income * rate);
+  const lang = o.dto.lang, L = TEXT[lang], label = LABEL[lang][o.dto.regime];
+  const kzt = (v: number) => formatKzt(v, { tiyn: !Number.isInteger(v), lang });
   const payload = {
     lang: o.dto.lang, period: { ...o.dto.period, timezone: "Asia/Almaty" }, network: "testnet",
     source: "uploaded list of received payments: dates and ZEC amounts only",
-    regime: { id: o.dto.regime, label: LABEL[o.dto.regime], rate },
+    regime: { id: o.dto.regime, label, rate },
     computed: { income_kzt: income, income_zec: String(incomeZec), tax_kzt: tax, payments: o.rows.length, flags: ["testnet_valuation"] },
     payments: o.rows.map(([date, zat]) => ({ date, zec: zatToZec(zat), kzt: round2((zat / 1e8) * KZT_PER_ZEC) })),
   };
   const report: EsepReport = {
-    headline: `Income for the period: ${income} KZT`,
-    summary: `You received ${income} KZT over the period (${o.rows.length} payments).`,
-    highlights: [`Uploaded payments: ${income} KZT`],
-    tax: { base_kzt: income, tax_kzt: tax, regime_label: LABEL[o.dto.regime], explanation: `Tax under "${LABEL[o.dto.regime]}": ${tax} KZT. A draft for your accountant.` },
-    flags: [{ level: "info", text: "Testnet: the tenge values are illustrative." }],
-    next_steps: ["Show this report to your accountant."],
-    disclaimer: "Draft for your accountant, not tax advice.",
+    headline: L.headline(kzt(income)),
+    summary: L.summary(kzt(income), o.rows.length),
+    highlights: [L.highlight(kzt(income))],
+    tax: { base_kzt: income, tax_kzt: tax, regime_label: label, explanation: rate > 0 ? L.tax(kzt(tax), label) : L.ledger },
+    flags: [{ level: "info", text: L.testnet }],
+    next_steps: [L.next],
+    disclaimer: L.disclaimer,
   };
   return { payload, report };
 }
