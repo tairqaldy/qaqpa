@@ -1,5 +1,5 @@
 // The "landing/esep" namespace: section 07, Esep, the tax draft and what the AI is sent (.loop/web/landing-spec.md §8.1).
-// EN and RU are complete. KK is complete; its body text is a draft until Amina proofreads it (open item O6).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // The section fills the numbers: {n} payments, {more} rows, {income}, {tax}, {limit} (tenge through formatKzt), {rate}
 // ("4%"), {min} and {max} (the 910 range). RU and KK plural forms are written for the sample's numbers (196, 193).

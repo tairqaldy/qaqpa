@@ -1,6 +1,5 @@
 // The "landing/two-views" namespace: section 04, the chain sees a payment, not the people
-// (.loop/web/landing-spec.md §5.1). EN and RU are complete; KK is complete; its body text is a draft until
-// Amina proofreads it (open item O6).
+// (.loop/web/landing-spec.md §5.1). EN and RU are complete; KK is complete: Amina read and approved it on 20 Dec.
 //
 // Truth (README §2 "What works now" and §3, these win over the spec):
 // - The payment is real: 0.00641309 TAZ (2 000 ₸) to pass 1001, 19 Dec 17:32 Astana, tx 67a41354…79ae30.

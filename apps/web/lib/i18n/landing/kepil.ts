@@ -1,6 +1,5 @@
 // The "landing/kepil" namespace: section 06, Kepil, the vault and the deal timeline (.loop/web/landing-spec.md §7.2).
-// EN and RU are complete. KK is complete; its lead and step bodies are a draft until Amina proofreads them
-// (open item O6).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // Every fact here is what the code does (checked 20 Dec in packages/core/src/config.ts and deals.ts, README §2):
 // - Kepil is custodial: the operator's escrow wallet (a second zecd the server controls) holds the buyer's money.

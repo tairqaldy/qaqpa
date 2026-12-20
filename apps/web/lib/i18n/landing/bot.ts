@@ -1,6 +1,5 @@
 // The "landing/bot" namespace: section 03, one bot on both sides of the gate (.loop/web/landing-spec.md §4.1).
-// EN and RU are complete. KK is complete; its lead, steps and
-// notes are a draft until Amina proofreads them (open item O6).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // `bubble` is the bot's own final message, apps/server/src/bot/live-texts.ts "pass.paid", with the sample values
 // filled in: title “Almaty food notes”, number 1042, date 18 Jan. Keep it in step with live-texts.ts by hand; the

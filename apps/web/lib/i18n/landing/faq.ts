@@ -1,6 +1,5 @@
 // The "landing/faq" namespace: section 08, questions grouped by who asks (.loop/web/landing-spec.md §9.1).
-// EN and RU are complete. KK is complete; its answers are a draft until Amina proofreads
-// them (open item O6).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // Facts checked on 19 Dec 2026 against the code, not the spec's first draft:
 // - grace: /api/plans gives the 30-day plan graceDays 2 (the 1-day practice plan has 0), so "monthly passes".
