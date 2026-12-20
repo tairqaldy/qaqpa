@@ -146,6 +146,28 @@ export const DEAL_POLL_MS: Record<DealStatus, number | null> = {
   refunded: null,
 };
 
+/**
+ * After a simulated demo step that leaves the status as it was, the demo server's jobs take it on a few seconds later
+ * (Simulate payment: the wallet counts the payment). The data shell then reads this often while the status is still
+ * the one the step left it in, so the page follows at once instead of on the 10 s poll. Simulate ownership transfer
+ * moves the deal to verified on the call itself, so it needs no rush (and DemoActions' `demo.waiting.transfer` line
+ * shows only on a server whose jobs still take that step later).
+ */
+export const DEMO_RUSH_MS = 1_500;
+/** …and for at most this long: a step that never lands falls back to the status's own poll group. */
+export const DEMO_RUSH_FOR_MS = 30_000;
+
+/** The fast read after a simulated step (deal-page.tsx): set when the step answered with the status unchanged. */
+export interface DemoRush {
+  status: DealStatus;
+  until: number;
+}
+
+/** Read every DEMO_RUSH_MS: the deal still has the status the simulated step left it in, and the rush hasn't run out. */
+export function isRushing(rush: DemoRush | null, status: DealStatus | null | undefined, now: number): boolean {
+  return rush !== null && status === rush.status && now < rush.until;
+}
+
 const FINAL_CARD: Partial<Record<DealStatus, DealCard>> = {
   funded: "held",
   in_progress: "held",

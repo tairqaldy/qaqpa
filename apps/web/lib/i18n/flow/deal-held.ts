@@ -73,6 +73,12 @@ const en = {
     },
     /** Placeholders when the DTO has no @username (an unexpected DTO still renders). */
     fallback: { channel: "the channel", username: "the username" },
+    /**
+     * The card's last line on the demo server (deal.demo), under the steps: its bot and channel are simulated, and {bot}
+     * (the live bot) has no such deal. {button} is the demo control's label (dealBot demo.simulate.transfer), right
+     * under the card.
+     */
+    demo: "Demo: no real channel or bot here. “{button}” below stands in for these steps. On the live server {bot} checks the channel itself.",
   },
   /** §4.7 */
   delivered: {
@@ -211,6 +217,7 @@ const ru: Strings<typeof en> = {
       username: "Продавец передаёт юзернейм {asset} на ваш аккаунт до {deliverBy}.",
     },
     fallback: { channel: "канал", username: "юзернейм" },
+    demo: "Демо: здесь нет ни настоящего канала, ни бота. Кнопка «{button}» ниже заменяет эти шаги. На рабочем сервере {bot} сам проверяет канал.",
   },
   delivered: {
     buyer: {
@@ -343,6 +350,8 @@ const kk: Strings<typeof en> = {
       username: "Сатушы {asset} юзернеймін {deliverBy} дейін сіздің аккаунтыңызға өткізеді.",
     },
     fallback: { channel: "арна", username: "юзернейм" },
+    // KK: proofread
+    demo: "Демо: мұнда нақты арна да, бот та жоқ. Төмендегі «{button}» батырмасы осы қадамдарды алмастырады. Жұмыс серверінде арнаны {bot} өзі тексереді.",
   },
   delivered: {
     buyer: {

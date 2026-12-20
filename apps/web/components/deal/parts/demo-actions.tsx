@@ -28,9 +28,19 @@
 // `onStale` fires so the page keeps this card (`keep`) until its line has been read, even when the refreshed deal
 // leaves no action here. "Already paid" (Simulate payment a moment after the other page did) gets its own line, and
 // the button stays hidden: the payment shows up within seconds and the card moves on.
+// A simulated step that answers with the deal still in the same status (a server whose jobs take the step on seconds
+// later: the bot checks the new owner, the wallet counts the payment) hides its button and shows a spinner line in its
+// place, "Transfer simulated. The bot checks the new owner in a few seconds.", until the status moves; the page reads
+// fast meanwhile (deal-page.tsx DEMO_RUSH_MS). So the page never looks idle and the step can't be pressed twice. (The
+// demo server now moves a transfer to verified on the call itself; then the card simply changes.)
+// Focus: when the pressed button goes (the waiting line, a 409 line), focus moves to that line (tabIndex -1), so a
+// keyboard or screen-reader user isn't left on <body>; a new state card takes it from there (deal-screen.tsx, which
+// also moves it to the state card when a held 409 card closes). An answer a preview starts with never takes focus.
+// Long labels wrap inside their button (`btn`), so nothing runs past the card on a narrow phone.
 
-import { useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ArrowRightLeft, Check, FlaskConical, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { AlertCircle, ArrowRightLeft, Check, FlaskConical, Loader2, X } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import { useNetwork } from "@/components/primitives/network";
 import { StatefulButton } from "@/components/primitives/stateful-button";
 import { FieldError } from "@/components/ui/field-error";
@@ -125,6 +135,17 @@ const CLIENT_INVALID = Symbol("address-invalid");
 /** `at`: the deal status the page refreshed into when a 409 line first showed (set on that render). */
 type Shown = DemoError & { action: DemoAction; at?: string };
 
+/** A simulated step the server took while the deal kept its status: the waiting line shows until the status moves. */
+type Waiting = { action: "simulatePayment" | "simulateTransfer"; at: string | undefined };
+
+/** Focus `el` if focus would otherwise be lost: on <body>, gone with a removed button, or still inside `card`. */
+function takeFocus(el: HTMLElement | null, card: HTMLElement | null) {
+  if (!el) return;
+  const active = document.activeElement;
+  const lost = !active || active === document.body || !active.isConnected || (card !== null && card.contains(active));
+  if (lost && active !== el) el.focus({ preventScroll: true });
+}
+
 function DemoCard({
   actions,
   role,
@@ -156,6 +177,30 @@ function DemoCard({
     if (shown.at === undefined) setShown({ ...shown, at: status });
     else if (shown.at !== status && actions.length > 0) setShown(null);
   }
+  // A simulated step whose deal kept its status: its waiting line stands in for the button until the status moves.
+  // A card that is already leaving when the answer lands (the step moved the deal at once; the page's Collapse keeps
+  // this card's last status while it closes) keeps its button; one that showed the line keeps the line as it closes.
+  const present = useIsPresent();
+  const [waiting, setWaiting] = useState<{ step: Waiting; shown: boolean } | null>(null);
+  if (waiting && waiting.step.at !== status) setWaiting(null);
+  else if (waiting && present && !waiting.shown) setWaiting({ ...waiting, shown: true });
+  const waitingFor = waiting && (present || waiting.shown) ? waiting.step.action : null;
+  const waits = (a: DemoAction) => waitingFor === a;
+
+  const cardRef = useRef<HTMLElement>(null);
+  const waitRef = useRef<HTMLParagraphElement>(null);
+  // The pressed button is gone: focus its line (the waiting line, or a 409 / 401 answer) rather than <body>.
+  useEffect(() => {
+    if (waitingFor) takeFocus(waitRef.current, cardRef.current);
+  }, [waitingFor]);
+  // Only an answer a press brought takes focus (set in `fail`): a preview that starts with an answer leaves focus alone.
+  const pressed = useRef(false);
+  const answerKind = shown?.kind ?? null;
+  useEffect(() => {
+    if (!answerKind || !pressed.current) return;
+    pressed.current = false;
+    if (STALE_KINDS.has(answerKind) || answerKind === "unauthorized") takeFocus(document.getElementById(`${id}-error`), cardRef.current);
+  }, [answerKind, id]);
 
   const ids = {
     title: `${id}-title`,
@@ -191,6 +236,7 @@ function DemoCard({
       return;
     }
     const e = demoErrorOf(error, action);
+    pressed.current = true;
     setShown({ action, ...e });
     if (e.kind === "unauthorized") onUnauthorized?.();
     else if (STALE_KINDS.has(e.kind)) onStale?.();
@@ -206,6 +252,9 @@ function DemoCard({
       return;
     }
     await onAction(action);
+    // The status this button was pressed in: when the answer leaves the deal there, the server's jobs take the step
+    // on in a few seconds, and the waiting line says so (a deal the call moved on drops the line on its next render).
+    if (action === "simulatePayment" || action === "simulateTransfer") setWaiting({ step: { action, at: status }, shown: false });
   };
 
   const errorFor = (action: DemoAction): ReactNode =>
@@ -226,7 +275,9 @@ function DemoCard({
     </div>
   );
 
-  const btn = "w-full min-[480px]:w-auto";
+  // A long label (KK, RU on a 320 px phone) wraps inside the button instead of running out of the card: the Button base
+  // is `whitespace-nowrap shrink-0` and a fixed height, so the demo buttons grow in height and never pass the card's width.
+  const btn = "w-full max-w-full min-[480px]:w-auto h-auto min-h-12 py-2 text-center whitespace-normal text-balance sm:h-auto sm:min-h-11";
   const describedBy = (action: DemoAction) => (shown?.action === action ? ids.error : undefined);
   const has = (a: DemoAction) => actions.includes(a);
 
@@ -324,8 +375,14 @@ function DemoCard({
       ),
     );
 
+  /** The waiting line in place of a simulated step's button: a spinner and what the server does next. */
+  const waitingLine = (action: Waiting["action"]) => (
+    <WaitingLine ref={waitRef}>{t(action === "simulateTransfer" ? "demo.waiting.transfer" : "demo.waiting.payment")}</WaitingLine>
+  );
+
   // "Already paid": the other page's simulated payment is on its way; a second press would only repeat the 409.
-  if (has("simulatePayment") && shown?.kind !== "paid")
+  if (has("simulatePayment") && waits("simulatePayment")) buttons.push(cell("simulatePayment", waitingLine("simulatePayment")));
+  else if (has("simulatePayment") && shown?.kind !== "paid")
     buttons.push(
       cell(
         "simulatePayment",
@@ -343,7 +400,8 @@ function DemoCard({
         />,
       ),
     );
-  if (has("simulateTransfer"))
+  if (has("simulateTransfer") && waits("simulateTransfer")) buttons.push(cell("simulateTransfer", waitingLine("simulateTransfer")));
+  else if (has("simulateTransfer"))
     buttons.push(
       cell(
         "simulateTransfer",
@@ -376,6 +434,7 @@ function DemoCard({
 
   return (
     <section
+      ref={cardRef}
       data-slot="demo-actions"
       aria-labelledby={ids.title}
       className={cn("surface grid min-w-0 gap-4 rounded-card p-5 text-ink", className)}
@@ -429,11 +488,34 @@ function DemoCard({
   );
 }
 
-/** A server answer under its button: attention tone (white text, AlertCircle), read out when it appears. */
+/**
+ * A server answer under its button: attention tone (white text, AlertCircle), read out when it appears. Focusable from
+ * script (tabIndex -1): when its button has gone, focus lands here instead of on <body>.
+ */
 function AnswerLine({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
   return (
-    <p id={id} role="alert" data-slot="demo-answer" className={cn("flex items-start gap-1.5 text-small text-ink", className)}>
+    <p id={id} role="alert" tabIndex={-1} data-slot="demo-answer" className={cn("flex items-start gap-1.5 text-small text-ink outline-none", className)}>
       <AlertCircle aria-hidden className="mt-[0.2em] size-3.5 shrink-0" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
+/**
+ * In place of a simulated step's button while the server's jobs take the step on: a turning Loader2 (it holds still
+ * under reduced motion) and one line, as tall as the button (h-12), so nothing below moves. A polite status, and focusable
+ * from script: the button it replaces had focus.
+ */
+function WaitingLine({ ref, children }: { ref?: Ref<HTMLParagraphElement>; children: ReactNode }) {
+  return (
+    <p
+      ref={ref}
+      role="status"
+      tabIndex={-1}
+      data-slot="demo-waiting"
+      className="flex min-h-12 min-w-0 items-center gap-2 text-small text-pretty text-ink outline-none"
+    >
+      <Loader2 aria-hidden className="size-4 shrink-0 motion-safe:animate-spin" />
       <span className="min-w-0">{children}</span>
     </p>
   );

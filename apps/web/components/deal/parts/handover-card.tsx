@@ -16,12 +16,19 @@
 // (not offered by the bot; the card exists so an unexpected DTO still renders) gets one line per side.
 // Step 4 and the buyer's admin line follow the release rule in packages/core/src/deals.ts (`otherAdmins`): Kepil pays
 // only when no admin is left but the buyer and the bot. The deposit line (W43) sits under the card (HeldFrame).
+// On the demo server (deal.demo) the card's last line says the channel and the bot are simulated there and that
+// "Simulate ownership transfer" (the demo controls right under the card) stands in for these steps; the steps above it
+// stay as the live server's, so a judge still reads how a real hand-over goes. It comes last so it never sits between
+// the title and the buyer's "They do it by …" (whose "They" is the seller), and so its "below" is the next thing on the
+// page. A side that answered 401 (DemoLocked) has no demo controls, so it has no such line.
 
-import type { ReactNode } from "react";
-import { Info } from "lucide-react";
+import { useContext, type ReactNode } from "react";
+import { FlaskConical, Info } from "lucide-react";
 import { BOT_HANDLE } from "@/components/content/links";
+import { DemoLocked } from "@/components/deal/parts/bot-step";
 import { DealDate, HeldFrame, HeldRise, Ref, type HeldPartProps } from "@/components/deal/parts/held-card";
 import { useT } from "@/lib/i18n";
+import { dealBot } from "@/lib/i18n/flow/deal-bot";
 import { dealHeld } from "@/lib/i18n/flow/deal-held";
 import { fillTemplate } from "@/lib/i18n/flow/pass-status";
 
@@ -49,6 +56,24 @@ function Note({ children, slot }: { children: ReactNode; slot: string }) {
       <Info aria-hidden className="mt-[0.2em] size-3.5 shrink-0" />
       <span className="min-w-0">{children}</span>
     </p>
+  );
+}
+
+/** The demo server's last line on the card: no real channel or bot; the demo control below stands in for the steps. */
+function DemoNote({ deal, i }: { deal: HeldPartProps["deal"]; i: number }) {
+  const t = useT(dealHeld);
+  const tb = useT(dealBot);
+  const locked = useContext(DemoLocked);
+  if (deal.demo !== true || locked) return null;
+  return (
+    <HeldRise i={i} className="mt-4">
+      <p data-slot="handover-demo" className="flex min-w-0 items-start gap-2 text-small text-pretty">
+        <FlaskConical aria-hidden className="mt-[0.2em] size-3.5 shrink-0" />
+        <span className="min-w-0">
+          {fillTemplate(t("handover.demo"), { button: tb("demo.simulate.transfer"), bot: <Ref>{BOT_HANDLE}</Ref> })}
+        </span>
+      </p>
+    </HeldRise>
   );
 }
 
@@ -86,6 +111,7 @@ function SellerChannel({ deal, enter, withChip, headingAs, className }: HeldPart
       <HeldRise i={5} className="mt-4">
         <Note slot="handover-2fa">{t("handover.seller.twoFa")}</Note>
       </HeldRise>
+      <DemoNote deal={deal} i={6} />
     </HeldFrame>
   );
 }
@@ -104,6 +130,7 @@ function SellerUsername({ deal, now, enter, withChip, headingAs, className }: He
           })}
         </p>
       </HeldRise>
+      <DemoNote deal={deal} i={3} />
     </HeldFrame>
   );
 }
@@ -122,6 +149,7 @@ function BuyerChannel({ deal, now, enter, withChip, headingAs, className }: Held
       <HeldRise i={3} className="mt-4">
         <Note slot="handover-admins">{fillTemplate(t("handover.buyer.admins"), { bot: <Ref>{BOT_HANDLE}</Ref> })}</Note>
       </HeldRise>
+      <DemoNote deal={deal} i={4} />
     </HeldFrame>
   );
 }
@@ -140,6 +168,7 @@ function BuyerUsername({ deal, now, enter, withChip, headingAs, className }: Hel
           })}
         </p>
       </HeldRise>
+      <DemoNote deal={deal} i={3} />
     </HeldFrame>
   );
 }

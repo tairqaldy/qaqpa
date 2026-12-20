@@ -22,18 +22,23 @@ const copy = defineDict({
     body: "Sample data, not a real deal: no money moved on this page.",
     bodyLive: "Sample page built from our live testnet deal №1: nothing on this page moves money.",
     live: "Sample of live Kepil deal №1 on testnet: the amounts and both transactions are real (0.02\u00a0TAZ in, {zec}\u00a0TAZ to the seller), so the explorer links open them. Only the description and the exact times are made up.",
+    /** Live deal №1 before its payout went out (the `received` preview): only the funding transaction shows. */
+    liveFunding: "Sample of live Kepil deal №1 on testnet: the amounts and the deposit transaction are real (0.02\u00a0TAZ in), so its explorer link opens it. Only the description and the exact times are made up.",
   },
   ru: {
     tag: "Пример",
     body: "Пример данных, а не настоящая сделка: на этой странице деньги не двигались.",
     bodyLive: "Пример страницы по нашей настоящей сделке №1 в тестовой сети: на этой странице деньги не двигаются.",
     live: "Пример по настоящей сделке Kepil №1 в тестовой сети: суммы и обе транзакции реальные (0.02\u00a0TAZ внесено, {zec}\u00a0TAZ продавцу), ссылки на обозреватель их открывают. Придуманы только описание и точное время.",
+    liveFunding: "Пример по настоящей сделке Kepil №1 в тестовой сети: суммы и транзакция взноса реальные (0.02\u00a0TAZ внесено), ссылка на обозреватель её открывает. Придуманы только описание и точное время.",
   },
   kk: {
     tag: "Үлгі",
     body: "Бұл үлгі деректер, нақты мәміле емес: бұл бетте ақша қозғалған жоқ.",
     bodyLive: "Тестілік желідегі нақты №1 мәмілеміздің негізіндегі үлгі бет: бұл бетте ақша қозғалмайды.",
     live: "Тестілік желідегі нақты Kepil №1 мәмілесінің үлгісі: сомалар мен екі транзакция да нақты (0.02\u00a0TAZ салынды, сатушыға {zec}\u00a0TAZ), шолғыш сілтемелері оларды ашады. Тек сипаттамасы мен нақты уақыты ойдан алынған.",
+    // KK: proofread
+    liveFunding: "Тестілік желідегі нақты Kepil №1 мәмілесінің үлгісі: сомалар мен салым транзакциясы нақты (0.02\u00a0TAZ салынды), шолғыш сілтемесі оны ашады. Тек сипаттамасы мен нақты уақыты ойдан алынған.",
   },
 });
 
@@ -53,13 +58,16 @@ export function SampleTag({ live = false }: { live?: boolean }) {
   );
 }
 
-/** Above a sample made from live deal №1: what is real and what is made up (README, docs/verify.md). */
-export function LiveTxidLine() {
+/**
+ * Above a sample made from live deal №1: what is real and what is made up (README, docs/verify.md). `payout` false:
+ * the page shows the deal before its payout (only the deposit transaction), so the line names just that one.
+ */
+export function LiveTxidLine({ payout = true }: { payout?: boolean }) {
   const t = useT(copy);
   return (
     <p data-slot="sample-live" className="flex min-w-0 items-start gap-1.5 pt-1 text-small text-pretty text-ink-2 md:pt-7">
       <Info aria-hidden className="mt-[0.2em] size-3.5 shrink-0" />
-      <span className="min-w-0">{t("live", { zec: LIVE_PAYOUT_ZEC })}</span>
+      <span className="min-w-0">{payout ? t("live", { zec: LIVE_PAYOUT_ZEC }) : t("liveFunding")}</span>
     </p>
   );
 }

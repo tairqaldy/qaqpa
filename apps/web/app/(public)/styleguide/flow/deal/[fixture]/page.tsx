@@ -6,8 +6,9 @@
 // answer like the server after a short wait (accept, decline, delivered, confirm, dispute move the deal on).
 //
 // Every fixture is sample data, so a "Sample" chip sits in the header (D12: judges reach released-seller and the video
-// shows refunded-buyer from here). The release fixtures are live deal №1 (amounts and both transactions); a line above
-// the screen says so and names what is made up.
+// shows refunded-buyer from here). The release fixtures are live deal №1 (its amounts, its deposit transaction and,
+// once paid out, its payout); a line above the screen says which are real and names what is made up, and the chip's
+// screen-reader line says the page is built from that live deal (SampleTag `live`).
 //
 // Query (read by PreviewFrame, lib/flow/preview.ts):
 //   ?now=<ISO>       moves the frozen clock (default: the fixture's own `now`)
@@ -16,6 +17,11 @@
 //   ?prev=<status>   mounts the deal at that status and changes to the fixture 600 ms later, the way the data shell
 //                    sees a poll land: the screen gets the memory as it was before that fetch, so ?prev=releasing on
 //                    released-seller plays the vault (one canvas) and turns the amount gold when it ends
+//   ?demo=1          the fixture as a demo server shows it (deal.demo): the demo controls, the bot step's demo line,
+//                    the hand-over card's demo line; the controls answer like the server (handover-seller?demo=1:
+//                    "Simulate ownership transfer" moves the deal to verified and the received card takes focus)
+//   ?locked=1        with ?demo=1: this side answered 401 (a Telegram account holds it), as the data shell draws it
+//                    then: no demo controls, the bot step's locked line (no link), no hand-over demo line
 //   ?stored=<status> writes this device's memory first; the screen then reads it on mount and writes the fixture's
 //                    status after, like the data shell (held-return always reads the device, so a reload without
 //                    ?stored shows the still once the vault has played)
@@ -36,7 +42,7 @@ import { PreviewFrame, useNow, usePreview, useReplay } from "@/components/previe
 import { PublicShell } from "@/components/shell/public-shell";
 import { ApiError } from "@/lib/api";
 import type { DealDTO, DealEventDTO, DealForgetResponse, DealStatus } from "@/lib/dto";
-import { carriesLiveTxid, dealAt, DEAL_FIXTURES, fixtureInLang, isDealFixtureName, payToFor, type DealFixture } from "@/lib/fixtures/deal";
+import { carriesLivePayout, carriesLiveTxid, dealAt, DEAL_FIXTURES, fixtureInLang, isDealFixtureName, payToFor, type DealFixture } from "@/lib/fixtures/deal";
 import { isDealStatus, readDealMemory, writeDealMemory, type DealMemory } from "@/lib/flow/deal-memory";
 import type { DemoAction } from "@/lib/flow/deal-view";
 import { useLang } from "@/lib/i18n";
@@ -68,12 +74,18 @@ function Preview({ params, searchParams }: Props) {
   const query = use(searchParams);
   const { lang } = useLang();
   const known = isDealFixtureName(fixture);
-  const f = useMemo(() => (known ? fixtureInLang(DEAL_FIXTURES[fixture], lang) : null), [known, fixture, lang]);
+  const demo = query.demo === "1";
+  const f = useMemo(() => {
+    if (!known) return null;
+    const inLang = fixtureInLang(DEAL_FIXTURES[fixture], lang);
+    return demo ? { ...inLang, deal: { ...inLang.deal, demo: true } } : inLang;
+  }, [known, fixture, lang, demo]);
   if (!f) notFound();
+  const live = carriesLiveTxid(f.deal);
   return (
-    <PublicShell flags={{ testnet: f.deal.testnet, demo: f.deal.demo }} right={<SampleTag />}>
+    <PublicShell flags={{ testnet: f.deal.testnet, demo: f.deal.demo }} right={<SampleTag live={live} />}>
       <PreviewFrame area="deal" fixture={fixture} query={query} now={f.now} memory={{ kind: "deal", id: f.deal.id, role: f.deal.role }}>
-        {carriesLiveTxid(f.deal) && <LiveTxidLine />}
+        {live && <LiveTxidLine payout={carriesLivePayout(f.deal)} />}
         {/* A new language is a new deal text: the screen starts over (demo answers included). */}
         <FixtureScreen key={lang} f={f} />
       </PreviewFrame>
@@ -159,8 +171,9 @@ function Screen({ f, deal, memory, onAction }: { f: DealFixture; deal: DealDTO; 
   const initialDeleted = params.deleted
     ? { dealId: deal.id, role: deal.role, already: false, refundAddressKept: params.deleted === "kept" }
     : null;
+  const locked = params.locked === "1";
   // The fixtures are live deals (demo false): the forget query plays a demo server, where the page may act.
-  const forgetHere = deal.demo === true || answer !== undefined || params.tray === "forget" || initialDeleted !== null;
+  const forgetHere = (deal.demo === true && !locked) || answer !== undefined || params.tray === "forget" || initialDeleted !== null;
   return (
     <DealScreen
       deal={deal}
@@ -169,6 +182,7 @@ function Screen({ f, deal, memory, onAction }: { f: DealFixture; deal: DealDTO; 
       height={f.height}
       pollHealth={false}
       onAction={onAction}
+      locked={locked}
       onForget={onForget}
       forgetHere={forgetHere}
       initialForgetOpen={params.tray === "forget"}

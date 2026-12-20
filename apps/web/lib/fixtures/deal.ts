@@ -750,15 +750,20 @@ const TYPED: Readonly<Record<string, Readonly<Record<Exclude<Lang, "en">, string
 
 const typedIn = (text: string, lang: Lang): string => (lang === "en" ? text : (TYPED[text]?.[lang] ?? text));
 
-/** The fixture with its typed words in `lang` (terms.what and the `delivered` note); the same object for English. */
+/**
+ * The fixture with its typed words in `lang` (terms.what and the `delivered` note). terms.lang names the language the
+ * words are then in, so the page marks them up right (deal-head, deal-terms): the typed words are written in English
+ * (TYPED's keys) while the mocks say "ru". Words TYPED doesn't know keep the deal's own terms.lang.
+ */
 export function fixtureInLang(f: DealFixture, lang: Lang): DealFixture {
-  if (lang === "en") return f;
   const deal = f.deal;
+  const typed = Object.prototype.hasOwnProperty.call(TYPED, deal.terms.what);
+  if (lang === "en" && (!typed || deal.terms.lang === "en")) return f;
   return {
     ...f,
     deal: {
       ...deal,
-      terms: { ...deal.terms, what: typedIn(deal.terms.what, lang) },
+      terms: { ...deal.terms, what: typedIn(deal.terms.what, lang), lang: typed ? lang : deal.terms.lang },
       timeline: deal.timeline.map((e) => (e.type === "delivered" && e.note ? { ...e, note: typedIn(e.note, lang) } : e)),
     },
   };
@@ -768,4 +773,9 @@ export function fixtureInLang(f: DealFixture, lang: Lang): DealFixture {
 export function carriesLiveTxid(deal: DealDTO): boolean {
   const live = (txid: string | null | undefined) => txid === LIVE_PAYOUT_TXID || txid === LIVE_FUNDING_TXID;
   return live(deal.payout?.txid) || deal.timeline.some((e) => live(e.txid));
+}
+
+/** It shows live deal №1's payout too, not only its funding (`received` is the deal before the payout went out). */
+export function carriesLivePayout(deal: DealDTO): boolean {
+  return deal.payout?.txid === LIVE_PAYOUT_TXID || deal.timeline.some((e) => e.txid === LIVE_PAYOUT_TXID);
 }

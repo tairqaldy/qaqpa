@@ -35,7 +35,10 @@ const en = {
     open: "Open the bot",
     newTab: "(opens in a new tab)",
     live: "Actions happen in the bot, where your Telegram account proves it's you. With this link anyone can only look.",
-    demo: "Demo mode: on this server the page can act for this side too (Demo controls below).",
+    /** Instead of "Open the bot" on the demo server: its bot is simulated, so no link. {bot} is the live bot's handle. */
+    demo: "Demo: the bot is simulated on this server, so the Demo controls on each side's page take its steps. On the live server this step happens in {bot}.",
+    /** A demo side that answered 401: a Telegram account holds it, and the bot is simulated, so no link either. */
+    demoLocked: "Demo: this side belongs to a Telegram account, so only that account can take its steps. With this link anyone can only look.",
   },
   /** §4.15 DemoActions (only when deal.demo). */
   demo: {
@@ -51,6 +54,11 @@ const en = {
       payment: "Simulate payment",
       transfer: "Simulate ownership transfer",
       note: "Demo only: nothing real is sent or transferred.",
+    },
+    /** In place of the simulate button while the server's jobs take the step on (the page reads every 1.5 s). */
+    waiting: {
+      payment: "Payment simulated. It shows up here in a few seconds.",
+      transfer: "Transfer simulated. The bot checks the new owner in a few seconds.",
     },
     error: {
       unauthorized: "This side belongs to a Telegram account. Use the bot.",
@@ -82,7 +90,7 @@ const en = {
     },
     steps: {
       title: "The bot step",
-      note: "Four steps for two sides, as the deal's view model picks them. The block sits at the bottom of the state card, after a hairline. “Open the bot” opens Telegram in a new tab; it is secondary while this side only waits.",
+      note: "Four steps for two sides, as the deal's view model picks them. The block sits at the bottom of the state card, after a hairline. On a live server “Open the bot” opens Telegram in a new tab; it is secondary while this side only waits. On a demo server a line of text takes its place.",
       cell: "{step} · {role}",
       card: {
         waitOther: "Waiting for the other side",
@@ -162,7 +170,8 @@ const ru: Strings<typeof en> = {
     open: "Открыть бота",
     newTab: "(откроется в новой вкладке)",
     live: "Действия — только в боте: там ваш Telegram подтверждает, что это вы. По этой ссылке можно только смотреть.",
-    demo: "Демо-режим: на этом сервере страница тоже может действовать за эту сторону (демо-управление ниже).",
+    demo: "Демо: на этом сервере бот имитируется, поэтому его шаги делает демо-управление на странице каждой стороны. На рабочем сервере этот шаг делается в {bot}.",
+    demoLocked: "Демо: эта сторона привязана к аккаунту Telegram, поэтому её шаги может делать только этот аккаунт. По этой ссылке можно только смотреть.",
   },
   demo: {
     title: "Демо-управление",
@@ -177,6 +186,10 @@ const ru: Strings<typeof en> = {
       payment: "Имитировать оплату",
       transfer: "Имитировать передачу прав",
       note: "Только демо: ничего настоящего не отправляется и не передаётся.",
+    },
+    waiting: {
+      payment: "Оплата имитирована. Она появится здесь через несколько секунд.",
+      transfer: "Передача имитирована. Бот проверит нового владельца через несколько секунд.",
     },
     error: {
       unauthorized: "Эта сторона привязана к аккаунту Telegram. Действуйте в боте.",
@@ -206,7 +219,7 @@ const ru: Strings<typeof en> = {
     },
     steps: {
       title: "Шаг в боте",
-      note: "Четыре шага для двух сторон, как их выбирает модель сделки. Блок стоит внизу карточки состояния, после тонкой линии. «Открыть бота» открывает Telegram в новой вкладке; пока эта сторона только ждёт, кнопка второстепенная.",
+      note: "Четыре шага для двух сторон, как их выбирает модель сделки. Блок стоит внизу карточки состояния, после тонкой линии. На рабочем сервере «Открыть бота» открывает Telegram в новой вкладке; пока эта сторона только ждёт, кнопка второстепенная. На демо-сервере на её месте — строка текста.",
       cell: "{step} · {role}",
       card: {
         waitOther: "Ждём вторую сторону",
@@ -286,7 +299,10 @@ const kk: Strings<typeof en> = {
     open: "Ботты ашу",
     newTab: "(жаңа қойындыда ашылады)",
     live: "Әрекеттер тек ботта: онда Telegram аккаунтыңыз сіз екеніңізді растайды. Бұл сілтеме арқылы тек қарауға болады.",
-    demo: "Демо режимі: бұл серверде бет осы тарап үшін де әрекет ете алады (төмендегі демо басқару).",
+    // KK: proofread
+    demo: "Демо: бұл серверде бот имитацияланады, сондықтан оның қадамдарын әр тараптың бетіндегі демо басқару жасайды. Жұмыс серверінде бұл қадам {bot} ботында жасалады.",
+    // KK: proofread
+    demoLocked: "Демо: бұл тарап Telegram аккаунтына байланған, сондықтан оның қадамдарын тек сол аккаунт жасай алады. Бұл сілтеме арқылы тек қарауға болады.",
   },
   demo: {
     title: "Демо басқару",
@@ -299,8 +315,14 @@ const kk: Strings<typeof en> = {
     sent: "Жіберілді",
     simulate: {
       payment: "Төлемді имитациялау",
-      transfer: "Иелік құқығының берілуін имитациялау",
+      // KK: proofread (shorter, so it fits a 320 px phone)
+      transfer: "Иелікті беруді имитациялау",
       note: "Тек демо: нақты ештеңе жіберілмейді және берілмейді.",
+    },
+    // KK: proofread
+    waiting: {
+      payment: "Төлем имитацияланды. Ол бірнеше секундта осында көрінеді.",
+      transfer: "Беру имитацияланды. Бот жаңа иесін бірнеше секундта тексереді.",
     },
     error: {
       unauthorized: "Бұл тарап Telegram аккаунтына байланған. Ботты пайдаланыңыз.",
@@ -330,7 +352,8 @@ const kk: Strings<typeof en> = {
     },
     steps: {
       title: "Бот қадамы",
-      note: "Екі тарапқа арналған төрт қадам, мәміле моделі таңдағандай. Блок күй карточкасының төменгі жағында, жұқа сызықтан кейін тұрады. «Ботты ашу» Telegram-ды жаңа қойындыда ашады; бұл тарап тек күтіп тұрғанда батырма қосалқы болады.",
+      // KK: proofread
+      note: "Екі тарапқа арналған төрт қадам, мәміле моделі таңдағандай. Блок күй карточкасының төменгі жағында, жұқа сызықтан кейін тұрады. Жұмыс серверінде «Ботты ашу» Telegram-ды жаңа қойындыда ашады; бұл тарап тек күтіп тұрғанда батырма қосалқы болады. Демо серверде оның орнында бір жол тұрады.",
       cell: "{step} · {role}",
       card: {
         waitOther: "Екінші тарапты күтеміз",

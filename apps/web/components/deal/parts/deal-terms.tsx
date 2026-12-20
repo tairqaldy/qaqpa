@@ -67,7 +67,8 @@ export function DealTerms({ deal, now, headingAs: Heading = "h2", whoSeesOpen = 
   );
 
   const rows: { key: string; label: string; value: ReactNode }[] = [
-    { key: "what", label: t("terms.what"), value: terms.what },
+    // The deal's own words, in the deal's own language (terms.lang), which may differ from the page's.
+    { key: "what", label: t("terms.what"), value: <span lang={terms.lang}>{terms.what}</span> },
     { key: "kind", label: t("terms.kind"), value: t(`terms.kinds.${terms.kind}`) },
     ...(assetText ? [{ key: "asset", label: t("terms.asset"), value: assetText }] : []),
     {

@@ -22,13 +22,18 @@
 //                            only when deal.demo (D11: on a live server every action happens in the bot, and the
 //                            page sends none). The answer is the new DealDTO: it replaces the state and restarts the
 //                            poll timer. A 409 refetches, then DemoActions shows its line. A 401 (this side belongs to
-//                            a Telegram account) hides DemoActions once its line has been read; the BotStep stays and
-//                            says, truthfully for this side, that actions happen in the bot. lib/api.ts has no deal
-//                            actions, so the POST is made here with the same error shape (ApiError).
+//                            a Telegram account) hides DemoActions once its line has been read (`locked`); the BotStep
+//                            stays with its locked line: only that account can take the steps. The deal is still a
+//                            demo deal (its bot simulated), so there is no "Open the bot" to the live bot, which has
+//                            no such deal. lib/api.ts has no deal actions, so the POST is made here with the same
+//                            error shape (ApiError).
 //   POST /api/demo/deals/:token/simulate {step}
 //                            demo mode too (README "Judge quick start"): "Simulate payment" at awaiting_payment and
 //                            "Simulate ownership transfer" at awaiting_transfer, through api.simulateDeal; then the
-//                            deal is read at once.
+//                            deal is read at once. The transfer moves the deal to verified on the call itself; a step
+//                            that leaves the status as it was (the server's jobs take it on a few seconds later) makes
+//                            the page read every 1.5 s for up to 30 s (DEMO_RUSH_MS) while the status stands, so it
+//                            follows at once instead of on the 10 s poll.
 //   POST /api/deals/:token/forget
 //                            "Delete my data" once the deal is over (PRIV-6), only where the page can act for this side:
 //                            a demo deal that hasn't answered 401 (the server's bareTokensAct), or the mock server. On a
@@ -42,7 +47,7 @@
 // Before the first data: the deal skeleton (§7.1). On the server and before hydration it is CSS-delayed by 200 ms, so a
 // quick page never flashes it; on a client read it follows Delayed's 200 ms delay and 400 ms minimum.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { notFound } from "next/navigation";
 import { NotFoundView } from "@/components/content/not-found-view";
 import { LOAD_ERROR_AFTER, LoadError } from "@/components/flow/load-error";
@@ -54,8 +59,8 @@ import { api, ApiError, type ApiErrorCode } from "@/lib/api";
 import { USE_MOCKS } from "@/lib/config";
 import type { DealDTO, DealStatus } from "@/lib/dto";
 import { readDealMemory, writeDealMemory, type DealMemory } from "@/lib/flow/deal-memory";
-import type { DemoAction } from "@/lib/flow/deal-view";
-import { DealScreen } from "./deal-screen";
+import { DEMO_RUSH_FOR_MS, DEMO_RUSH_MS, isRushing, type DemoAction, type DemoRush } from "@/lib/flow/deal-view";
+import { DealScreen, focusStateCard } from "./deal-screen";
 
 /** §3.1 backoff after a failed read: 3, 6, 12, then 30 s each time. */
 const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
@@ -66,9 +71,10 @@ const SKEW_MS = 60_000;
 /** A 401 on a demo action: DemoActions shows its line ("… Use the bot.") this long, then the card goes. */
 const UNAUTHORIZED_HOLD_MS = 3_000;
 
-/** How long to wait before the next read: the backoff after failures, else the screen's poll group. */
-function nextPollDelay(failures: number, pollMs: number | null): number {
+/** How long to wait before the next read: the backoff after failures, the rush after a simulated step, else the poll group. */
+function nextPollDelay(failures: number, pollMs: number | null, rushing = false): number {
   if (failures > 0) return BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
+  if (rushing) return Math.min(DEMO_RUSH_MS, pollMs ?? DEMO_RUSH_MS);
   return pollMs ?? BACKOFF_MS[0];
 }
 
@@ -149,6 +155,8 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
   const [pollMs, setPollMs] = useState<number | null>(null);
   /** A demo action answered 401: this side belongs to a Telegram account, so the page can't act for it. */
   const [locked, setLocked] = useState(false);
+  /** A simulated step answered with the status unchanged: read fast until the server's jobs move it (DEMO_RUSH_MS). */
+  const [rush, setRush] = useState<DemoRush | null>(null);
   /** Bumped after every read, so the scheduler sets the next timer. */
   const [beat, setBeat] = useState(0);
   const [now, setNow] = useState(0);
@@ -239,16 +247,20 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
   // The next read: while the deal's poll group says so, while reads fail (backoff) or before any data. A timer that
   // fires while the tab is hidden does nothing; the visibility listener reads when the tab shows again.
   const wanted = !gone && (pollMs !== null || failures > 0 || loaded === null);
+  const status = loaded?.deal.status ?? null;
   useEffect(() => {
     wantedRef.current = wanted;
   }, [wanted]);
   useEffect(() => {
     if (!wanted || beat === 0 || inflight.current) return;
-    const id = setTimeout(() => {
-      if (!document.hidden) void read();
-    }, nextPollDelay(failures, pollMs));
+    const id = setTimeout(
+      () => {
+        if (!document.hidden) void read();
+      },
+      nextPollDelay(failures, pollMs, isRushing(rush, status, Date.now())),
+    );
     return () => clearTimeout(id);
-  }, [wanted, beat, failures, pollMs, read]);
+  }, [wanted, beat, failures, pollMs, rush, status, read]);
 
   // Back on the tab: read at once if the deal still moves (a released or refunded deal is final and isn't read again).
   useEffect(() => {
@@ -267,12 +279,16 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
       try {
         if (action === "simulatePayment" || action === "simulateTransfer") {
           // README "Judge quick start": the demo server pays from its in-memory wallet, or marks the channel as handed
-          // over; the page reads the deal again at once (the poll timer restarts from that read).
+          // over; the page reads the deal again at once (the poll timer restarts from that read). If the status still
+          // stands, the server's jobs take the step on seconds later: read fast until it moves.
+          const before = dealRef.current?.status ?? null;
           await api.simulateDeal(token, action === "simulatePayment" ? "payment" : "transfer");
           if (ended.current) return;
           seq.current++;
           inflight.current = false;
           await read();
+          const after = dealRef.current?.status ?? null;
+          setRush(after !== null && after === before ? { status: after, until: Date.now() + DEMO_RUSH_FOR_MS } : null);
           return;
         }
         const dto = await postDealAction(token, action, input);
@@ -299,21 +315,26 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
   );
 
   // A 401: DemoActions has dropped its buttons and shows "This side belongs to a Telegram account. Use the bot.";
-  // after that is read, the card goes and focus moves to the BotStep's "Open the bot" (where the step now happens).
+  // after that is read, the card goes and focus moves to the BotStep's locked line (the bot is simulated on a demo
+  // server, so there is no link), or to the state card's heading when the card has no BotStep. That line renders once
+  // `locked` is set, so the focus waits for that render (the effect below).
   const lockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusBotLink = useRef(false);
   const onUnauthorized = useCallback(() => {
     if (lockTimer.current) return;
     lockTimer.current = setTimeout(() => {
       const active = document.activeElement;
-      const lost = !active || active === document.body || active.closest("[data-collapse='demo']") !== null;
+      focusBotLink.current = !active || active === document.body || active.closest("[data-collapse='demo']") !== null;
       setLocked(true);
-      if (lost) {
-        requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>("[data-slot='bot-step'] [data-bot-link]")?.focus({ preventScroll: true });
-        });
-      }
     }, UNAUTHORIZED_HOLD_MS);
   }, []);
+  useEffect(() => {
+    if (!locked || !focusBotLink.current) return;
+    focusBotLink.current = false;
+    const line = document.querySelector<HTMLElement>("[data-slot='bot-step'] [data-bot-link], [data-slot='bot-step'] [data-bot-line='locked']");
+    if (line) line.focus({ preventScroll: true });
+    else focusStateCard(document.querySelector("[data-screen='deal']"));
+  }, [locked]);
   useEffect(
     () => () => {
       if (lockTimer.current) clearTimeout(lockTimer.current);
@@ -339,12 +360,6 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
     await read();
   }, [read]);
 
-  // After a 401 the screen draws this side as the live server would: no demo controls, the BotStep's live line.
-  const shown = useMemo(() => {
-    const d = loaded?.deal;
-    return d && locked && d.demo ? { ...d, demo: false } : d;
-  }, [loaded, locked]);
-
   const skeleton = useDelayed(loaded === null && !gone);
 
   if (gone) {
@@ -357,19 +372,20 @@ function DealShell({ token, initial = null, serverNow = null }: Omit<DealPagePro
 
   return (
     <PublicShell flags={loaded ? { testnet: loaded.deal.testnet, demo: loaded.deal.demo } : undefined}>
-      {loaded && shown && !skeleton ? (
+      {loaded && !skeleton ? (
         <LoadError error={failures >= LOAD_ERROR_AFTER ? error : null} retry={retry}>
           <DealScreen
-            deal={shown}
+            deal={loaded.deal}
             memory={loaded.memory}
             now={now}
             height={net.health?.zecd?.height ?? null}
             offline={failures > 0}
             onAction={onAction}
             onUnauthorized={onUnauthorized}
+            locked={locked}
             onPollChange={setPollMs}
             onForget={onForget}
-            forgetHere={shown.demo === true || USE_MOCKS}
+            forgetHere={(loaded.deal.demo === true && !locked) || USE_MOCKS}
             onDeleted={stopPolling}
           />
         </LoadError>

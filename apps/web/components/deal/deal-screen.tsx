@@ -43,7 +43,7 @@ import { clockDateTime } from "@/lib/flow/time";
 import { defineDict, useT } from "@/lib/i18n";
 import { fillTemplate } from "@/lib/i18n/flow/pass-status";
 import { cn } from "@/lib/utils";
-import { BotStep } from "./parts/bot-step";
+import { BotStep, DemoLocked } from "./parts/bot-step";
 import { DealHead } from "./parts/deal-head";
 import { DealPay, DealSeenLine } from "./parts/deal-pay";
 import { DealReceipt } from "./parts/deal-receipt";
@@ -73,6 +73,8 @@ const MONEY_POLL_MS = 3_000;
  * stays this long with its line, even when the new state leaves it no button, so the line can be read.
  */
 const DEMO_ANSWER_HOLD_MS = 6_000;
+/** A demo action's result may land a while after the call (a simulated step); focus follows it this long at most. */
+const ACTION_FOCUS_MS = 45_000;
 /**
  * An offer lapses when its deadline no longer leaves 30 minutes to pay and 2 hours to hand over
  * (packages/core/src/deals.ts: MIN_PAY_WINDOW_SEC + HANDOVER_RESERVE_SEC; the sweep cancels it then).
@@ -177,6 +179,12 @@ export interface DealScreenProps {
   onAction?: (action: DemoAction, input?: { address: string }) => Promise<void>;
   /** Demo mode only: a 401 (this side belongs to a Telegram account). DemoActions drops its buttons and keeps its line. */
   onUnauthorized?: () => void;
+  /**
+   * Demo mode only: this side answered 401, so the page can't act for it. The demo controls go; the bot is still the
+   * demo server's simulated one, so the BotStep shows its locked line (no link to the live bot) and the hand-over card
+   * drops its note about the demo control. deal.demo stays true (it also sets the 3-confirmation payout wait).
+   */
+  locked?: boolean;
   /** The view's poll interval (§4.1; null for released and refunded). Called on mount and on every change. */
   onPollChange?: (ms: number | null) => void;
   /**
@@ -215,6 +223,7 @@ export function DealScreen({
   offline = false,
   onAction = noAction,
   onUnauthorized,
+  locked = false,
   onPollChange,
   onForget,
   forgetHere,
@@ -260,16 +269,69 @@ export function DealScreen({
     pollRef.current?.(view.pollMs);
   }, [view.pollMs]);
 
-  // ---- a 409 line on the demo card: keep the card a moment, even when the refreshed deal leaves it no button
+  // ---- focus after a demo action (WCAG 2.4.3): the button that was pressed goes with its state, so when the state
+  // card changes, focus moves to the new card's heading. A step that lands later (a simulated step the server's jobs
+  // take on seconds after the call) is watched until the card changes, for at most ACTION_FOCUS_MS.
+  // Only when focus would otherwise be lost (on <body>, or still in the demo card or the old card); a reader who has
+  // moved on keeps their place. A 409's line takes focus in DemoActions instead (the call rejects, so no watch); when
+  // that card closes after its hold, the timeout below hands focus to the state card.
+  const screenRef = useRef<HTMLDivElement>(null);
+  const cardNow = useRef(view.card);
+  useEffect(() => {
+    cardNow.current = view.card;
+  });
+  const watch = useRef<{ from: DealCard; at: number } | null>(null);
+  const [acted, setActed] = useState(0);
+  const act = useCallback(
+    async (action: DemoAction, input?: { address: string }) => {
+      const from = cardNow.current;
+      await onAction(action, input);
+      watch.current = { from, at: Date.now() };
+      setActed((n) => n + 1);
+    },
+    [onAction],
+  );
+  useEffect(() => {
+    const w = watch.current;
+    if (!w) return;
+    if (Date.now() - w.at > ACTION_FOCUS_MS) {
+      watch.current = null;
+      return;
+    }
+    if (view.card === w.from) return;
+    watch.current = null;
+    const root = screenRef.current;
+    const frame = root?.querySelector<HTMLElement>(`[data-frame="${view.card}"]`);
+    if (!root || !frame) return;
+    const active = document.activeElement;
+    const oldFrame = active?.closest("[data-frame]");
+    const lost =
+      !active ||
+      active === document.body ||
+      !active.isConnected ||
+      active.closest("[data-collapse='demo']") !== null ||
+      (oldFrame !== null && oldFrame !== undefined && oldFrame !== frame);
+    if (lost) focusStateCard(root, view.card);
+  }, [view.card, acted]);
+
+  // ---- a 409 line on the demo card: keep the card a moment, even when the refreshed deal leaves it no button. When
+  // the hold ends and the card closes, its answer line (which took focus) goes with it: focus the state card first.
+  const actionsNow = useRef(view.demoActions.length);
+  useEffect(() => {
+    actionsNow.current = view.demoActions.length;
+  });
   const [pinned, setPinned] = useState(0);
   useEffect(() => {
     if (!pinned) return;
-    const id = setTimeout(() => setPinned(0), DEMO_ANSWER_HOLD_MS);
+    const id = setTimeout(() => {
+      if (actionsNow.current === 0 && document.activeElement?.closest("[data-collapse='demo']")) focusStateCard(screenRef.current, cardNow.current);
+      setPinned(0);
+    }, DEMO_ANSWER_HOLD_MS);
     return () => clearTimeout(id);
   }, [pinned]);
   const onStale = useCallback(() => setPinned((n) => n + 1), []);
 
-  const demo = deal.demo === true && (view.demoActions.length > 0 || pinned > 0);
+  const demo = deal.demo === true && !locked && (view.demoActions.length > 0 || pinned > 0);
   const seenLine = (view.card === "seen" || view.card === "seenSeller") && !offline;
   const showWatch = view.pollMs === MONEY_POLL_MS && view.card !== "payoutFailed";
 
@@ -282,77 +344,95 @@ export function DealScreen({
   }
 
   return (
-    <LayoutGroup id="deal-screen">
-      <div
-        data-screen="deal"
-        data-key={view.key}
-        data-card={view.card}
-        data-role={deal.role}
-        data-moment={playing ? "play" : moment?.done ? "done" : "none"}
-        className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}
-      >
-        <Rise reduced={reduced}>
-          <DealHead deal={deal} statusKey={view.key} quiet={finalHasGold(deal)} />
-        </Rise>
-
-        <motion.div
-          className="mt-4 min-w-0"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: reduced ? REDUCED_S : ENTER_S, ease: EASE }}
+    <DemoLocked.Provider value={locked && deal.demo === true}>
+      <LayoutGroup id="deal-screen">
+        <div
+          ref={screenRef}
+          data-screen="deal"
+          data-key={view.key}
+          data-card={view.card}
+          data-role={deal.role}
+          data-moment={playing ? "play" : moment?.done ? "done" : "none"}
+          className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}
         >
-          <VaultSlot vault={view.vault} play={playing} onPlayed={endMoment} />
-        </motion.div>
+          <Rise reduced={reduced}>
+            <DealHead deal={deal} statusKey={view.key} quiet={finalHasGold(deal)} />
+          </Rise>
 
-        <Rise delay={STAGGER_S} reduced={reduced} className="relative mt-6 grid min-w-0">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <CardFrame key={view.card} card={view.card} reduced={reduced}>
-              <StateCard deal={deal} view={view} now={now} entering={cards.changed} heldEnter={heldEnter} settled={settled} />
-            </CardFrame>
-          </AnimatePresence>
-        </Rise>
+          <motion.div
+            className="mt-4 min-w-0"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: reduced ? REDUCED_S : ENTER_S, ease: EASE }}
+          >
+            <VaultSlot vault={view.vault} play={playing} onPlayed={endMoment} />
+          </motion.div>
 
-        {/* Everything below the card moves with it: the fold and the moments change the card's height. */}
-        <motion.div layout="position" transition={{ duration: ENTER_S, ease: EASE }} className="grid min-w-0">
-          <Collapse show={demo} gap="pt-4" reduced={reduced} slot="demo">
-            <DemoActions
-              actions={view.demoActions}
-              role={deal.role}
-              demo={deal.demo === true}
-              network={deal.testnet ? "testnet" : "mainnet"}
-              onAction={onAction}
-              onUnauthorized={onUnauthorized}
-              onStale={onStale}
-              keep={pinned > 0}
-              status={deal.status}
-              headingAs="h2"
-            />
-          </Collapse>
-          <Collapse show={showWatch} gap="pt-4" reduced={reduced} slot="watch">
-            {seenLine ? (
-              <DealSeenLine confs={view.fundingConfs} />
-            ) : (
-              <WatchLine state={offline ? "offline" : "waiting"} height={height} poll={pollHealth} />
+          <Rise delay={STAGGER_S} reduced={reduced} className="relative mt-6 grid min-w-0">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <CardFrame key={view.card} card={view.card} reduced={reduced}>
+                <StateCard deal={deal} view={view} now={now} entering={cards.changed} heldEnter={heldEnter} settled={settled} />
+              </CardFrame>
+            </AnimatePresence>
+          </Rise>
+
+          {/* Everything below the card moves with it: the fold and the moments change the card's height. */}
+          <motion.div layout="position" transition={{ duration: ENTER_S, ease: EASE }} className="grid min-w-0">
+            <Collapse show={demo} gap="pt-4" reduced={reduced} slot="demo">
+              <DemoActions
+                actions={view.demoActions}
+                role={deal.role}
+                demo={deal.demo === true}
+                network={deal.testnet ? "testnet" : "mainnet"}
+                onAction={act}
+                onUnauthorized={onUnauthorized}
+                onStale={onStale}
+                keep={pinned > 0}
+                status={deal.status}
+                headingAs="h2"
+              />
+            </Collapse>
+            <Collapse show={showWatch} gap="pt-4" reduced={reduced} slot="watch">
+              {seenLine ? (
+                <DealSeenLine confs={view.fundingConfs} />
+              ) : (
+                <WatchLine state={offline ? "offline" : "waiting"} height={height} poll={pollHealth} />
+              )}
+            </Collapse>
+
+            <DealTimeline deal={deal} now={now} headingAs="h2" className="mt-8" />
+            <DealTerms deal={deal} now={now} headingAs="h2" className="mt-8" />
+            <Help testnet={deal.testnet} demo={deal.demo === true} className="mt-8" />
+            {onForget && (
+              <DealForget
+                deal={deal}
+                here={forgetHere ?? (deal.demo === true && !locked)}
+                forget={onForget}
+                onDeleted={onDataDeleted}
+                defaultOpen={initialForgetOpen}
+                className="mt-12"
+              />
             )}
-          </Collapse>
-
-          <DealTimeline deal={deal} now={now} headingAs="h2" className="mt-8" />
-          <DealTerms deal={deal} now={now} headingAs="h2" className="mt-8" />
-          <Help testnet={deal.testnet} demo={deal.demo === true} className="mt-8" />
-          {onForget && (
-            <DealForget
-              deal={deal}
-              here={forgetHere ?? deal.demo === true}
-              forget={onForget}
-              onDeleted={onDataDeleted}
-              defaultOpen={initialForgetOpen}
-              className="mt-12"
-            />
-          )}
-        </motion.div>
-      </div>
-    </LayoutGroup>
+          </motion.div>
+        </div>
+      </LayoutGroup>
+    </DemoLocked.Provider>
   );
+}
+
+/**
+ * Focus the heading of the state card `card` (default: the one the screen shows, its `data-card`), so a keyboard or
+ * screen-reader user whose control went with the old state lands on the new one rather than on <body>. The heading is
+ * a landing spot from script, not a control: tabIndex -1 and no outline. Returns whether anything took focus.
+ */
+export function focusStateCard(root: Element | null, card: string | null = root?.getAttribute("data-card") ?? null): boolean {
+  const frame = card ? root?.querySelector<HTMLElement>(`[data-frame="${card}"]`) : null;
+  if (!frame) return false;
+  const target = frame.querySelector<HTMLElement>("h2, h3") ?? frame;
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.classList.add("outline-none");
+  target.focus({ preventScroll: true });
+  return true;
 }
 
 // ---------------------------------------------------------------- the state card

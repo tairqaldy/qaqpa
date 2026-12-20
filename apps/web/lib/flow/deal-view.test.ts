@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DealDTO, DealEventDTO, DealEventType, DealStatus, DealTermsDTO } from "@/lib/dto";
+import { DEAL_FIXTURES, fixtureInLang } from "@/lib/fixtures/deal";
 import dealBuyerAwaiting from "@/mocks/deal-buyer-awaiting-payment.json";
 import dealBuyerDelivered from "@/mocks/deal-buyer-delivered.json";
 import dealBuyerDisputed from "@/mocks/deal-buyer-disputed.json";
@@ -16,7 +17,7 @@ import {
   type DealMemory,
   type MemoryStorage,
 } from "./deal-memory";
-import { DEAL_POLL_MS, deriveDeal, spendConfsOf, type DealView } from "./deal-view";
+import { DEAL_POLL_MS, DEMO_RUSH_FOR_MS, DEMO_RUSH_MS, deriveDeal, isRushing, spendConfsOf, type DealView } from "./deal-view";
 import { dealMemoryKey as previewDealKey, memoryEntry, parsePreviewQuery, PREVIEW_CATALOG } from "./preview";
 import { statusView } from "./status";
 
@@ -463,6 +464,18 @@ describe("the bot step (§4.4a, D11)", () => {
   });
 });
 
+describe("the fast read after a simulated step (isRushing)", () => {
+  const rush = { status: "awaiting_transfer" as const, until: 1_000 + DEMO_RUSH_FOR_MS };
+  it("while the status is still the one the step left it in, and not after it runs out", () => {
+    expect(DEMO_RUSH_MS).toBeLessThan(DEAL_POLL_MS.awaiting_transfer!);
+    expect(isRushing(rush, "awaiting_transfer", 1_000)).toBe(true);
+    expect(isRushing(rush, "verified", 1_000)).toBe(false);
+    expect(isRushing(rush, "awaiting_transfer", rush.until)).toBe(false);
+    expect(isRushing(null, "awaiting_transfer", 1_000)).toBe(false);
+    expect(isRushing(rush, undefined, 1_000)).toBe(false);
+  });
+});
+
 describe("demo controls (§4.15, D11)", () => {
   const demo = (d: DealDTO) => deriveDeal({ ...d, demo: true }, null, NOW).demoActions;
 
@@ -660,5 +673,27 @@ describe("device memory (§4.1)", () => {
     expect(() => writeDealMemory(payBuyer)).not.toThrow();
     expect(() => forgetDealMemory(7, "buyer")).not.toThrow();
     expect(readDealMemory(7, "buyer", null)).toBeNull();
+  });
+});
+
+describe("fixtureInLang: the preview's typed words and the language they are marked in", () => {
+  const f = DEAL_FIXTURES["handover-seller"];
+  const typed = { ...f, deal: { ...f.deal, terms: { ...f.deal.terms, lang: "ru" as const } } };
+  it("puts the words in the page's language and says so in terms.lang (deal-head and deal-terms read it)", () => {
+    const ru = fixtureInLang(typed, "ru").deal.terms;
+    expect(ru.what).toMatch(/Канал @demo_channel/);
+    expect(ru.lang).toBe("ru");
+    const kk = fixtureInLang(typed, "kk").deal.terms;
+    expect(kk.what).toMatch(/арнасы/);
+    expect(kk.lang).toBe("kk");
+    // The mocks say "ru" over English words: in English the words stay and terms.lang becomes "en".
+    const en = fixtureInLang(typed, "en").deal.terms;
+    expect(en.what).toBe(f.deal.terms.what);
+    expect(en.lang).toBe("en");
+  });
+  it("leaves words it doesn't know in the deal's own language", () => {
+    const own = { ...f, deal: { ...f.deal, terms: { ...f.deal.terms, what: "Своё описание", lang: "ru" as const } } };
+    expect(fixtureInLang(own, "kk").deal.terms).toMatchObject({ what: "Своё описание", lang: "ru" });
+    expect(fixtureInLang(own, "en")).toBe(own);
   });
 });
