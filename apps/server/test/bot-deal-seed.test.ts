@@ -18,7 +18,7 @@ let k: TestKit;
 let deals: AiRequest[], chats: AiRequest[];
 let answers: string[], calls: (AiToolCall | null)[];
 beforeEach(() => {
-  k = makeTestKit({ CREATOR_TG_ID: "100" });
+  k = makeTestKit({ CREATOR_TG_ID: "100", OVERPAY_ASSISTANT_MODEL: "m" });
   deals = []; chats = []; answers = []; calls = [];
   k.ctx.ai = {
     simulated: false,
@@ -137,5 +137,27 @@ describe("a seed phrase typed for a deal", () => {
     await say(SELLER, `${OK} ${SEED}`);
     expect(snapshot()).toBe(before);
     expect(deals).toHaveLength(1);
+  });
+});
+
+describe("a seed phrase on its way to a deal through the assistant", () => {
+  it("is stopped when it was spread over the last three messages", async () => {
+    const p = phrase(12);
+    for (let n = 0; n < 3; n++) {
+      calls = [n === 2 ? { name: "start_deal", args: { role: "seller" } } : null];
+      await say(SELLER, p.slice(n * 4, n * 4 + 4).join(" "));
+      if (n === 0) await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    }
+    expect(chats).toHaveLength(3); // four words at a time are not recognised, so the assistant's model did get them
+    expect(deals).toHaveLength(0); // joined for the deal, they are
+    expect(last("777").text).toContain("none of it was sent to Overpay");
+    expect(one(k.ctx.db, "SELECT id FROM deals")).toBeUndefined();
+  });
+
+  it("is stopped before the assistant's model when it comes in one message", async () => {
+    await say(SELLER, `I want to sell a logo ${SEED}`);
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(chats).toHaveLength(0);
+    expect(deals).toHaveLength(0);
   });
 });
