@@ -1,11 +1,13 @@
 // Runs the core jobs on timers. Each job never overlaps itself; errors are logged and the job runs again next time.
-import type { Ctx } from "@qaqpa/core/ports";
+import type { Ctx, ZecdClient } from "@qaqpa/core/ports";
 import { pollWallet, bumpSimulatedConfirmations } from "@qaqpa/core/receipts";
 import { settlePasses, runPassLifecycle } from "@qaqpa/core/passes";
 import { settleDeals, verifyDeals, dealDeadlines, runPayouts } from "@qaqpa/core/deals";
 import { MemZecd } from "@qaqpa/core/mem-zecd";
 import { runRetention } from "@qaqpa/core/retention";
 import { runPaidReports, syncReportOrders } from "@qaqpa/core/reports";
+import { creditsFor, createReloadWallet, reloadConfig, reloadIfLow, type CreditsPort } from "@qaqpa/core/credits";
+
 import { deliverOutbox } from "../bot/notifier.ts";
 
 type Job = { name: string; everySec: number; run: () => Promise<void> | void };
@@ -28,7 +30,10 @@ function advanceDemoChain(ctx: Ctx, from: "passes" | "deals"): void {
   }
 }
 
-export function jobList(ctx: Ctx): Job[] {
+/** Test seams for the credits-reload job; the server passes nothing and reads process.env. */
+export interface JobDeps { env?: NodeJS.ProcessEnv; credits?: CreditsPort; reloadWallet?: ZecdClient }
+
+export function jobList(ctx: Ctx, deps: JobDeps = {}): Job[] {
   const demo = ctx.cfg.DEMO_MODE;
   const poll = demo ? Math.min(ctx.cfg.POLL_INTERVAL_SEC, 3) : ctx.cfg.POLL_INTERVAL_SEC;
   const jobs: Job[] = [
@@ -67,6 +72,19 @@ export function jobList(ctx: Ctx): Job[] {
         },
       },
     );
+  }
+  // Overpay credit top-up: only present when OVERPAY_RELOAD_ENABLED=1 (credits.ts). reloadIfLow re-checks every guard
+  // (own wallet, caps, cooldown, pinned address) on each run and moves at most one capped top-up.
+  const reload = reloadConfig(deps.env ?? process.env);
+  if (reload.enabled) {
+    let wallet: ZecdClient | undefined = deps.reloadWallet;
+    jobs.push({
+      name: "credits-reload", everySec: 15 * 60, run: async () => {
+        wallet ??= createReloadWallet(reload);
+        const r = await reloadIfLow(ctx, { credits: deps.credits ?? creditsFor(ctx), wallet, cfg: reload });
+        ctx.log.info("credits reload", { status: r.status }); // status only: no amounts, addresses or txids
+      },
+    });
   }
   return jobs;
 }
