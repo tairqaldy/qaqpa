@@ -309,7 +309,7 @@ export const common = defineDict({
         partial: "Жартылай төленді",
         youreIn: "Қосылдыңыз",
         active: "Белсенді",
-        grace: "Жеңілдік кезеңі",
+        grace: "Қосымша мерзім",
         expired: "Мерзімі өтті",
       },
       deal: {

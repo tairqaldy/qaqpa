@@ -242,7 +242,7 @@ const kk: Strings<typeof en> = {
     partial: "Жартылай төленді",
     youreIn: "Қосылдыңыз",
     active: "Белсенді",
-    grace: "Жеңілдік кезеңі",
+    grace: "Қосымша мерзім",
     expired: "Мерзімі өтті",
   },
   deal: {

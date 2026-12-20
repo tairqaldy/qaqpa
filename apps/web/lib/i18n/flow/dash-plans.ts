@@ -218,7 +218,7 @@ const kk: Strings<typeof en> = {
     label: "Тарифтеріңіз",
     perPeriod: "{price} / {period}",
     once: "{price} бір рет",
-    grace: "+{days} жеңілдік",
+    grace: "+{days} қосымша",
     days: { one: "{n} күн", few: "{n} күн", many: "{n} күн", other: "{n} күн" },
     hours: "{n} сағ",
     minutes: "{n} мин",
@@ -236,7 +236,7 @@ const kk: Strings<typeof en> = {
     month: "Осы айда: {payments} · {kzt}",
     monthNone: "Осы айда төлем жоқ",
     active: "Қазір белсенді: {n}", // KK: proofread
-    activeHint: "Осы тарифтің қазір қолжетімділік беретін рұқсатнамалары, жеңілдік күндерімен қоса", // KK: proofread
+    activeHint: "Осы тарифтің қазір қолжетімділік беретін рұқсатнамалары, қосымша күндерімен қоса", // KK: proofread
     monthLink: "{plan} тарифін тізілімде ашу",
     note: "Тарифтерді әзірге өзгерту мүмкін емес. Бағаны өзгерту үшін жаңа тариф жасап, оның сілтемесімен бөлісіңіз.",
     created: "«{title}» тарифі жасалды. Ол тізімнің басында.",
@@ -274,7 +274,7 @@ const kk: Strings<typeof en> = {
         lifetimeHelp: "Бір рет төлем. Рұқсатнаманың аяқталу күні жоқ.",
       },
       grace: {
-        label: "Жеңілдік күндері",
+        label: "Қосымша күндер",
         help: "Мерзім біткеннен кейін мүше қолжетімділікті осынша күн сақтайды.",
       },
       maxPeriods: {
