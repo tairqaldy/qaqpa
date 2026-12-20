@@ -92,13 +92,17 @@ describe("a seed phrase typed for a deal", () => {
   });
 
   it("is stopped when the deadline has to be given again after the address", async () => {
+    k.ctx.cfg.ESCROW_PAY_WINDOW_SEC = 1800; // createDeal takes 2.5 h, the card 3 h
+    answers = [JSON.stringify({ ...DRAFT, deliver_by: new Date((k.clock.now() + 3 * 3600) * 1000).toISOString().slice(0, 19) + "Z" })];
     await start(SELLER, "seller");
     await say(SELLER, OK);
+    k.clock.advance(29 * 60);
     await handleConvCallback(k.ctx, { ...SELLER, data: button("777", "n:ok:") });
-    for (let h = 0; h < 12; h++) { // keep the conversation alive until the deadline is too close
-      k.clock.advance(1500);
-    }
-    await say(SELLER, SEED); // the conversation has run out by now: not sent either
+    k.clock.advance(29 * 60);
+    await say(SELLER, await k.escrow.addressAt(9001)); // the deadline is too close now: back to the description
+    expect(one(k.ctx.db, "SELECT id FROM deals")).toBeUndefined();
+    await say(SELLER, SEED);
+    expect(last("777").text).toContain("seed phrase");
     expect(deals).toHaveLength(1);
   });
 
