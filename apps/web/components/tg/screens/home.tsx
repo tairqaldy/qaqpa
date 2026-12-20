@@ -42,6 +42,12 @@ export interface HomeScreenProps {
   onSettings?: () => void;
 }
 
+/** Deals that are over: they go to the end of the list. */
+const FINISHED: ReadonlySet<TgDealItem["status"]> = new Set(["released", "refunded", "cancelled", "expired", "verified"]);
+
+/** Rows per page before a list turns into swipeable pages (four rows fit one phone screen with the header). */
+const PAGE = 4;
+
 function SkeletonRows({ n }: { n: number }) {
   return (
     <>
@@ -78,8 +84,20 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
   const notLinked = !me.isCreator && me.counts.passes + me.counts.deals === 0 && (passes?.length ?? 0) === 0 && (deals?.length ?? 0) === 0;
   // The creator runs the channel: an empty "My passes" card above her deals says nothing.
   const showPasses = !(me.isCreator && passes !== null && passes.length === 0);
-  // Deals that need the viewer first; otherwise the API's order (newest first).
-  const sortedDeals = deals ? [...deals].sort((a, b) => Number(b.needsYou) - Number(a.needsYou)) : null;
+  // Deals that need the viewer first, finished ones last; otherwise the API's order (newest first).
+  const rank = (d: TgDealItem) => (d.needsYou ? 0 : FINISHED.has(d.status) ? 2 : 1);
+  const sortedDeals = deals ? [...deals].sort((a, b) => rank(a) - rank(b)) : null;
+
+  // A long list becomes pages you swipe, with dots under it; the label shows how many there are in all.
+  const pageLabel = (n: number, of: number) => t("home.page", { n, of });
+  const listLabel = (label: string, count: number | undefined) =>
+    count !== undefined && count > PAGE ? (
+      <>
+        {label} <span className="tabular-nums text-ink-3">· {count}</span>
+      </>
+    ) : (
+      label
+    );
 
   const passSub = (p: TgPassItem) => {
     if (p.lifetime && (p.status === "active" || p.status === "grace")) return t("home.lifetime");
@@ -165,7 +183,7 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
       ) : (
         <>
           {showPasses && (
-            <ListGroup id="tg-passes" label={t("home.passes")} footer={passes && passes.length > 0 ? t("home.expiredNote") : undefined}>
+            <ListGroup id="tg-passes" label={listLabel(t("home.passes"), passes?.length)} footer={passes && passes.length > 0 ? t("home.expiredNote") : undefined} pageSize={PAGE} pageLabel={pageLabel}>
               {passes === null ? (
                 <SkeletonRows n={2} />
               ) : passes.length === 0 ? (
@@ -199,7 +217,7 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
             </ListGroup>
           )}
 
-          <ListGroup id="tg-deals" label={t("home.deals")}>
+          <ListGroup id="tg-deals" label={listLabel(t("home.deals"), sortedDeals?.length)} pageSize={PAGE} pageLabel={pageLabel}>
             {sortedDeals === null ? (
               <SkeletonRows n={2} />
             ) : sortedDeals.length === 0 ? (

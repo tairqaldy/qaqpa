@@ -36,6 +36,7 @@ export const MOCK_USERS: Record<MockPersona, { id: number; first_name: string; l
   subscriber: { id: 100002, first_name: "Aru", language_code: "en" },
   empty: { id: 100003, first_name: "Timur", language_code: "en" },
   newcreator: { id: 100004, first_name: "Aigerim", language_code: "en" },
+  busy: { id: 100005, first_name: "Erlan", language_code: "en" },
 };
 
 const BOT = { username: "atd_zcash_bot", url: "https://t.me/atd_zcash_bot" };
@@ -374,6 +375,30 @@ function creatorViewBase(): TgCreatorDTO {
   };
 }
 
+// ---------- a busy account (?mock=busy): enough passes and deals that the lists turn into pages you swipe
+
+function busyPasses(): TgPassDetailDTO[] {
+  const own = subscriberPasses();
+  const extra = Array.from({ length: 6 }, (_, i) => {
+    const p = clone(own[0]!);
+    p.number = 1070 + i;
+    p.expiresAt = at(5 + i * 4);
+    return p;
+  });
+  return [...own, ...extra];
+}
+
+function busyDeals(): Side[] {
+  const own = [...subscriberDeals(), ...creatorDeals()];
+  const extra = Array.from({ length: 9 }, (_, i) => {
+    const d = clone(own[i % own.length]!);
+    d.id = 11 + i;
+    d.pageUrl = `/d/demo-busy-${d.id}`;
+    return d;
+  });
+  return [...own, ...extra];
+}
+
 // ---------- the in-memory API, one store per persona (actions change it until the page reloads)
 
 interface Store {
@@ -394,8 +419,8 @@ function store(persona: MockPersona): Store {
   let s = stores.get(persona);
   if (!s) {
     s = {
-      passes: persona === "subscriber" ? subscriberPasses() : [],
-      deals: persona === "subscriber" ? subscriberDeals() : persona === "creator" ? creatorDeals() : [],
+      passes: persona === "subscriber" ? subscriberPasses() : persona === "busy" ? busyPasses() : [],
+      deals: persona === "subscriber" ? subscriberDeals() : persona === "creator" ? creatorDeals() : persona === "busy" ? busyDeals() : [],
       paidAt: new Map(),
     };
     stores.set(persona, s);

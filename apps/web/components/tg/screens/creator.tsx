@@ -19,7 +19,10 @@ import { tg } from "@/lib/i18n/tg";
 import type { TgCreatorDTO } from "@/lib/tg/types";
 import { monthTitle, roundZec } from "@/lib/tg/view";
 import { cn } from "@/lib/utils";
+import { chunk, PagedRows } from "../parts/paged-rows";
 import { ScreenHead } from "../parts/screen-head";
+
+const RECENT_PAGE = 5;
 
 export interface CreatorScreenProps {
   view: TgCreatorDTO;
@@ -88,9 +91,8 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy, focusLink =
         <h2 id="tg-recent" className="px-1 text-label tracking-[0.02em] text-ink-2">
           {t("creator.recent")}
         </h2>
-        <ul className="surface grid divide-y divide-stroke overflow-hidden rounded-card">
-          {view.recent.length === 0 && <li className="px-4 py-4 text-small text-ink-2">{t("creator.recentEmpty")}</li>}
-          {view.recent.map((r, i) => (
+        {(() => {
+          const rows = view.recent.map((r, i) => (
             <li key={`${r.at}:${i}`} className="grid gap-1.5 px-4 py-3">
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="grid min-w-0 gap-0.5">
@@ -119,8 +121,15 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy, focusLink =
                 </p>
               )}
             </li>
-          ))}
-        </ul>
+          ));
+          // Up to ten payments: past five they become pages you swipe, with dots under the card.
+          if (rows.length > RECENT_PAGE) return <PagedRows pages={chunk(rows, RECENT_PAGE)} pageLabel={(n, of) => t("home.page", { n, of })} />;
+          return (
+            <ul className="surface grid divide-y divide-stroke overflow-hidden rounded-card">
+              {rows.length === 0 ? <li className="px-4 py-4 text-small text-ink-2">{t("creator.recentEmpty")}</li> : rows}
+            </ul>
+          );
+        })()}
       </section>
 
       <section aria-labelledby="tg-plans" className="grid gap-2">

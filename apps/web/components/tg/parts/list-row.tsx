@@ -4,9 +4,10 @@
 // one solid card with hairlines between them. A row is 64 px high (56 at least), the whole row is the touch
 // target, and it ends in a chevron. Pressing tints the row (no scale: rows sit edge to edge on the card).
 
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { chunk, PagedRows } from "./paged-rows";
 
 export function ListGroup({
   label,
@@ -15,6 +16,8 @@ export function ListGroup({
   children,
   className,
   id,
+  pageSize,
+  pageLabel,
 }: {
   label?: ReactNode;
   /** A small control on the label's line (right). */
@@ -24,7 +27,12 @@ export function ListGroup({
   children: ReactNode;
   className?: string;
   id?: string;
+  /** More rows than this become pages you swipe (PagedRows), with dots under the card. */
+  pageSize?: number;
+  pageLabel?: (n: number, of: number) => string;
 }) {
+  const rows = Children.toArray(children);
+  const paged = pageSize !== undefined && pageLabel !== undefined && rows.length > pageSize;
   return (
     <section aria-labelledby={label && id ? id : undefined} className={cn("grid min-w-0 gap-2", className)}>
       {label && (
@@ -35,9 +43,13 @@ export function ListGroup({
           {action}
         </div>
       )}
-      <div className="surface min-w-0 overflow-hidden rounded-card">
-        <ul className="grid min-w-0 divide-y divide-stroke">{children}</ul>
-      </div>
+      {paged ? (
+        <PagedRows pages={chunk(rows, pageSize)} pageLabel={pageLabel} />
+      ) : (
+        <div className="surface min-w-0 overflow-hidden rounded-card">
+          <ul className="grid min-w-0 divide-y divide-stroke">{children}</ul>
+        </div>
+      )}
       {footer && <p className="px-1 text-small text-ink-3">{footer}</p>}
     </section>
   );
