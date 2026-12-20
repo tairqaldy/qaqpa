@@ -37,7 +37,7 @@ const TEXT: Record<Lang, {
 }> = {
   ru: {
     hint: "Или просто напишите своими словами, что вам нужно: «хочу продать логотип», «какие у меня сделки?», «сколько отложить на налог?»",
-    first: "Вам отвечает ИИ. Ваши сообщения уходят модели через Overpay без адресов и ссылок. Не присылайте seed-фразу и ключи.",
+    first: "Вам отвечает ИИ. Ваши сообщения уходят ИИ-модели без адресов и ссылок. Не присылайте seed-фразу и ключи.",
     hourly: "За последний час вы написали ассистенту очень много. Попробуйте позже или выберите команду: /help",
     down: "Ассистент сейчас не отвечает. Всё доступно командами:",
     seed: "Это похоже на seed-фразу кошелька. Я никуда её не передал. Удалите это сообщение и никому её не показывайте: по ней можно забрать все ваши деньги.",
@@ -59,7 +59,7 @@ const TEXT: Record<Lang, {
   },
   en: {
     hint: "Or just write what you need in your own words: “I want to sell a logo”, “what deals do I have?”, “how much should I set aside for tax?”",
-    first: "An AI is answering you. Your messages go to the model through Overpay, without addresses or links. Never send a seed phrase or keys.",
+    first: "An AI is answering you. Your messages go to an AI model, without addresses or links. Never send a seed phrase or keys.",
     hourly: "You have written to the assistant a lot in the last hour. Try later, or pick a command: /help",
     down: "The assistant is not answering right now. Everything is available as commands:",
     seed: "This looks like a wallet's seed phrase. I have not passed it on. Delete the message and never show it to anyone: whoever has it can take all your money.",
@@ -81,7 +81,7 @@ const TEXT: Record<Lang, {
   },
   kk: { // KK: proofread
     hint: "Немесе не керегін өз сөзіңізбен жаза салыңыз: «логотип сатқым келеді», «қандай мәмілелерім бар?», «салыққа қанша бөлу керек?»",
-    first: "Сізге ЖИ жауап береді. Хабарламаларыңыз модельге Overpay арқылы, мекенжайлар мен сілтемелерсіз жіберіледі. Seed-фраза мен кілттерді жібермеңіз.",
+    first: "Сізге ЖИ жауап береді. Хабарламаларыңыз ЖИ моделіне мекенжайлар мен сілтемелерсіз жіберіледі. Seed-фраза мен кілттерді жібермеңіз.",
     hourly: "Соңғы бір сағатта ассистентке тым көп жаздыңыз. Кейінірек қайталаңыз немесе команданы таңдаңыз: /help",
     down: "Ассистент қазір жауап бермей тұр. Барлығы командалар арқылы қолжетімді:",
     seed: "Бұл әмиянның seed-фразасына ұқсайды. Мен оны ешкімге жіберген жоқпын. Хабарламаны өшіріңіз және оны ешкімге көрсетпеңіз: ол арқылы бүкіл ақшаңызды алып кетуге болады.",
@@ -115,7 +115,9 @@ function talksOf(ctx: Ctx): Map<string, Talk> {
 export function forgetTalk(ctx: Ctx, userId: string): void { talksOf(ctx).delete(userId); }
 
 /** Is there a model to talk to? Not with the scripted fake (demo mode, CI): there the bot shows its help text. */
-export const assistantOn = (ctx: Ctx): boolean => !assistantAi(ctx).simulated && ctx.cfg.OVERPAY_ASSISTANT_MODEL.toLowerCase() !== "off";
+// Off unless asked for: an OpenAI key (OPENAI_API_KEY) or an Overpay model name (OVERPAY_ASSISTANT_MODEL) turns it on.
+export const assistantOn = (ctx: Ctx): boolean =>
+  !assistantAi(ctx).simulated && (!!ctx.assistantAi || ctx.cfg.OVERPAY_ASSISTANT_MODEL.toLowerCase() !== "off");
 
 /** A line for the welcome and help texts, "" when there is no assistant to write to. */
 export const assistantHint = (ctx: Ctx, lang: Lang): string => (assistantOn(ctx) ? `\n\n${TEXT[lang].hint}` : "");
@@ -200,7 +202,7 @@ export async function handleAssistant(ctx: Ctx, i: AssistantInput, hooks: Assist
 
   const all = talksOf(ctx);
   const talk: Talk = all.get(i.userId) ?? { turns: [], said: [], at: 0 };
-  if (!talk.turns.length) await say(x.first);
+  const firstTurn = !talk.turns.length;
   let r: Awaited<ReturnType<typeof askAssistant>>;
   try {
     r = await askAssistant(ctx, { tgId: i.userId, text: i.text, history: talk.turns, lang });
@@ -210,6 +212,8 @@ export async function handleAssistant(ctx: Ctx, i: AssistantInput, hooks: Assist
     await say(`${x.down}\n\n${t(lang, "start.help")}`);
     return true;
   }
+  // The AI notice comes with the first real answer, so a model that is down does not repeat it on every message.
+  if (firstTurn) await say(x.first);
   // A deal is read from the person's own last messages, never from the model's retelling of them.
   const said = [...talk.said, i.text.slice(0, 500)].slice(-3);
   if (r.action) {

@@ -37,7 +37,7 @@ export const ConfigSchema = z.object({
   OVERPAY_BASE_URL: str("https://overpay.com"),
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
   OVERPAY_MODEL: str("openai/gpt-5-mini"),
-  OVERPAY_ASSISTANT_MODEL: str("~anthropic/claude-haiku-latest"), // the bot's assistant (assistant.ts): small, cheap, calls tools; "off" = none
+  OVERPAY_ASSISTANT_MODEL: str("off"), // the bot's assistant through Overpay (assistant.ts), e.g. ~anthropic/claude-haiku-latest; "off" = not through Overpay
   OVERPAY_MAX_CENTS_PER_CALL: int(5),
   OPENAI_API_KEY: str(""), // set = the bot's assistant answers through OpenAI (openai.ts); empty = through Overpay
   OPENAI_ASSISTANT_MODEL: str("gpt-4.1-mini"),

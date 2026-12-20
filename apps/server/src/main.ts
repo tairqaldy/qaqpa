@@ -9,7 +9,8 @@ import { FakeTelegram } from "@qaqpa/core/fake-telegram";
 import { assertZecdNetworks, createZecdClient } from "@qaqpa/core/zecd";
 import { createRates } from "@qaqpa/core/rates";
 import { createOverpay, createFakeOverpay } from "@qaqpa/core/overpay";
-import { assistantAi, createOpenAi } from "@qaqpa/core/openai";
+import { createOpenAi } from "@qaqpa/core/openai";
+import { assistantOn } from "./bot/assistant.ts";
 import { reportForeignPayouts } from "@qaqpa/core/deals";
 import { createApp } from "./http/app.ts";
 import { seedDemo, tuneDemo } from "./demo.ts";
@@ -77,7 +78,7 @@ bot?.start().catch((e) => {
 log.info("qaqpa server up", {
   api: `http://${cfg.API_HOST}:${cfg.API_PORT}`, network: cfg.NETWORK, demo: cfg.DEMO_MODE,
   zecd: ctx.watch.simulated ? "in-memory" : "zecd", escrow: ctx.escrow ? (ctx.escrow.simulated ? "in-memory" : "zecd") : "off",
-  telegram: ctx.tg.simulated ? "fake" : `@${ctx.tg.botUsername()}`, ai: ctx.ai.simulated ? "fake" : "overpay", assistant: ctx.assistantAi ? "openai" : assistantAi(ctx).simulated ? "off" : "overpay",
+  telegram: ctx.tg.simulated ? "fake" : `@${ctx.tg.botUsername()}`, ai: ctx.ai.simulated ? "fake" : "overpay", assistant: !assistantOn(ctx) ? "off" : ctx.assistantAi ? "openai" : "overpay",
 });
 
 let closing = false;

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "@qaqpa/core/testing";
 import { one, run } from "@qaqpa/core/db";
+import { AppError } from "@qaqpa/core/common";
 import type { AiRequest, AiToolCall } from "@qaqpa/core/overpay";
 import { ASSISTANT_PER_HOUR } from "../src/bot/assistant.ts";
 import { handleCancel, handleConvCallback, handleText } from "../src/bot/handlers.ts";
@@ -15,7 +16,7 @@ const last = (chat: string) => k.tg.calls.filter((c) => c.op === "send" && c.cha
 const tool = (name: string, args = {}) => ({ calls: [{ name, args }] });
 
 beforeEach(() => {
-  k = makeTestKit({ CREATOR_TG_ID: "100" });
+  k = makeTestKit({ CREATOR_TG_ID: "100", OVERPAY_ASSISTANT_MODEL: "~anthropic/claude-haiku-latest" });
   seen = []; steps = [];
   k.ctx.ai = {
     simulated: false,
@@ -90,9 +91,13 @@ describe("the assistant in the chat", () => {
   });
 
   it("falls back to the commands when the model fails, and stops at the hourly limit", async () => {
-    k.ctx.ai.complete = async () => { throw new Error("boom"); };
+    k.ctx.ai.complete = async () => { throw new AppError("unavailable", "AI request did not complete"); };
+    const before = k.tg.sentTo("777").length;
     await handleText(k.ctx, { ...SELLER, text: "привет" });
-    expect(k.tg.sentTo("777").at(-1)).not.toBe("");
+    await handleText(k.ctx, { ...SELLER, text: "привет" });
+    const replies = k.tg.sentTo("777").slice(before).map((m: any) => m.text ?? m);
+    expect(replies).toHaveLength(2);   // one reply per message, and no "an AI is answering you" notice without an answer
+    for (const r of replies) expect(r).toContain("Ассистент сейчас не отвечает");
     for (let n = 1; n < ASSISTANT_PER_HOUR; n++) { steps = [{ text: "ok" }]; await handleText(k.ctx, { ...SELLER, text: "ещё" }); }
     await handleText(k.ctx, { ...SELLER, text: "ещё" });
     expect(last("777").text).toContain("/help");
