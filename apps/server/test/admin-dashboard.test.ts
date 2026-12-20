@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { makeTestKit } from "@qaqpa/core/testing";
 import { createPlan, listPlans } from "@qaqpa/core/passes";
+import { all, one } from "@qaqpa/core/db";
 import { health } from "@qaqpa/core/ledger";
 import { createApp } from "../src/http/app.ts";
 import { seedDemo } from "../src/demo.ts";
@@ -108,5 +109,34 @@ describe("demo chain height", () => {
     const l0 = live.watch.height;
     for (const j of jobList(live.ctx)) await j.run();
     expect(live.watch.height).toBe(l0);
+  });
+});
+
+describe("new plan without a channel id", () => {
+  const body = { slug: "weekly", title: "Weekly", priceKzt: "1500", periodDays: 7, graceDays: 0, maxPeriods: 4 };
+
+  it("uses the one channel the server already sells (the demo seed's)", async () => {
+    const w = await world(true);
+    const seeded = all<{ chat_id: string }>(w.ctx.db, "SELECT DISTINCT chat_id FROM plans");
+    expect(seeded).toHaveLength(1);
+    const created = await w.call("POST", "/api/admin/plans", body, AUTH);
+    expect(created.status).toBe(200);
+    const plan = one<{ chat_id: string }>(w.ctx.db, "SELECT chat_id FROM plans WHERE slug = 'weekly'");
+    expect(plan?.chat_id).toBe(seeded[0]?.chat_id);
+    expect(plan?.chat_id).toMatch(/^-100/);
+  });
+
+  it("asks for the channel when the server has none", async () => {
+    const w = await world(false);
+    const created = await w.call("POST", "/api/admin/plans", body, AUTH);
+    expect(created.status).toBe(400);
+  });
+
+  it("asks for the channel when the server sells several", async () => {
+    const w = await world(false);
+    await createPlan(w.ctx, { slug: "plan-a", title: "A", chatId: "-1001", priceTiyn: 100000, periodSec: 86400 * 30, graceSec: 0, maxPeriods: 1 } as any);
+    await createPlan(w.ctx, { slug: "plan-b", title: "B", chatId: "-1002", priceTiyn: 100000, periodSec: 86400 * 30, graceSec: 0, maxPeriods: 1 } as any);
+    const created = await w.call("POST", "/api/admin/plans", body, AUTH);
+    expect(created.status).toBe(400);
   });
 });

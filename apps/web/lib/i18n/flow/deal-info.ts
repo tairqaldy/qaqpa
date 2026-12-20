@@ -18,6 +18,7 @@ const en = {
   head: {
     label: "Kepil #{id}",
     role: { buyer: "You are the buyer", seller: "You are the seller" },
+    channel: "Channel {name}",
   },
   /** §4.12 terms card. */
   terms: {
@@ -98,6 +99,7 @@ const ru: Strings<typeof en> = {
   head: {
     label: "Kepil №{id}",
     role: { buyer: "Вы покупатель", seller: "Вы продавец" },
+    channel: "Канал {name}",
   },
   terms: {
     title: "Условия",
@@ -172,6 +174,7 @@ const kk: Strings<typeof en> = {
   head: {
     label: "Kepil №{id}",
     role: { buyer: "Сіз сатып алушысыз", seller: "Сіз сатушысыз" },
+    channel: "{name} арнасы",
   },
   terms: {
     title: "Шарттар",

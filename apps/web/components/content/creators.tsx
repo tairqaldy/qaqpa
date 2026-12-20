@@ -42,7 +42,7 @@ export function Creators() {
   return (
     <ContentPage>
       <ContentHeader label={t("creators.label")} title={t("creators.title")} lead={t("creators.lead")}>
-        <div className="flex flex-wrap gap-2 pt-2">
+        <div className="grid gap-2 pt-2 sm:flex sm:flex-wrap">
           <Button asChild size="xl">
             <a href="#setup">
               {t("creators.setup.cta")} <ArrowDown aria-hidden />

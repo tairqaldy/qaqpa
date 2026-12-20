@@ -350,11 +350,6 @@ export function PublicShell({
                     <li>
                       <GithubLink className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2" />
                     </li>
-                    <li>
-                      <Link href="/styleguide" transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
-                        {t("footer.styleguide")}
-                      </Link>
-                    </li>
                     {/* The creator dashboard. A demo server signs in with the token `pnpm demo:all` prints; anywhere
                         else the link opens it on sample data (?sample=1: fixtures in the browser, no admin token, no
                         /api/admin request), so a reader without the token still sees it. */}

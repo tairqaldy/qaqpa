@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Ctx } from "@qaqpa/core/ports";
 import type { HealthDTO, PublicHealthDTO } from "@qaqpa/core/dto";
 import { AppError } from "@qaqpa/core/common";
-import { dealsAcceptedWithoutTelegram } from "@qaqpa/core/db";
+import { all, dealsAcceptedWithoutTelegram } from "@qaqpa/core/db";
 import { kztToTiyn } from "@qaqpa/core/money";
 import * as passes from "@qaqpa/core/passes";
 import * as deals from "@qaqpa/core/deals";
@@ -405,7 +405,10 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     let priceTiyn: number;
     try { priceTiyn = kztToTiyn(b.priceKzt); } catch { throw fail("invalid", "priceKzt: invalid amount"); }
     if (!(priceTiyn > 0)) throw fail("invalid", "priceKzt: must be positive");
-    const chatId = b.chatId ?? ctx.cfg.TELEGRAM_CHANNEL_ID;
+    // Default channel: TELEGRAM_CHANNEL_ID, else the one channel this server already sells (the bot's setup or the demo
+    // seed). With several channels and no setting, the caller has to say which.
+    const known = all<{ chat_id: string }>(ctx.db, "SELECT DISTINCT chat_id FROM plans");
+    const chatId = b.chatId ?? (ctx.cfg.TELEGRAM_CHANNEL_ID || (known.length === 1 ? (known[0]?.chat_id ?? "") : ""));
     if (!chatId) throw fail("invalid", "chatId: required (no default channel configured)");
     const plan = await passes.createPlan(ctx, {
       slug: b.slug, title: b.title, chatId, priceTiyn,

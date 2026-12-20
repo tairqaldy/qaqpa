@@ -41,6 +41,10 @@ export function DealHead({ deal, statusKey, quiet = false, announce = true, head
   const ts = useT(states);
   const key: DealStatusKey = statusKey ?? dealStatusKey(deal, { role: deal.role });
   const what = deal.terms.what.trim();
+  // A channel sale's terms read like a sentence ("Channel @x with its username; ownership moves…"): the title names the
+  // channel instead, and the full terms stay in `title` and in the terms card below.
+  const ref = deal.asset?.ref.trim() ?? "";
+  const headline = deal.asset ? t("head.channel", { name: ref.startsWith("@") ? ref : deal.asset.title || ref }) : what;
 
   // Announce the chip's words when they change after the first render (not on arrival: the page itself is read).
   const [said, setSaid] = useState<{ key: DealStatusKey; text: string }>({ key, text: "" });
@@ -53,8 +57,8 @@ export function DealHead({ deal, statusKey, quiet = false, announce = true, head
       </p>
       {/* The terms are in the deal's own language (terms.lang), which may differ from the page's: screen readers read
           them with the right voice. */}
-      <Heading lang={deal.terms.lang} title={what} className="mt-1 line-clamp-2 max-w-full text-h1 [overflow-wrap:anywhere]">
-        {what}
+      <Heading lang={deal.asset ? undefined : deal.terms.lang} title={what} className="mt-1 line-clamp-2 max-w-full text-h1 [overflow-wrap:anywhere]">
+        {headline}
       </Heading>
       <StatusChip kind="deal" status={key} role={deal.role} quiet={quiet} className="mt-3" />
       {announce && (
