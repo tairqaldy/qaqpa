@@ -8,7 +8,7 @@
 // The words live in lib/i18n/flow/form910.ts.
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Download, FileText, Printer } from "lucide-react";
 import { useNow } from "@/components/preview/preview-frame";
 import { Button } from "@/components/ui/button";
@@ -132,6 +132,9 @@ export function Form910Page() {
   const { year, half } = halves[pick] ?? halves[0] ?? { year: 2026, half: 2 as const };
   const { data, error, refresh } = useForm910(year, half, rateBps);
   const { sample } = useAdminApi();
+  // A direct link with ?sample=1: the first load runs during hydration, before the flag is read, and is refused.
+  // This page has no dashboard shell to wait for the flag, so it loads again once sample mode is on.
+  useEffect(() => { if (sample) void refresh(); }, [sample, refresh]);
   const shown = data && data.year === year && data.half === half && Math.round(data.rate * 10_000) === rateBps ? data : null;
 
   return (
