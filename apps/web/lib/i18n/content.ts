@@ -1075,7 +1075,7 @@ export const content = defineDict({
     },
     creators: {
       label: "Авторларға",
-      title: "Арнаңыз, төлем қорғалған ZEC-пен",
+      title: "Арнаңыз, төлем экрандалған ZEC-пен",
       tryIt: "Жазылушы ретінде көру",
       signIn: "Автор кіруі",
       // KK: proofread
