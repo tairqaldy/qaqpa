@@ -1,5 +1,7 @@
 # Demo video script (3:00 maximum, under 15 MB)
 
+> **What we submitted (20 Dec).** The demo video on the form is the 58-second launch film (music, motion design, the product screens), made to be watched first; it also plays on the landing ([qaqpa.vercel.app/#film](https://qaqpa.vercel.app/#film)). The evidence is the full demo, 1:58 with no sound and sped up 2.5×, recorded from the live site and the bot: [apps/web/public/media/qaqpa-demo.mp4](../apps/web/public/media/qaqpa-demo.mp4), also on the landing ([#demo](https://qaqpa.vercel.app/#demo)). The shot list below is the plan we recorded from.
+
 Goal: in under three minutes the judges watch a shielded testnet payment open a private channel, see what the creator and the AI see, see Kepil move money, and see Esep for hire. Every shot is marked **live testnet** or **demo mode**. Never present a simulated payment as a real one.
 
 ## Before recording
