@@ -6,12 +6,14 @@
 //   - "Do" tools only open a screen the bot already has: a terms card, a deal's buttons, the setup, a tax sheet. Every step
 //     that moves money or deletes something still waits for the person's own tap on the bot's own button.
 //   - Tax figures are never written by the model: the tax sheet is text from code (tax-form.ts).
-//   - Bearer links (pass and deal pages), Telegram ids, addresses, txids and memos are never sent to it. Zcash addresses,
-//     keys, page links and long secrets in what the person typed are cut out first (redactForAi), and a message that looks
-//     like a wallet's seed phrase is not sent at all (looksLikeSeedPhrase).
+//   - Our own records give it no bearer links (pass and deal pages), Telegram ids, addresses, txids or memos. What people
+//     typed, in the chat or in a deal's description, does go: redactForAi cuts Zcash addresses, http(s) and t.me links
+//     and long keys by pattern and misses the rest (an @username, a phone number, "example.com", a short password). A
+//     message holding an English seed phrase is not sent at all (seed-phrase.ts).
 //   - The conversation is kept by the caller in memory only; ai_runs stores the cost, no text and no hash.
 import type { Ctx } from "./ports.ts";
 import { AppError } from "./common.ts";
+import { looksLikeSeedPhrase } from "./seed-phrase.ts";
 import { run } from "./db.ts";
 import { almatyDate, kztToTiyn, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { aiCentsLastHour, draftMinDeadlineSec } from "./terms.ts";
@@ -123,15 +125,6 @@ export function redactForAi(text: string): string {
     .replace(/<\/?message>/gi, "").trim().slice(0, ASSISTANT_MAX_INPUT);
 }
 
-/** Twelve or more plain lower-case words of 3 to 8 letters in a row, none a word that seed lists leave out: a seed phrase. */
-export function looksLikeSeedPhrase(text: string): boolean {
-  let n = 0;
-  for (const w of text.trim().split(/[\s,.;:\d()]+/)) {
-    if (/^[a-z]{3,8}$/i.test(w) && !/^(?:the|and|for|you|are|was|with|want|please|from|have|but|not|how|what|channel|deal)$/i.test(w)) { if (++n >= 12) return true; } else if (w) n = 0;
-  }
-  return false;
-}
-
 // ---------------------------------------------------------------- tools that read
 
 type Args = Record<string, unknown>;
@@ -144,8 +137,11 @@ async function look(ctx: Ctx, tgId: string, creator: boolean, name: string, args
         ends: p.lifetime ? "never" : p.expiresAt ? almatyDate(Date.parse(p.expiresAt) / 1000) : null,
       }));
     case "my_deals":
+      // Either side may have written the description, so it is checked again here. One that seems to hold a seed phrase is
+      // left out whole, never trimmed.
       return (await listDeals(ctx, tgId)).slice(0, 10).map((d) => ({
-        id: d.id, role: d.role, status: d.status, kind: d.kind, about: redactForAi(d.what).slice(0, 120),
+        id: d.id, role: d.role, status: d.status, kind: d.kind,
+        ...(looksLikeSeedPhrase(d.what) ? { about: null, about_withheld: true } : { about: redactForAi(d.what).slice(0, 120) }),
         price_zec: d.price.zec, deliver_by: almatyDate(Date.parse(d.deliverBy) / 1000), waiting_on_this_person: d.needsYou,
       }));
     case "convert": {

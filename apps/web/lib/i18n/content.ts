@@ -189,9 +189,24 @@ export const content = defineDict({
         },
         ai: {
           name: "The AI accountant",
-          summary: "Esep reports, Esep for hire and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data.",
+          summary: "Esep reports, Esep for hire and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data. For Esep our code sends only figures, dates and plan names. The text you type for a deal goes as you wrote it (up to 1,000 characters), and nothing is cut out of it: an address or a name in it goes too. A text that looks like an English seed phrase is stopped whole, but not every phrase is recognised.",
           sees: { rows: "Payment rows, an uploaded list too: date, ZEC, tenge", plan: "Plan names (your channel's title)", totals: "Period totals", text: "The text you type for a deal" },
-          never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", pass: "Pass numbers" },
+          never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", pass: "Pass numbers", records: "From our records: addresses, transaction IDs, memos, Telegram IDs, pass numbers" },
+        },
+        assistant: {
+          name: "The bot's assistant",
+          summary: "If the assistant is on and you agree to send, what you write to the bot in your own words goes to OpenAI (gpt-4.1-mini by default; the operator can choose Overpay instead), with up to 8 earlier messages of the conversation. A filter cuts out Zcash addresses, https:// and t.me links and long keys, but it misses things. Do not write a seed phrase, passwords or personal details.",
+          sees: {
+            text: "Your messages and the assistant's replies",
+            pass: "Your passes: number, channel, status, end date",
+            deal: "Your deals: number, side, type, status, price, deadline, start of the description",
+            owner: "If you own the channel: the month's income, Kepil fees, members, renewals, plans and prices, the last 5 payments",
+          },
+          never: {
+            records: "From our records: addresses, transaction IDs, memos, links to your pages",
+            tg: "Your Telegram ID and @username, unless they are written in a message or a deal's description",
+            others: "Passes and deals you are not part of",
+          },
         },
         kepil: {
           name: "Kepil, during a deal",
@@ -216,6 +231,7 @@ export const content = defineDict({
           addresses: { what: "Payout and refund addresses", when: "Cleared 30 days after a released or refunded deal's payout is confirmed. An expired or cancelled deal keeps the buyer's refund address, so a late payment can still go back." },
           receipts: { what: "Received payments", when: "Amount, time and transaction ID are kept for the creator's books. A memo is cleared 30 days after the pass's last activity once it gives no access (a payment to no pass: 30 days after it was seen), or at once with Delete my data. Memos are never shown or sent to the AI." },
           esep: { what: "Esep for hire orders", when: "The list you upload, its total, the AI payload and the report are deleted 7 days after the report is ready or the order fails. An unpaid order closes, and its rows go, 2 hours after it was made; one whose payment never confirms, after 6 hours. A paid order with no report 24 hours after payment is closed and its rows are deleted at once." },
+          assistant: { what: "What you write to the bot's assistant", when: "Our database: the assistant saves the language, model, cost and time of an answer, not the text. Our server's memory: up to 8 recent messages, your last 3 texts for a possible deal, and a message waiting for your choice. They are not used once 30 minutes pass without a new message, and are erased the next time the assistant is used or when the server restarts; that you agreed is remembered for 24 hours. OpenAI: by its terms, its abuse-monitoring logs can hold the text for up to 30 days by default, and longer where the law or safety requires. Our code cannot erase those logs. The chat itself stays in Telegram." },
           edge: { what: "Your IP address when you open a page", when: "Tailscale's Funnel relays see it on the way to our server. Our edge server's log keeps each request's method, status and duration, without the IP address or the path. The API holds it in memory only, for minute-long rate limits." },
           backups: { what: "Backups", when: "Keep what they held when they were made." },
         },
@@ -658,9 +674,24 @@ export const content = defineDict({
         },
         ai: {
           name: "ИИ-бухгалтер",
-          summary: "Отчёты Esep, Esep по заказу и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini).",
+          summary: "Отчёты Esep, Esep по заказу и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini). Для Esep наш код отправляет только цифры, даты и названия планов. Текст сделки уходит так, как вы его написали (до 1000 символов), и из него ничего не вырезается: адрес или имя тоже уйдут. Текст, похожий на английскую seed-фразу, мы останавливаем целиком, но узнаём не каждую фразу.",
           sees: { rows: "Строки платежей, в том числе загруженный список: дата, ZEC, тенге", plan: "Названия планов (название вашего канала)", totals: "Итоги периода", text: "Текст, который вы пишете для сделки" },
-          never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", pass: "Номера пропусков" },
+          never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", pass: "Номера пропусков", records: "Из наших записей: адреса, ID транзакций, мемо, Telegram ID, номера пропусков" },
+        },
+        assistant: {
+          name: "Ассистент в боте",
+          summary: "Если ассистент включён и вы согласились отправить, то, что вы пишете боту своими словами, уходит в OpenAI (по умолчанию gpt-4.1-mini; оператор может выбрать вместо него Overpay) вместе с прошлыми сообщениями разговора, до 8. Фильтр вырезает адреса Zcash, ссылки с https:// и t.me и длинные ключи, но ловит не всё. Не пишите seed-фразу, пароли и личные данные.",
+          sees: {
+            text: "Ваши сообщения и ответы ассистента",
+            pass: "Ваши пропуска: номер, канал, статус, дата окончания",
+            deal: "Ваши сделки: номер, сторона, вид, статус, цена, срок, начало описания",
+            owner: "Если канал ваш: доход за месяц, комиссии Kepil, участники, продления, планы и цены, последние 5 платежей",
+          },
+          never: {
+            records: "Из наших записей: адреса, ID транзакций, мемо, ссылки на ваши страницы",
+            tg: "Ваш Telegram ID и @username, если их нет в сообщении или описании сделки",
+            others: "Пропуска и сделки, в которых вы не участвуете",
+          },
         },
         kepil: {
           name: "Kepil во время сделки",
@@ -685,6 +716,7 @@ export const content = defineDict({
           addresses: { what: "Адреса выплаты и возврата", when: "Удаляются через 30 дней после подтверждённой выплаты по завершённой сделке. Истёкшая или отменённая сделка хранит адрес возврата покупателя, чтобы поздний платёж можно было вернуть." },
           receipts: { what: "Полученные платежи", when: "Сумма, время и ID транзакции хранятся для учёта автора. Мемо удаляется через 30 дней после последнего действия по пропуску, когда он уже не даёт доступа (платёж без пропуска: через 30 дней после того, как его заметили), или сразу по кнопке «Удалить мои данные». Мемо нигде не показываются и не уходят в ИИ." },
           esep: { what: "Заказы Esep", when: "Загруженный список, его итог, данные для ИИ и отчёт удаляются через 7 дней после того, как отчёт готов или заказ не удался. Неоплаченный заказ закрывается, и его строки удаляются, через 2 часа после создания; заказ, оплата которого так и не подтвердилась, через 6 часов. Оплаченный заказ без отчёта через 24 часа после оплаты закрывается, и его строки сразу удаляются." },
+          assistant: { what: "То, что вы пишете ассистенту в боте", when: "Наша база: ассистент сохраняет язык, модель, стоимость и время ответа, но не текст. Память нашего сервера: до 8 последних сообщений, ваши последние 3 текста для возможной сделки и сообщение, которое ждёт вашего выбора. Они не используются, если 30 минут нет новых сообщений, и стираются, когда ассистентом воспользуются в следующий раз или сервер перезапустится; ваше согласие помним 24 часа. OpenAI: по его условиям, журналы для контроля злоупотреблений могут хранить текст по умолчанию до 30 дней, а если требует закон или безопасность, и дольше. Наш код не может стереть эти журналы. Сам чат остаётся в Telegram." },
           edge: { what: "Ваш IP-адрес, когда вы открываете страницу", when: "Его видят релеи Tailscale Funnel по пути к нашему серверу. Журнал нашего пограничного сервера хранит метод, статус и длительность каждого запроса, без IP-адреса и пути. API держит адрес только в памяти, для поминутных лимитов запросов." },
           backups: { what: "Резервные копии", when: "Хранят то, что было на момент копии." },
         },
@@ -1058,11 +1090,42 @@ export const content = defineDict({
         telegram: { name: "Telegram" },
         creator: { name: "Автор панелі" },
         server: { name: "Qaqpa сервері" },
-        ai: { name: "ЖИ-бухгалтер" },
+        ai: { // KK: proofread
+          name: "ЖИ-бухгалтер",
+          summary: "Esep есептері, Esep тапсырысы және мәміле жобалары. Бұл деректерді Overpay те, оның артындағы модель де (әдепкіде openai/gpt-5-mini) алады. Esep үшін біздің код тек сандарды, күндерді және тариф атауларын жібереді. Мәміле мәтіні сіз жазған күйінде (1000 таңбаға дейін), жіберіледі және одан ештеңе алынып тасталмайды: ондағы мекенжай не есім де кетеді. Ағылшынша seed-фразаға ұқсайтын мәтінді толығымен тоқтатамыз, бірақ әр фразаны тани бермейміз.",
+          sees: {
+            rows: "Төлем жолдары, жүктелген тізім де: күні, ZEC, теңге",
+            plan: "Тариф атаулары (арнаңыздың атауы)",
+            totals: "Кезең қорытындылары",
+            text: "Мәміле үшін сіз жазған мәтін",
+          },
+          never: { address: "Мекенжайлар", txid: "Транзакция ID-лері", memo: "Мемо", tg: "Telegram ID", pass: "Рұқсатнама нөмірлері", records: "Біздің жазбалардан: мекенжайлар, транзакция ID-лері, мемо, Telegram ID, рұқсатнама нөмірлері" },
+        },
+        assistant: { // KK: proofread
+          name: "Боттағы ассистент",
+          summary: "Ассистент қосулы болып, жіберуге келіссеңіз, ботқа өз сөзіңізбен жазғаныңыз OpenAI-ға (әдепкіде gpt-4.1-mini; оператор оның орнына Overpay-ді таңдай алады) әңгіменің бұрынғы хабарламаларымен бірге (8-ге дейін) жіберіледі. Сүзгі Zcash мекенжайларын, https:// және t.me сілтемелерін және ұзын кілттерді алып тастайды, бірақ бәрін ұстамайды. Seed-фразаны, құпиясөздерді және жеке деректерді жазбаңыз.",
+          sees: {
+            text: "Хабарламаларыңыз бен ассистенттің жауаптары",
+            pass: "Рұқсатнамаларыңыз: нөмірі, арнасы, мәртебесі, аяқталу күні",
+            deal: "Мәмілелеріңіз: нөмірі, тарапыңыз, түрі, мәртебесі, бағасы, мерзімі, сипаттамасының басы",
+            owner: "Арна сіздікі болса: айлық табыс, Kepil комиссиялары, қатысушылар, ұзартулар, тарифтер мен бағалар, соңғы 5 төлем",
+          },
+          never: {
+            records: "Біздің жазбалардан: мекенжайлар, транзакция ID-лері, мемо, беттеріңіздің сілтемелері",
+            tg: "Telegram ID-іңіз бен @username, егер олар хабарламада не мәміле сипаттамасында жазылмаса",
+            others: "Сіз қатыспайтын рұқсатнамалар мен мәмілелер",
+          },
+        },
         kepil: { name: "Мәміле кезіндегі Kepil" },
       },
       links: { title: "Сілтеме — бұл кілт" },
-      retention: { title: "Қанша уақыт сақтаймыз" },
+      retention: {
+        title: "Қанша уақыт сақтаймыз",
+        // KK: proofread. The other rows still show in English.
+        rows: {
+          assistant: { what: "Боттағы ассистентке жазғаныңыз", when: "Біздің дерекқор: ассистент жауаптың тілін, моделін, құнын және уақытын сақтайды, мәтінін сақтамайды. Сервер жады: соңғы 8 хабарламаға дейін, ықтимал мәмілеге арналған соңғы 3 мәтініңіз және таңдауыңызды күтіп тұрған хабарлама. 30 минут жаңа хабарлама болмаса, олар пайдаланылмайды, ал ассистентті келесі рет пайдаланғанда немесе сервер қайта іске қосылғанда өшіріледі; келісіміңізді 24 сағат есте сақтаймыз. OpenAI: оның шарттары бойынша, теріс пайдалануды бақылау журналдары мәтінді әдепкіде 30 күнге дейін, ал заң не қауіпсіздік талап етсе, одан да ұзақ сақтауы мүмкін. Біздің код ол журналдарды өшіре алмайды. Чаттың өзі Telegram-да қалады." },
+        },
+      },
       forget: {
         title: "Деректерді жою",
         // KK proofread (Dec 20): the one body of this page in Kazakh, since it names the KK buttons.

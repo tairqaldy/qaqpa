@@ -45,7 +45,7 @@ export const WHO_SEES_ROWS: Record<WhoSeesKind, AnyRow[]> = {
     row({ id: "chain", sees: ["tx", "fee"], never: ["sender", "receiver", "amount", "memo"] }),
     row({ id: "telegram", sees: ["price", "seen", "deal", "txid", "links"], never: ["wallet"] }),
     row({ id: "kepil", sees: ["terms", "tg", "address", "txid"], never: ["balance", "history"] }),
-    row({ id: "ai", sees: ["text"], never: ["address", "txid", "memo", "tg"] }),
+    row({ id: "ai", sees: ["text"], never: ["records"] }), // the typed text goes unfiltered, so only our own records are ruled out
   ],
 };
 

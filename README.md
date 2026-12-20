@@ -58,7 +58,7 @@ Details and every txid are in [What works now](#what-works-now). In short:
 
 Tests and checks, measured on 20 December before submission:
 
-- `pnpm test`: 1429 tests in 90 files pass.
+- `pnpm test`: 1461 tests in 92 files pass.
 - `pnpm typecheck` and `pnpm lint:web`: no errors.
 - `pnpm verify`: 10 of 10 live testnet transactions pass on two public explorers.
 - CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
@@ -280,6 +280,7 @@ The authors are the three people listed under Team. AI tools are named here as t
 
 - **Claude Code (Anthropic)** coded most of the product: parallel agents wrote the server, bot, web app, tests and docs drafts from the team's spec, and also did code review, design exploration (SVG logo sketches, a Blender render script) and research. The team set the direction, wrote the spec, reviewed the output, tested it and ran it live.
 - **Overpay, model `openai/gpt-5-mini`,** runs inside the product: Esep writes the income explanation, and the deal terms card turns free text into structured terms. Numbers are computed in code; the server checks the model's tax figures and tenge amounts, and the deal's price, channel and deadline, before using them.
+- **OpenAI, model `gpt-4.1-mini`,** answers in the bot's assistant when the operator sets `OPENAI_API_KEY`: it picks a tool or writes a short reply. The bot names the recipient and asks before the first message is sent. What the model receives, and what the filter misses, is in [docs/privacy.md](docs/privacy.md).
 
 ## Layout
 
