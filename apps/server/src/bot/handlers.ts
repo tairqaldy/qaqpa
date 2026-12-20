@@ -462,7 +462,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       if (!ready) {
         s.convs.set(i.userId, { ...conv, text, drafts, at: now, runIds });
         const questions = d.missing.length ? d.missing.map((q) => `• ${q}`).join("\n") : "• ?";
-        await say(ctx, i.chatId, t(lang, "deal.missing", { questions }));
+        await say(ctx, i.chatId, (d.offline ? t(lang, "deal.ai_offline") + "\n\n" : "") + t(lang, "deal.missing", { questions }));
         return;
       }
       const terms: DealTerms = { kind: d.kind!, assetRef: d.assetRef, what: cleanWhat(d.what!), priceZat: d.priceZat!, deliverBy: d.deliverBy!, acceptance: d.acceptance!, lang };
@@ -470,7 +470,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now, runIds, card, text });
       const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
       await say(ctx, i.chatId,
-        t(lang, "deal.terms_card", { what: quotedWhat(terms.what, lang), price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
+        (d.offline ? t(lang, "deal.ai_offline") + "\n\n" : "") + t(lang, "deal.terms_card", { what: quotedWhat(terms.what, lang), price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
         [[btn(t(lang, "btn.confirm"), `n:ok:${card}`), btn(t(lang, "btn.edit"), `n:edit:${card}`)]]);
       return;
     }

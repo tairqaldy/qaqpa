@@ -16,6 +16,8 @@ The bot replies with a join link and a preview of the message a subscriber gets.
 
 Then watch the income. The Mini App's "Your channel" screen shows members and the month's income. Open it from the bot's menu button ("Qaqpa"), or try it on sample data at `/tg?mock=creator` ([miniapp.md](miniapp.md)). The web dashboard at `/dashboard` shows the ledger, plans, deals and Esep. See it first on sample data: open `/dashboard` and choose "Look around with sample data".
 
+New to it? [/creators](https://qaqpa.vercel.app/creators#setup) walks through the setup in five steps with the bot's real messages, and a new creator's Mini App home shows a "Set up your channel" checklist (sample: `/tg?mock=newcreator&screen=home`).
+
 ## 2. Subscriber: pay and get in
 
 1. Open the creator's join link in Telegram and tap "Request to join". The bot answers with the price in tenge.
