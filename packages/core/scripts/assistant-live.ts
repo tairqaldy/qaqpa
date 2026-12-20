@@ -1,7 +1,9 @@
 // Live check of the bot's assistant with the real model: an in-memory bot, made-up data, real Overpay calls.
 // Run from the repo root: node --env-file=.env --import tsx packages/core/scripts/assistant-live.ts
+// An OpenAI key (sk-...) in OVERPAY_TOKEN goes to OpenAI only, never to Overpay: the same prompt and tools on OPENAI_TEST_MODEL.
+// That checks the prompt, not Overpay or the bot's own model.
 // Costs well under a cent per question. Prints the questions, the tool chosen, the bot's answer and the cost; never the key.
-import { createOverpay } from "../src/overpay.ts";
+import { createOverpay, type OverpayClientLike } from "../src/overpay.ts";
 import { makeTestKit } from "../src/testing.ts";
 import { run } from "../src/db.ts";
 import { askAssistant } from "../src/assistant.ts";
@@ -9,8 +11,33 @@ import { askAssistant } from "../src/assistant.ts";
 const token = process.env.OVERPAY_TOKEN ?? "";
 if (!token) { console.error("OVERPAY_TOKEN is empty in .env"); process.exit(1); }
 
+/** Stands in for the Overpay SDK: one chat completion, delivered in the listing's shape. */
+function openAiClient(key: string, model: string): OverpayClientLike {
+  let delivered = "{}";
+  return {
+    async placeAndPay({ buyerNote }) {
+      const { max_tokens, ...note } = buyerNote as Record<string, unknown>;
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ ...note, model, max_completion_tokens: max_tokens }),
+      });
+      const j = (await res.json()) as any;
+      // Only the status and code: OpenAI's message can quote part of the key.
+      if (!res.ok) { console.error(`OpenAI ${res.status} ${j?.error?.code ?? j?.error?.type ?? ""}`); throw new Error("OpenAI refused"); }
+      const m = j.choices[0].message;
+      delivered = JSON.stringify({ description: m.content ?? "", tool_calls: m.tool_calls, model: j.model, usage: j.usage, charged_cents: 0 });
+      return { orderId: "openai" };
+    },
+    async stream() { return { order: { fulfillment_status: "delivered", delivered_content: delivered } }; },
+    wallet: () => ({ coreBalanceCents: async () => 0 }),
+  };
+}
+const direct = token.startsWith("sk-");
+const testModel = process.env.OPENAI_TEST_MODEL || "gpt-4.1-mini";
+console.log(direct ? `OpenAI directly, ${testModel} (cost not counted)` : "through Overpay");
+
 const k = makeTestKit({ CREATOR_TG_ID: "100" });
-k.ctx.ai = createOverpay({ baseUrl: process.env.OVERPAY_BASE_URL || "https://overpay.com", token, model: k.ctx.cfg.OVERPAY_MODEL, maxCentsPerCall: 5 });
+k.ctx.ai = createOverpay({ baseUrl: process.env.OVERPAY_BASE_URL || "https://overpay.com", token, model: k.ctx.cfg.OVERPAY_MODEL, maxCentsPerCall: 5, ...(direct ? { client: openAiClient(token, testModel) } : {}) });
 const now = k.clock.now();
 run(k.ctx.db, "INSERT INTO plans(slug, title, chat_id, price_tiyn, period_sec, grace_sec, created_at) VALUES ('club', 'Design club', '-1', 350000, 2592000, 86400, ?)", now);
 run(k.ctx.db, "INSERT INTO passes(plan_id, addr_index, address, token, tg_user_id, status, expires_at, created_at, updated_at) VALUES (1, 1001, 'u', 'tok', '777', 'active', ?, ?, ?)", now + 864000, now, now);
