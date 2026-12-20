@@ -1,12 +1,14 @@
 // The landing at / (.loop/web/landing-spec.md §0.1 and §1.1): the shell's header, banners and footer around nine
 // sections in the order of the demo video, and nothing else. Each section owns its id, copy and motion:
-//   01 #top hero · 02 #proof proof strip · 03 #bot one bot, both sides · 04 #zcash two views of our payment ·
-//   05 #privacy who sees what · 06 #kepil vault and timeline · 07 #esep tax draft · 08 #faq · 09 #start finale.
+//   01 #top hero · 02 #proof proof strip · 02b #film the 58-second launch film · 03 #bot one bot, both sides ·
+//   04 #zcash two views of our payment · 05 #privacy who sees what · 06 #kepil vault and timeline · 07 #esep tax draft ·
+//   07b #demo the full silent demo · 08 #faq · 09 #start finale.
 // At most two WebGL canvases are ever mounted (the hero coin plus one scene, §1.4); the sections enforce that.
 
 import { Hero } from "@/components/landing/sections/01-hero";
 import { HeroWordmark } from "@/components/landing/sections/01-hero-wordmark";
 import { Proof } from "@/components/landing/sections/02-proof";
+import { Demo, Film } from "@/components/landing/sections/02b-film";
 import { Bot } from "@/components/landing/sections/03-bot";
 import { TwoViews } from "@/components/landing/sections/04-two-views";
 import { WhoSees } from "@/components/landing/sections/05-who-sees";
@@ -41,11 +43,13 @@ export function Landing({ hero = "pass" }: { hero?: "pass" | "wordmark" } = {}) 
     <PublicShell width="landing" mainClassName={RHYTHM}>
       {hero === "wordmark" ? <HeroWordmark /> : <Hero />}
       <Proof />
+      <Film />
       <Bot />
       <TwoViews />
       <WhoSees />
       <Kepil />
       <Esep />
+      <Demo />
       <Faq />
       <Finale />
     </PublicShell>

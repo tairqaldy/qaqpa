@@ -4,12 +4,11 @@
 
 [Live app](https://qaqpa.vercel.app) · [Telegram bot](https://t.me/atd_zcash_bot) · [Code](https://github.com/tairqaldy/qaqpa) · [Docs index](docs/README.md) · [User guide](docs/guide.md) · [Research](docs/research.md)
 
-Demo video (3 min):
-VIDEO_LINK
+Launch film (0:58), the video we submitted: VIDEO_LINK. It also plays near the top of the [live site](https://qaqpa.vercel.app/#film).
 
-Walkthrough recorded on 20 Dec (3:55, no sound): the live site (landing, creator setup, a pass page, a deal page, the dashboard and the Mini App on sample data, Esep, the status page), then Kepil deal №2 in Telegram, from terms to refund, and `pnpm verify` passing 10 of 10. [Watch it](docs/media/demo/qaqpa-web-walkthrough.mp4).
+Full demo (1:58, no sound, sped up 2.5×), recorded on 20 Dec: the live site (landing, creator setup, a pass page, a deal page, the dashboard and the Mini App on sample data, Esep, the status page), then Kepil deal №2 in Telegram, from terms to refund, and `pnpm verify` passing 10 of 10. [Watch it](apps/web/public/media/qaqpa-demo.mp4), or on the [live site](https://qaqpa.vercel.app/#demo).
 
-[![Recorded walkthrough of the live site](docs/media/demo/qaqpa-web-walkthrough.jpg)](docs/media/demo/qaqpa-web-walkthrough.mp4)
+[![Full demo of the live site and the bot](apps/web/public/media/qaqpa-demo.jpg)](apps/web/public/media/qaqpa-demo.mp4)
 
 ![Qaqpa: landing page, creator dashboard on sample data, a Kepil deal page and the Telegram Mini App](docs/media/hero.jpg)
 
