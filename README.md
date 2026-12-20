@@ -53,7 +53,7 @@ Details and every txid are in [What works now](#what-works-now). In short:
 
 Tests and checks, measured on 20 December before submission:
 
-- `pnpm test`: 1365 tests in 82 files pass.
+- `pnpm test`: 1387 tests in 85 files pass.
 - `pnpm typecheck` and `pnpm lint:web`: no errors.
 - `pnpm verify`: 8 of 8 live testnet transactions pass on two public explorers.
 - CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
@@ -101,7 +101,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | --- | --- | --- |
 | Tair Kaldybayev | [tairqaldy](https://github.com/tairqaldy) | Product, backend, bot and Zcash integration, submission |
 | Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app |
-| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note, personal @username deals, channel-ownership tests |
+| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note for the buyer, channel-sale tests on full Telegram admin lists |
 
 ## 2. Project Description
 
@@ -110,6 +110,10 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 **The demand around it.** Telegram had about 12.5 million monthly users in Kazakhstan in October 2024 ([Astana Times](https://astanatimes.com/2024/10/telegram-to-open-office-in-kazakhstan/)). The paid-channel tools take a cut or hold the money: Tribute keeps 10% of each payment ([fees](https://wiki.tribute.tg/for-content-creators/fees-limits-currencies)) and asks creators to pass verification ([setup](https://wiki.tribute.tg/for-content-creators/how-to-connect-the-bot)). Telegram's own Stars subscriptions have a fixed 30-day period ([API](https://core.telegram.org/api/subscriptions)); Star rewards are held for 21 days and paid out through Fragment at a value Telegram sets ([creator terms](https://telegram.org/tos/content-creator-rewards?setln=en)). Kazakh cards made 2.31 trillion ₸ of internet and mobile payments abroad in January to September 2026 ([Zakon.kz, citing National Bank data](https://www.zakon.kz/finansy/6538024-kazakhstantsy-sovershili-rekordnoe-chislo-platezhey-za-granitsey-oborot-prevysil-4-trln-tenge.html)), but a card payment can be refused for reasons the bank lists, such as online payments switched off, recurring charges blocked or a Visa country block ([Kaspi Guide](https://guide.kaspi.kz/client/ru/gold/shopping/Internet/q95)).
 
 **Who it is for.** Telegram channel creators and their paying members, people who buy and sell channels or services, and anyone who received ZEC and has to report it in tenge.
+
+> **An illustrative persona, not a real user.** We wrote this person to sum up who we built for; the name and the quote are made up.
+> Arman, 26, a backend developer in Almaty, runs a free channel of Go and system-design tips with about 3,000 readers. He wants a paid private channel for interview prep at 2,000 ₸ a month. "I want my readers to pay me without my card or my name on every receipt, without a bot keeping 10%, and I want the tax in tenge worked out for me at the end of the month."
+> In Qaqpa: he adds the bot to the private channel and sets 2,000 ₸ monthly (passes); readers pay from a shielded wallet and the bot lets them in; the money goes to his own wallet; Esep turns the month into tenge and a tax draft. When he sells a code review to another developer, Kepil holds the payment until he delivers.
 
 **How it works.** One server per creator, five parts.
 
@@ -131,11 +135,11 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | --- | --- | --- |
 | Pass: quote, payment, activation | **Live**, 19 Dec 17:32 | 0.00641309 TAZ (2,000 ₸) to pass 1001, tx [`67a41354…79ae30`](https://testnet.zcashexplorer.app/transactions/67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30); the pass went active about 12 s after the send (note 1) |
 | Kepil service deal: funding and payout | **Live**, 19 Dec | Deal №1: 0.02 TAZ in, tx [`60c1e1c2…2a3ae3`](https://testnet.zcashexplorer.app/transactions/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3); after 10 confirmations 0.0198 TAZ to the seller, tx [`e06a17d9…481483`](https://testnet.zcashexplorer.app/transactions/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483); the 1% fee stayed in escrow (note 2) |
-| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | Seven transactions in our two wallets on 19 Dec, up to our wallet listings, plus the Esep-for-hire payment (an eighth, in the explorer JSON only) ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
+| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | Eight transactions: seven in our two wallet listings from 19 Dec, and the Esep-for-hire payment in the explorer JSON only; `pnpm verify` re-checks all eight ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
 | Esep and deal terms through Overpay | **Live**: 16 model calls, 11.82 ¢ in all | 14 Esep reports and 2 deal-terms drafts ([overpay-live-runs.json](docs/api-examples/overpay-live-runs.json); note 3) |
 | Esep for hire | **Live**: order №1, 19 Dec 23:22 | Five made-up payments, 0.001 TAZ paid in tx [`4a96510e…297869`](https://testnet.zcashexplorer.app/transactions/4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869) (block 4,763,223, Ironwood, checked by `pnpm verify`), report through Overpay for 0.77 ¢ in one attempt, totals checked by hand ([esep-for-hire-live.json](docs/api-examples/esep-for-hire-live.json); note 4) |
 | Wallet reconciliation | **Live**: December, 19 Dec 23:27 | 3 received outputs and 2,721,309 zat in both the watch-only wallet and the ledger: the pass, deal №1's payout (it went to the creator's wallet) and the Esep-for-hire order ([reconcile-live.json](docs/api-examples/reconcile-live.json)) |
-| Creator setup in the bot (add the bot, price, period, join link) | Run by hand by the team on testnet, 19 Dec; also covered by tests and demo mode | We kept no log or screenshot of the hand run, so treat it as unrecorded; the wording is in `packages/core/src/texts.ts` (`setup.*`) |
+| Creator setup in the bot (add the bot, price, period, join link) | Run by hand by the team on testnet, 19 Dec; also covered by tests and demo mode | We kept no log or screenshot of the hand run, so treat it as unrecorded; the wording is in `packages/core/src/texts.ts` (`setup.*`), and [/creators](https://qaqpa.vercel.app/creators#setup) walks through the same steps with those texts |
 | Renewals, reminders, grace, expiry, partial payments, prepaying several periods | Demo mode and tests | Not run live: it takes days of clock time |
 | Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
@@ -233,7 +237,7 @@ pnpm verify       # re-check the live testnet transactions on two explorers (nee
 **Incomplete features:**
 
 - **Not run live:** a channel sale, a refund, a deal with both sides in Telegram, renewals and expiry, and a payment from a transparent address. No live run through the web pages and no live Telegram join approval are recorded.
-- **Not built:** the AI summary of a dispute (the operator resolves disputes by hand), username deals, "Ask the channel", a switch that turns off the bot's in-chat payment message, and mainnet. Topping up Overpay credits from a capped mainnet wallet is written and tested in `packages/core/src/credits.ts`, but no job calls it.
+- **Not built:** the AI summary of a dispute (the operator resolves disputes by hand), username deals (written in an open pull request, not merged before the deadline), "Ask the channel" and a switch that turns off the bot's in-chat payment message. Topping up Overpay credits from a capped wallet runs as a scheduled job when `OVERPAY_RELOAD_ENABLED=1`; it is off by default and has not sent a live top-up.
 
 **Known issues:**
 
@@ -245,7 +249,10 @@ pnpm verify       # re-check the live testnet transactions on two explorers (nee
 - **Esep checks only tenge amounts.** A number in the AI's text without a tenge marker is not checked, and a sentence or list item with a wrong amount is removed, not corrected.
 - **Zcash tooling is young.** zecd 0.11.0-rc1 is a release candidate. We checked its RPC calls against a live testnet daemon on 19 Dec, but not over a long run.
 - **Telegram's payment rule.** Telegram says payments for digital goods and services in bots "must be carried out exclusively in Telegram Stars", and that bots cannot take crypto for them ([Bot Payments](https://core.telegram.org/bots/payments-stars)). The bot's "Pay right here" message shows a ZEC amount and address inside Telegram, so Telegram could hide or block the bot. What is built: the same payment works on the web pass page, where the bot only approves the join request; `/start` makes a pass and takes the payment on the web; and a pass paid on the web is claimed in the bot with `/start <token>`, which sends a one-time invite. There is no setting yet that turns the in-chat payment message off, and we found no Telegram guidance on a bot that only admits members who paid on the web.
-- **Who can use this lawfully today.** This is not legal advice. In Kazakhstan, unbacked digital assets such as ZEC are not recognised as a means of payment (Law No. 193-VII "On digital assets", Art. 12-1(2), [text with the 2026 amendments](https://zakon.uchet.kz/rus/docs/Z2300000193)), so a Kazakh creator taking real ZEC for access would be outside the law. Today anyone can use Qaqpa on testnet, where nothing has value. The open-source code can also be run by a creator in a country where taking crypto for digital goods is legal; whether a Kazakh resident may pay such a creator is unclear. Mainnet use in Kazakhstan would need settlement in tenge through a licensed provider, or a project in the National Bank's [regulatory sandbox](https://nationalbank.kz/ru/page/Regulatory-Sandbox). No licensed venue we checked lists ZEC (the AIFC's approved list and Bybit Kazakhstan do not), and the AIFC rules ban regulated activity involving privacy tokens ([Rule 2.15.1](https://aifc.kz/wp-content/uploads/2024/06/daa_v5_01.01.2026.pdf)). Kepil may also need a licence, or a non-custodial design.
+- **Who can use this lawfully today.** This is not legal advice.
+  - **Anyone, on testnet**, where nothing has value. That is what this repository runs.
+  - **A creator in a country where taking crypto for digital goods is legal** can run their own copy with passes on mainnet. Passes are non-custodial: the subscriber pays the creator's own wallet, and the server holds only a viewing key, so Qaqpa never holds or moves anyone's money. Kepil stays off: the server refuses to start escrow on mainnet.
+  - **In Kazakhstan, not yet.** Unbacked digital assets such as ZEC are not recognised as a means of payment (Law No. 193-VII "On digital assets", Art. 12-1(2), [text with the 2026 amendments](https://zakon.uchet.kz/rus/docs/Z2300000193)), so a Kazakh creator taking real ZEC for access would be outside the law, and whether a Kazakh resident may pay a creator abroad is unclear. The paths we see are settlement in tenge through a licensed provider, or a pilot in the National Bank's [regulatory sandbox](https://nationalbank.kz/ru/page/Regulatory-Sandbox). Neither is open to ZEC today: no licensed venue we checked lists it (the AIFC's approved list and Bybit Kazakhstan do not), and the AIFC rules ban regulated activity involving privacy tokens ([Rule 2.15.1](https://aifc.kz/wp-content/uploads/2024/06/daa_v5_01.01.2026.pdf)). Kepil would also need a licence, or a non-custodial design.
 
 ## What existed before the weekend
 
