@@ -239,8 +239,8 @@ export interface WhoSeesCopy {
 
 /** Every party text but the name, and the "Links are keys" body: the part content.ts has no Kazakh for. */
 type KkPrivacy = {
-  // The assistant is on /privacy only, and content.ts has its Kazakh.
-  parties: { [K in Exclude<PartyId, "assistant">]: Omit<PrivacyParties[K], "name"> };
+  // The AI and the assistant have their Kazakh in content.ts.
+  parties: { [K in Exclude<PartyId, "ai" | "assistant">]: Omit<PrivacyParties[K], "name"> };
   sides: string;
   links: Omit<Privacy["links"], "title">;
 };
@@ -279,16 +279,6 @@ const KK_PRIVACY: KkPrivacy = {
         deal: "Мәміле шарттары, сомалары және мекенжайлары",
       },
       never: { history: "Әмияныңыздың балансы не тарихы", spend: "Рұқсатнама ақшасын жұмсайтын кілт" },
-    },
-    ai: {
-      summary: "Esep есептері мен мәміле жобалары. Бұл деректерді Overpay те, оның артындағы модель де (әдепкіде openai/gpt-5-mini) алады.",
-      sees: {
-        rows: "Төлем жолдары, жүктелген тізім де: күні, ZEC, теңге",
-        plan: "Тариф атаулары (арнаңыздың атауы)",
-        totals: "Кезең қорытындылары",
-        text: "Мәміле үшін сіз жазған мәтін",
-      },
-      never: { address: "Мекенжайлар", txid: "Транзакция ID-лері", memo: "Мемо", tg: "Telegram ID", pass: "Рұқсатнама нөмірлері" },
     },
     kepil: {
       summary: "Кастодиалды: ақшаны оператор ұстайды.",

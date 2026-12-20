@@ -14,12 +14,12 @@ const PARTIES = [
   { key: "telegram", icon: Send, sees: ["join", "price", "seen", "end", "links", "deal", "txid"], never: ["wallet"] },
   { key: "creator", icon: LayoutDashboard, sees: ["members", "payments", "totals"], never: ["wallet", "tg", "memo"] },
   { key: "server", icon: Server, sees: ["pass", "tg", "memo", "deal"], never: ["history", "spend"] },
-  { key: "ai", icon: Sparkles, sees: ["rows", "plan", "totals", "text"], never: ["address", "txid", "memo", "tg", "pass"] },
-  { key: "assistant", icon: MessageCircle, sees: ["text", "pass", "deal", "totals"], never: ["address", "txid", "memo", "tg", "others"] },
+  { key: "ai", icon: Sparkles, sees: ["rows", "plan", "totals", "text"], never: ["records"] },
+  { key: "assistant", icon: MessageCircle, sees: ["text", "pass", "deal", "owner"], never: ["records", "tg", "others"] },
   { key: "kepil", icon: Landmark, sees: ["terms", "tg", "address", "txid"], never: ["balance", "history"] },
 ] as const;
 
-const RETENTION = ["passTg", "unpaid", "partial", "dealTg", "addresses", "receipts", "esep", "edge", "backups"] as const;
+const RETENTION = ["passTg", "unpaid", "partial", "dealTg", "addresses", "receipts", "esep", "assistant", "edge", "backups"] as const;
 const LIMITS = ["telegram", "creator", "operator", "testnet", "audit"] as const;
 
 function PartyLabel({ icon: Icon, name, summary, sees, never, seesLabel, neverLabel }: {
