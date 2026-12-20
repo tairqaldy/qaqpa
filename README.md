@@ -110,7 +110,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | --- | --- | --- |
 | Tair Kaldybayev | [tairqaldy](https://github.com/tairqaldy) | Product, backend, bot and Zcash integration, submission |
 | Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app, the form 910.00 draft in Esep, the bot's AI assistant |
-| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note for the buyer, channel-sale tests on full Telegram admin lists |
+| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note for the buyer, channel-sale tests on full Telegram admin lists, and Kepil sales of a personal @username (`pnpm demo:deal username`) |
 
 ## 2. Project Description
 
