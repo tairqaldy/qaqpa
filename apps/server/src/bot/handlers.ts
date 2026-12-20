@@ -17,6 +17,7 @@ import {
 import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
+import { oneLine } from "./clean.ts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 import { markLiveDirty, renderDealPayInChat, sendLive } from "./live-message.ts";
 
@@ -312,11 +313,9 @@ async function showDealOffer(ctx: Ctx, i: Input, token: string): Promise<void> {
     [[btn(t(lang, "btn.accept"), `d:acc:${token}`), btn(t(lang, "btn.decline"), `d:dec:${token}`)], [{ text: t(lang, "btn.deal_page"), url: page }]]);
 }
 
-/** List bullets a description must not carry: with newlines they could pass for the Price or Deadline lines (BOT-7). */
-const BULLETS = /[\u2022\u25CF\u25AA\u25E6\u2023\u2219\u25A0\u25A1\u25B8\u25BA\u2043]/g;
 /** A deal description on one line, without list bullets: what the bot stores and shows. */
 export function cleanWhat(what: string): string {
-  return what.replace(BULLETS, " ").replace(/[\s\u2028\u2029\u0085]+/g, " ").trim().slice(0, 200);
+  return oneLine(what).slice(0, 200);
 }
 /** cleanWhat in quotes, for the terms card and the other side's accept prompt. */
 function quotedWhat(what: string, lang: Lang): string {
@@ -566,6 +565,38 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
         return;
       }
     }
+  });
+}
+
+/** The longest delivery note markDelivered keeps; a longer one is refused here, so the seller never loses its end unseen. */
+const NOTE_MAX = 200;
+
+/**
+ * "/delivered <note>" (F-DEAL-9): the seller marks a service deal delivered and tells the buyer where to look. With
+ * several open deals the number comes first: "/delivered #12 <note>". Without a note it marks nothing, because a tap
+ * on the command menu sends the bare command at once and marking starts the buyer's acceptance window.
+ */
+export async function handleDelivered(ctx: Ctx, i: Input & { param?: string }): Promise<void> {
+  await guarded(ctx, i, async () => {
+    const lang = lg(ctx, i);
+    const open = dealsForTelegramUser(ctx, i.userId).filter((m) => m.role === "seller" && m.deal.kind === "service" && m.deal.status === "in_progress");
+    if (!open.length) { await say(ctx, i.chatId, t(lang, "deal.delivered_none")); return; }
+    const param = (i.param ?? "").trim();
+    const numbered = /^[#№]\s?(\d{1,9})(?:\s+([\s\S]*))?$/.exec(param);
+    const pick = numbered ? open.find((m) => m.deal.id === Number(numbered[1])) : open.length === 1 ? open[0] : undefined;
+    if (!pick) {
+      const list = open.slice(0, 10).map((m) => `#${m.deal.id} · ${quotedWhat((JSON.parse(m.deal.terms_json) as DealTerms).what, lang)}`).join("\n");
+      await say(ctx, i.chatId, t(lang, "deal.delivered_which", { id: open[0]!.deal.id, list }));
+      return;
+    }
+    const note = oneLine(numbered ? numbered[2] ?? "" : param);
+    if (!note) {
+      await say(ctx, i.chatId, t(lang, "deal.delivered_how", { id: pick.deal.id, button: t(lang, "btn.delivered") }), [[btn(t(lang, "btn.delivered"), `d:dlv:${pick.token}`)]]);
+      return;
+    }
+    if (note.length > NOTE_MAX) { await say(ctx, i.chatId, t(lang, "deal.delivered_note_long", { max: NOTE_MAX, length: note.length })); return; }
+    markDelivered(ctx, pick.token, note, { tgUserId: i.userId });
+    await say(ctx, i.chatId, t(lang, "deal.delivered_note_ack", { id: pick.deal.id }));
   });
 }
 

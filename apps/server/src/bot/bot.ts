@@ -2,7 +2,7 @@
 import { Bot, type BotConfig, type Context } from "grammy";
 import type { Ctx } from "@qaqpa/core/ports";
 import {
-  handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleForget, handleForgetCallback, handleHelp,
+  handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleDelivered, handleForget, handleForgetCallback, handleHelp,
   handleJoinRequest, handleMemberJoined, handleStart, handlePassCallback, handleText, handleWelcomeCallback, sweepHourlyLimits,
 } from "./handlers.ts";
 import { handleBotAdded, handleSetupCallback } from "./setup.ts";
@@ -110,6 +110,7 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
   priv.command("start", (c) => { const i = who(c); const param = c.match; onLane(i, () => handleStart(ctx, { ...i!, param })); });
   priv.command("deal", (c) => { const i = who(c); onLane(i, () => handleDealCommand(ctx, i!)); });
   priv.command("deals", (c) => { const i = who(c); onLane(i, () => handleDeals(ctx, i!)); });
+  priv.command("delivered", (c) => { const i = who(c); const param = c.match; onLane(i, () => handleDelivered(ctx, { ...i!, param })); });
   priv.command("cancel", (c) => { const i = who(c); onLane(i, () => handleCancel(ctx, i!)); });
   priv.command("help", (c) => { const i = who(c); onLane(i, () => handleHelp(ctx, i!)); });
   priv.command("esep", (c) => { const i = who(c); onLane(i, () => handleEsepCommand(ctx, i!)); });
