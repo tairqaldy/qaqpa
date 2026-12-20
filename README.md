@@ -30,6 +30,7 @@ Full demo (1:58, no sound, sped up 2.5×), recorded on 20 Dec: the live site (la
 | 6 | `pnpm demo:all`, then `pnpm demo:deal` | The whole stack locally in demo mode: pass, deal, Esep, every simulated payment labelled |
 | 7 | `pnpm verify` | Re-checks our ten live testnet transactions on two public explorers ([docs/verify.md](docs/verify.md)) |
 | 8 | [Kepil deal №2 in Telegram](docs/media/demo/kepil-deal2-1-terms.jpg) ([dispute](docs/media/demo/kepil-deal2-2-disputed.jpg), [refund](docs/media/demo/kepil-deal2-3-refunded.jpg)) | Two real Telegram accounts on 20 Dec: terms read without the AI, payment, delivery, dispute and a refund with its txid |
+| 9 | Write to [@atd_zcash_bot](https://t.me/atd_zcash_bot) in your own words, e.g. "how do I sell access to my channel?" | The live bot on testnet: it asks before anything goes to the AI, then answers and opens the right step. A seed phrase or a private key is stopped before any AI call ([screen](docs/media/demo/assistant-seed-key-stop.jpg)) |
 
 ## What it is
 
