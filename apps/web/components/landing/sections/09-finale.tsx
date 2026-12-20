@@ -13,7 +13,7 @@
 // < 1024: natural height, no sticky. The doors open once and hold, 400 ms after the coin box is fully in view above
 // the bottom 10% of the screen and the live coin shows (so the opening plays on screen, not under the fold or the
 // browser's toolbar, and not before the shaders are ready).
-// Reduced motion: no canvas and no timers; the closed-gate still (/coin/turn-00.png) in the same box, natural height.
+// Reduced motion: no canvas and no timers; the closed-gate still (STILL below) in the same box, natural height.
 //
 // Light pages: the doorway light is premultiplied white, so it vanishes on a light page. Until the coin lab gives
 // Coin an ink tint, a soft ink pool sits under the canvas and follows the doors (0 shut, 1 open), so the same white
@@ -39,7 +39,10 @@ import { finale } from "@/lib/i18n/landing/finale";
 import { shared } from "@/lib/i18n/landing/shared";
 import { DEMO_VIDEO_URL, PROOF } from "@/lib/proof";
 
-/** The chrome gate coin at rest, doors closed: what Coin itself shows until WebGL is ready. */
+/**
+ * The chrome gate coin at rest, doors closed: what Coin itself shows until WebGL is ready, the same file as its
+ * STILLS in components/coin/coin.tsx, so the page fetches it once. Change both together.
+ */
 const STILL = "/coin/turn-00.png";
 /** Coin's own still classes: the render fills 73% of its frame and the live coin 80% of the box, hence the scale. */
 const STILL_CLASS = "pointer-events-none absolute inset-0 size-full scale-[1.095] object-contain";

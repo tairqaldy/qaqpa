@@ -62,6 +62,12 @@ const REDUCED_MQ = "(prefers-reduced-motion: reduce)";
 /** Tailwind's lg in rem, as the layout's breakpoint: from here the stage is in the first viewport (§2.3). */
 const DESKTOP_MQ = "(min-width: 64rem)";
 
+/**
+ * The closed gate at rest, for a coin box far from the viewport: the same file as Coin's own still (STILLS in
+ * components/coin/coin.tsx), so the page fetches it once. Change both together.
+ */
+const COIN_STILL = "/coin/turn-00.png";
+
 /** The coin's box: 200 below 1024, 300 from 1024 (§2.3). Everything in it fills it, so nothing shifts on load. */
 const COIN_BOX = "relative size-[200px] shrink-0 lg:size-[300px]";
 
@@ -295,7 +301,7 @@ export function Hero() {
             ) : far ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src="/coin/turn-00.png"
+                src={COIN_STILL}
                 width={300}
                 height={300}
                 alt=""

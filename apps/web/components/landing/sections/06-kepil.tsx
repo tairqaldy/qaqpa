@@ -287,7 +287,14 @@ export function Kepil() {
         </div>
 
         <div className="mt-6 min-w-0 lg:col-span-7 lg:col-start-6 lg:row-start-4 lg:mt-4 lg:self-start">
-          <Button asChild variant="secondary" size="xl" className="w-full lg:w-fit">
+          {/* The RU label with both icons is wider than a 320 screen: below 1024 the label may wrap to a second line,
+              so the icons stay inside the button. On one line it is 48 tall, as size xl: 24 + 2 × 11 + the border. */}
+          <Button
+            asChild
+            variant="secondary"
+            size="xl"
+            className="w-full max-lg:h-auto max-lg:min-h-12 max-lg:py-[11px] max-lg:text-center max-lg:whitespace-normal lg:w-fit"
+          >
             <a href={BOT_URL} target="_blank" rel="noopener noreferrer">
               <Send aria-hidden className="size-4" />
               {t("cta")}

@@ -74,7 +74,8 @@ export const kepil = defineDict({
     /** Read out per step while a Replay runs (the first run is silent). {status} is the step's chip. */
     live: "Step {n} of 4: {h}. {status}.",
     replayAria: "Replay the deal from step 1",
-    cta: "Open the bot and send /deal",
+    // No-break space: "/deal" never sits alone on the second line of the button at 320.
+    cta: "Open the bot and send\u00A0/deal",
     howLink: "The deal step by step",
     evidenceH: "Run live on 19 Dec",
     evidence: "Kepil no. {id}, a service deal: {in} in, {out} paid out to the seller after {confs} confirmations. Channel sales with the owner check run in demo mode and tests.",
@@ -120,7 +121,8 @@ export const kepil = defineDict({
     replayAria: "Повторить сделку с\u00A0шага 1",
     cta: "Откройте бота и\u00A0отправьте /deal",
     howLink: "Сделка по шагам",
-    evidenceH: "Вживую 19\u00A0дек.",
+    // Full month name: the component puts ". " after the heading, so "дек." would end in two dots.
+    evidenceH: "Вживую 19\u00A0декабря",
     evidence: "Kepil №{id}, сделка на услугу: внесено {in}, продавцу выплачено {out} после {confs} подтверждений. Продажа канала с\u00A0проверкой владельца работает в\u00A0демо-режиме и\u00A0тестах.",
     evidenceLink: "Выплата",
     evidenceAria: "Выплата {short} в обозревателе блоков ({newTab})",
@@ -143,7 +145,7 @@ export const kepil = defineDict({
     s4no: { h: "Сатып алушыға қайтарылды" },
     live: "Қадам {n}/4: {h}. {status}.",
     replayAria: "Қайталау: мәміле 1-қадамнан",
-    cta: "Ботты ашып, /deal жіберіңіз",
+    cta: "Ботты ашып, /deal\u00A0жіберіңіз",
     howLink: "Мәміле қадам-қадаммен",
     evidenceH: "19 желтоқсанда нақты өтті",
     evidence: "Kepil №{id}, қызмет мәмілесі: {in} түсті, {confs} растаудан кейін сатушыға {out} төленді. Арна сатуы иесін тексерумен демо режимде және тесттерде жұмыс істейді.",

@@ -6,6 +6,8 @@
 // - grace: /api/plans gives the 30-day plan graceDays 2 (the 1-day practice plan has 0), so "monthly passes".
 // - Kepil fee: 100 basis points, at least ESCROW_MIN_FEE_ZAT 10 000 zat = 0.0001, taken from the payout.
 // - Kepil is custodial: the operator's escrow wallet holds the money; per-deal and total caps (docs/privacy.md).
+// - No outside audit: README "No outside review" and docs/security.md; Kepil is testnet only (the server refuses
+//   ESCROW_ENABLED=1 on mainnet).
 // - the chain hides sender and amount only when the payer pays from a shielded balance (docs/privacy.md).
 // - Telegram sees channel membership and the bot's messages, amounts included, never the wallet.
 // - test coins: Zingo, Zkool or Vizor; /start shows each wallet's test-network setup.
@@ -79,7 +81,7 @@ export const faq = defineDict({
       },
       custody: {
         q: "Is Kepil a smart contract?",
-        a: "No. Kepil is custodial: the operator’s escrow wallet holds the money until the deal ends. That’s why each deal and the total are capped.",
+        a: "No. Kepil is custodial: the operator’s escrow wallet holds the money until the deal ends. That’s why each deal and the total are capped, and why it runs on testnet only. Nobody outside the team has audited it.",
       },
       noDelivery: {
         q: "What if the seller doesn’t deliver?",
@@ -152,7 +154,7 @@ export const faq = defineDict({
       },
       custody: {
         q: "Kepil — это смарт-контракт?",
-        a: "Нет. Kepil — кастодиальный: до конца сделки деньги лежат в эскроу-кошельке оператора. Поэтому сумма сделки и общий объём ограничены.",
+        a: "Нет. Kepil — кастодиальный: до конца сделки деньги лежат в эскроу-кошельке оператора. Поэтому сумма сделки и общий объём ограничены, а\u00A0Kepil работает только в\u00A0тестовой сети. Внешнего аудита не было.",
       },
       noDelivery: {
         q: "Что если продавец не передаст?",

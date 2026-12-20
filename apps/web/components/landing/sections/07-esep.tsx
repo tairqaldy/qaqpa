@@ -220,13 +220,19 @@ function DraftCard({ className }: { className?: string }) {
             onFocus={() => r !== regime && pick(r)}
             className={cn(
               "h-auto min-h-11 min-w-0 px-1 py-1 text-center text-small leading-tight whitespace-normal",
-              // Three equal items; in Kazakh "Өзін-өзі жұмыспен қамтыған" is long, so the two short items keep to one
-              // line at their own width and only the long one shrinks, to two lines within 44 px.
-              lang !== "kk"
+              // Three equal items. In Russian "Самозанятый" is one word wider than a third of the row at 320: no item
+              // goes below its longest word (min-w-auto), so there the other two give way and wrap. In Kazakh
+              // "Өзін-өзі жұмыспен қамтыған" is long, so from 360 the two short items keep to one line at their own
+              // width and only the long one shrinks; below 360 short items on one line would push the card past its
+              // padding, so there all three share the row and wrap. The long one takes three lines (57 px) up to
+              // about 375, two (44 px) from about 390.
+              lang === "en"
                 ? "flex-1 basis-0"
-                : r === "self_employed"
-                  ? "flex-1 basis-0"
-                  : "shrink-0 grow-0 basis-auto px-3 whitespace-nowrap",
+                : lang === "ru"
+                  ? "min-w-auto flex-1 basis-0"
+                  : r === "self_employed"
+                    ? "flex-1 basis-0"
+                    : "shrink-0 grow-0 basis-auto px-3 whitespace-nowrap max-[360px]:min-w-auto max-[360px]:flex-1 max-[360px]:basis-0 max-[360px]:px-1 max-[360px]:whitespace-normal",
               "lg:h-10 lg:min-h-0 lg:flex-none lg:basis-auto lg:px-4 lg:whitespace-nowrap",
             )}
           >
@@ -318,21 +324,23 @@ function BoundaryCard({ className }: { className?: string }) {
         {t("seesLead")}
       </p>
 
-      {/* text-label size on a phone, text-small from 640; the cells set their own colour. */}
+      {/* text-label size on a phone, text-small from 640; the cells set their own colour. Below 640 the date, amount and
+          tenge columns get just what "1 жел.", "Amount," and "2 080 ₸" need, so the plan column keeps "Недельный" whole
+          at 320. */}
       <table aria-label={t("tableAria")} className="mt-3 w-full table-fixed border-collapse text-label sm:text-small">
         <thead>
           <tr className="h-9 border-b border-stroke text-left">
-            <th scope="col" className="w-[22%] pr-2 font-medium text-ink-3">
+            <th scope="col" className="w-[20%] pr-2 font-medium text-ink-3 sm:w-[22%]">
               {t("col.date")}
             </th>
             <th scope="col" className="pr-2 font-medium text-ink-3">
               {t("col.plan")}
             </th>
-            <th scope="col" className="pr-2 text-right font-medium text-ink-3">
+            <th scope="col" className="w-[22%] pr-2 text-right font-medium text-ink-3 sm:w-auto">
               <span className="sm:hidden">{t("col.zecUnit", { unit })}</span>
               <span className="max-sm:hidden">{t("col.zec")}</span>
             </th>
-            <th scope="col" className="w-[24%] text-right font-medium text-ink-3">
+            <th scope="col" className="w-[20%] text-right font-medium text-ink-3 sm:w-[24%]">
               {t("col.kzt")}
             </th>
           </tr>

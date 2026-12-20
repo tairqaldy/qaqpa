@@ -20,7 +20,8 @@ export const heroWordmark = defineDict({
     tagline: { a: "Private access.", b: "Provable income." },
     /** Screen-reader name of the h1 (the letters are drawn one by one and hidden from assistive tech). */
     name: "Qaqpa",
-    lead: "Paid Telegram channels, safe deals between people, and an AI accountant. Payments in shielded Zcash, records in tenge.",
+    // Kepil is custodial and unaudited (the operator holds the money), so never "safe" deals: say what it is.
+    lead: "Paid Telegram channels, custodial escrow deals between people, and an AI accountant. Payments in shielded Zcash, records in tenge.",
     /** Primary button, goes to /start. The arrow is an icon. */
     see: "See a payment",
     /** Secondary button, goes to /creators. */
@@ -35,7 +36,7 @@ export const heroWordmark = defineDict({
   },
   ru: {
     tagline: { a: "Доступ — приватно.", b: "Доход — доказуемо." },
-    lead: "Платные Telegram-\u2060каналы, безопасные сделки между людьми и\u00a0ИИ-\u2060бухгалтер. Оплата в\u00a0защищённом Zcash, учёт в\u00a0тенге.",
+    lead: "Платные Telegram-\u2060каналы, кастодиальные эскроу-\u2060сделки между людьми и\u00a0ИИ-\u2060бухгалтер. Оплата в\u00a0защищённом Zcash, учёт в\u00a0тенге.",
     see: "Посмотреть оплату",
     creators: "Авторам",
     card: {
@@ -48,7 +49,9 @@ export const heroWordmark = defineDict({
     // Amina: proofread. "Доступ — приватно. Доход — доказуемо." in two short Kazakh sentences.
     tagline: { a: "Кіру — құпия.", b: "Табыс — дәлелді." },
     // Amina: proofread. ЖИ-бухгалтер as on /esep (lib/i18n/content.ts).
-    lead: "Ақылы Telegram-\u2060арналар, адамдар арасындағы қауіпсіз мәмілелер және ЖИ-\u2060бухгалтер. Төлем қорғалған Zcash-пен, есеп теңгемен.",
+    // KK: proofread. "кастодиалды" as in the Kepil section, the bot and the deal pages; "эскроу мәмілелері" as in the
+    // site description (lib/i18n/common.ts), which still says "кастодиалдық" there: the team should keep one form.
+    lead: "Ақылы Telegram-\u2060арналар, адамдар арасындағы кастодиалды эскроу мәмілелері және ЖИ-\u2060бухгалтер. Төлем қорғалған Zcash-пен, есеп теңгемен.",
     see: "Төлемді көру",
     creators: "Авторларға",
     card: {

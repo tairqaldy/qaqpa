@@ -127,8 +127,8 @@ function Row({
 }
 
 /**
- * A value the explorer does not show: EyeOff, "not shown" (always readable), then the 72 × 10 redaction bar, hatched
- * and outlined so it reads as masked, not as a loading skeleton.
+ * A value the explorer does not show: EyeOff, "not shown" (always readable), then the 72 × 10 redaction bar (48 wide
+ * below 360), hatched and outlined so it reads as masked, not as a loading skeleton.
  */
 function NotShown({ index }: { index: number }) {
   const t = useT(twoViews);
@@ -145,7 +145,8 @@ function NotShown({ index }: { index: number }) {
         aria-hidden
         data-slot="redaction-bar"
         className={cn(
-          "block h-2.5 w-18 shrink-0 origin-left rounded-[4px] bg-[repeating-linear-gradient(135deg,var(--stroke-strong)_0_2px,transparent_2px_5px)] ring-1 ring-stroke-strong ring-inset",
+          // 48 wide below 360: at 320 the KK row ("Алушы", "көрсетілмейді") with a 72 bar is wider than the card.
+          "block h-2.5 w-12 shrink-0 origin-left rounded-[4px] bg-[repeating-linear-gradient(135deg,var(--stroke-strong)_0_2px,transparent_2px_5px)] ring-1 ring-stroke-strong ring-inset min-[360px]:w-18",
           BAR,
         )}
       />
