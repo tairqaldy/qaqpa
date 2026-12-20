@@ -285,12 +285,12 @@ export const common = defineDict({
     // KK: proofread
     meta: {
       title: "Qaqpa · жабық қолжетімділік, дәлелденетін табыс",
-      description: "Telegram-ға ақылы кіру, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы, төлем экрандалған Zcash-пен. Тест желісі.",
+      description: "Telegram-ға ақылы кіру, кастодиалды эскроу мәмілелері және теңгемен салық жобасы, төлем экрандалған Zcash-пен. Тестілік желі.",
     },
     footer: {
       testnet: "Zcash тестілік желісінде жасалған",
       mainnet: "Zcash желісінде жасалған",
-      tagline: "Жабық Telegram арналарына экрандалған төлемдер, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы.", // KK: proofread
+      tagline: "Жабық Telegram арналарына экрандалған төлемдер, кастодиалды эскроу мәмілелері және теңгемен салық жобасы.", // KK: proofread
       testCoins: "Тестілік монеталардың (TAZ) құны жоқ.",
       source: "Бастапқы код",
       styleguide: "Дизайн жүйесі",
@@ -309,7 +309,7 @@ export const common = defineDict({
         partial: "Жартылай төленді",
         youreIn: "Қосылдыңыз",
         active: "Белсенді",
-        grace: "Жеңілдік кезеңі",
+        grace: "Қосымша мерзім",
         expired: "Мерзімі өтті",
       },
       deal: {
@@ -342,7 +342,7 @@ export const common = defineDict({
       signIn: "Кіру",
       signOut: "Шығу",
       openTelegram: "Telegram-ды ашу",
-      viewOnExplorer: "Эксплорерде қарау",
+      viewOnExplorer: "Блок шолушысында қарау",
       learnMore: "Толығырақ",
       getStarted: "Бастау",
     },
@@ -361,8 +361,8 @@ export const common = defineDict({
       unitHint: "TAZ — тестілік желідегі ZEC. Оның құны жоқ.",
     },
     time: {
-      quoteValid: "Баға {duration} бекітілген",
-      quoteUntil: "Баға {time} дейін бекітілген",
+      quoteValid: "Баға {duration} бойы өзгермейді",
+      quoteUntil: "Баға бекітілген, мерзімі: {time}",
       left: "{time} қалды",
       expired: "Мерзімі өтті",
     },
@@ -372,7 +372,7 @@ export const common = defineDict({
     tx: {
       label: "Транзакция",
       simulated: "Симуляция, блокчейнде жоқ",
-      opensExplorer: "Транзакцияны Zcash тестілік желісінің эксплорерінде ашады",
+      opensExplorer: "Транзакцияны Zcash тестілік желісінің блок шолушысында ашады",
     },
     loading: "Жүктелуде…",
     dashboard: {

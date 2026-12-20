@@ -77,7 +77,7 @@ export const joinCopy = defineDict({
   kk: {
     meta: { title: "Рұқсатнама алу" },
     label: "Жабық арнаға рұқсатнама",
-    practiceTitle: "Сынақ рұқсатнамасы",
+    practiceTitle: "Оқу рұқсатнамасы",
     card: "Бағасы және не кіреді",
     price: {
       per: "{period}",
@@ -87,7 +87,7 @@ export const joinCopy = defineDict({
     rows: {
       shielded: "{unit} тек рұқсатнамаңызға арналған экрандалған мекенжайға төленеді",
       confirm: "Қолжетімділік 1\u00A0растаудан кейін ашылады, әдетте 2\u00A0минут ішінде",
-      grace: "Жеңілдік кезеңі: {days}",
+      grace: "Қосымша мерзім: {days}",
     },
     period: "Мерзім",
     button: "Рұқсатнама алу",

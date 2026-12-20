@@ -90,7 +90,7 @@ describe("statusView pass (§1.1.1)", () => {
   it("grace: status grace → Grace period, attention + Clock", () => {
     const v = statusView("pass", pass({ status: "grace", payments: [confirmed] }));
     expect(v).toMatchObject({ key: "grace", tone: "attention", icon: "clock" });
-    expect(words(v.textKey)).toEqual(["Grace period", "Льготный период", "Жеңілдік кезеңі"]);
+    expect(words(v.textKey)).toEqual(["Grace period", "Льготный период", "Қосымша мерзім"]);
   });
 
   it("expired: status expired → Expired, neutral", () => {

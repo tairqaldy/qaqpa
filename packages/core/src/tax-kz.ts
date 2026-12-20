@@ -146,7 +146,7 @@ export function flagText(flag: string, lang: FlagLang, monthlyLimitKzt: number |
         kk: "Кейбір төлемдерге сол күнгі бағам болмады, сондықтан ертеректегі бағам алынды: бұл сомаларды бухгалтермен салыстырыңыз.",
       }[lang];
     case "testnet_valuation":
-      return { en: "Testnet: tenge values are illustrative.", ru: "Тестовая сеть: суммы в тенге условные.", kk: "Тест желісі: теңге сомалары шартты." }[lang];
+      return { en: "Testnet: tenge values are illustrative.", ru: "Тестовая сеть: суммы в тенге условные.", kk: "Тестілік желі: теңге сомалары шартты." }[lang];
     default:
       return { en: "Check this with your accountant.", ru: "Уточните это у бухгалтера.", kk: "Мұны бухгалтермен нақтылаңыз." }[lang];
   }

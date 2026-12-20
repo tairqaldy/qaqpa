@@ -348,7 +348,7 @@ const kk: Strings<typeof en> = {
     operator: "Оператор шешеді",
   },
   due: {
-    by: "{date} дейін",
+    by: "мерзімі: {date}",
     auto48: `тапсырудан 48${NB}сағаттан кейін автоматты түрде`,
     autoOn: "{date} автоматты түрде",
     confs: "{confs} растаудан кейін",

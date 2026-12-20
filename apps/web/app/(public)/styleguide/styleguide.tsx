@@ -65,7 +65,7 @@ const REAL_TXID = "553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234
 const SAMPLES = {
   en: "Private access, provable income",
   ru: "Приватный доступ, доказуемый доход",
-  kk: "Қақпа: жабық арнаға қорғалған төлем",
+  kk: "Қақпа: жабық арнаға экрандалған төлем",
 };
 
 const TYPE: { cls: string; name: string; spec: string; amount?: boolean; mono?: boolean }[] = [
