@@ -42,7 +42,7 @@ const TEXT: Record<Lang, {
 }> = {
   ru: {
     hint: "Или просто напишите своими словами, что вам нужно: «хочу продать логотип», «какие у меня сделки?», «сколько отложить на налог?»",
-    first: (to) => `Ответить может ИИ. Ваше сообщение ему ещё не отправлено.\n\nЕсли нажать «Отправить», текст уйдёт в ${to}. Туда же пойдут ваши следующие сообщения вместе с недавним разговором (до 8 сообщений). Если это нужно для ответа, ИИ получит ваши пропуска и сделки, а у владельца канала ещё доход и последние платежи.\n\nФильтр вырезает адреса Zcash, ссылки с https:// и t.me и длинные ключи, но ловит не всё. Не пишите seed-фразу, пароли и личные данные. Если начнёте сделку, её описание уйдёт в Overpay как есть: адреса и ссылки из него не вырезаются.`,
+    first: (to) => `Ответить может ИИ. Ваше сообщение ему ещё не отправлено.\n\n«Отправить» передаст это и следующие сообщения (последние 8) в ${to}. Для ответа ИИ может увидеть ваши пропуска и сделки, а владелец канала ещё доход и последние платежи.\n\nАдреса, ссылки и ключи вырезаются, а seed-фраза или закрытый ключ останавливают сообщение. Фильтр может что-то пропустить: не пишите пароли и личные данные. Описание сделки уходит в Overpay как есть.`,
     provider: { openai: "OpenAI", overpay: "Overpay и ИИ-модель за ним" }, send: "Отправить", dont: "Не отправлять", more: "Кто что видит",
     kept: "Сообщение не отправлено ИИ. Всё доступно командами:",
     hourly: "За последний час вы написали ассистенту очень много. Попробуйте позже или выберите команду: /help",
@@ -67,7 +67,7 @@ const TEXT: Record<Lang, {
   },
   en: {
     hint: "Or just write what you need in your own words: “I want to sell a logo”, “what deals do I have?”, “how much should I set aside for tax?”",
-    first: (to) => `An AI can answer this. Your message has not been sent to it yet.\n\nIf you tap “Send”, the text goes to ${to}. So do your next messages, with the recent conversation (up to 8 messages). When an answer needs it, the AI also gets your passes and deals and, for the channel's owner, the income and latest payments.\n\nA filter cuts out Zcash addresses, https:// and t.me links and long keys, but it misses things. Do not write a seed phrase, passwords or personal details. If you start a deal, its description goes to Overpay as written: addresses and links are not cut out of it.`,
+    first: (to) => `An AI can answer this. Your message has not been sent to it yet.\n\n“Send” passes this message and your next ones (the last 8) to ${to}. To answer, it may also see your passes and deals and, for a channel's owner, its income and latest payments.\n\nAddresses, links and keys are cut out, and a seed phrase or private key stops the message. The filter can miss things, so do not write passwords or personal details. A deal's description goes to Overpay as written.`,
     provider: { openai: "OpenAI", overpay: "Overpay and the AI model behind it" }, send: "Send", dont: "Don't send", more: "Who sees what",
     kept: "Your message was not sent to the AI. Everything is available as commands:",
     hourly: "You have written to the assistant a lot in the last hour. Try later, or pick a command: /help",
@@ -92,7 +92,7 @@ const TEXT: Record<Lang, {
   },
   kk: { // KK: proofread
     hint: "Немесе не керегін өз сөзіңізбен жаза салыңыз: «логотип сатқым келеді», «қандай мәмілелерім бар?», «салыққа қанша бөлу керек?»",
-    first: (to) => `Бұған ЖИ жауап бере алады. Хабарламаңыз оған әлі жіберілген жоқ.\n\n«Жіберу» түймесін бассаңыз, мәтін мына жаққа жіберіледі: ${to}. Келесі хабарламаларыңыз да соңғы әңгімемен бірге (8 хабарламаға дейін) сонда жіберіледі. Жауап үшін керек болса, ЖИ рұқсатнамаларыңыз бен мәмілелеріңізді, ал арна иесінің табысы мен соңғы төлемдерін де алады.\n\nСүзгі Zcash мекенжайларын, https:// және t.me сілтемелерін және ұзын кілттерді алып тастайды, бірақ бәрін ұстамайды. Seed-фразаны, құпиясөздерді және жеке деректерді жазбаңыз. Мәміле бастасаңыз, оның сипаттамасы Overpay-ге жазылған күйінде жіберіледі: мекенжайлар мен сілтемелер алынып тасталмайды.`,
+    first: (to) => `Бұған ЖИ жауап бере алады. Хабарламаңыз оған әлі жіберілген жоқ.\n\n«Жіберу» осы және келесі хабарламаларды (соңғы 8) мына жаққа береді: ${to}. Жауап беру үшін ЖИ пропуск пен мәмілелеріңізді, ал арна иесінің табысы мен соңғы төлемдерін де көре алады.\n\nАдрестер, сілтемелер мен кілттер қиып алынады, ал seed-фраза немесе жабық кілт хабарламаны тоқтатады. Сүзгі бір нәрсені өткізіп алуы мүмкін: құпиясөз бен жеке деректерді жазбаңыз. Мәміле сипаттамасы Overpay-ге сол күйінде жіберіледі.`, // KK: proofread
     provider: { openai: "OpenAI", overpay: "Overpay және оның артындағы ЖИ моделі" }, send: "Жіберу", dont: "Жібермеу", more: "Кім не көреді",
     kept: "Хабарлама ЖИ-ге жіберілген жоқ. Барлығы командалар арқылы қолжетімді:",
     hourly: "Соңғы бір сағатта ассистентке тым көп жаздыңыз. Кейінірек қайталаңыз немесе команданы таңдаңыз: /help",

@@ -53,6 +53,7 @@ Details and every txid are in [What works now](#what-works-now). In short:
 | Overpay AI calls and cost | Live, 16 calls | [overpay-live-runs.json](docs/api-examples/overpay-live-runs.json) |
 | Wallet reconciliation | Live | [reconcile-live.json](docs/api-examples/reconcile-live.json) |
 | Kepil in Telegram with two real accounts: dispute and refund | Live on testnet, deal №2 | [bot screens](docs/media/demo/kepil-deal2-3-refunded.jpg), [Ironwood evidence](docs/api-examples/ironwood/README.md) |
+| AI assistant in the bot; a seed phrase or a key is stopped before any AI call | Live on testnet, 20 Dec | [bot screen](docs/media/demo/assistant-seed-key-stop.jpg): an answer, a seed phrase stopped, and a fake spending key before the fix (cut out, then answered) and after it (stopped) |
 | Renewals, channel sale | Demo mode and tests, not live | `pnpm demo:deal` |
 | Mini App | Registered as the bot's menu button; checked on sample data and in tests; real-device checks not recorded | [docs/miniapp.md](docs/miniapp.md) |
 
@@ -114,6 +115,16 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 
 **The demand around it.** Telegram had about 12.5 million monthly users in Kazakhstan in October 2024 ([Astana Times](https://astanatimes.com/2024/10/telegram-to-open-office-in-kazakhstan/)). The paid-channel tools take a cut or hold the money: Tribute keeps 10% of each payment ([fees](https://wiki.tribute.tg/for-content-creators/fees-limits-currencies)) and asks creators to pass verification ([setup](https://wiki.tribute.tg/for-content-creators/how-to-connect-the-bot)). Telegram's own Stars subscriptions have a fixed 30-day period ([API](https://core.telegram.org/api/subscriptions)); Star rewards are held for 21 days and paid out through Fragment at a value Telegram sets ([creator terms](https://telegram.org/tos/content-creator-rewards?setln=en)). Kazakh cards made 2.31 trillion ₸ of internet and mobile payments abroad in January to September 2026 ([Zakon.kz, citing National Bank data](https://www.zakon.kz/finansy/6538024-kazakhstantsy-sovershili-rekordnoe-chislo-platezhey-za-granitsey-oborot-prevysil-4-trln-tenge.html)), but a card payment can be refused for reasons the bank lists, such as online payments switched off, recurring charges blocked or a Visa country block ([Kaspi Guide](https://guide.kaspi.kz/client/ru/gold/shopping/Internet/q95)).
 
+**What a creator keeps.** Inside a bot, Telegram lets digital goods be paid only in Stars ([Bot Payments](https://core.telegram.org/bots/payments-stars)), and in November 2026 it said in-app card payments for digital services would be barred ([Meduza](https://meduza.io/en/news/2026/11/18/telegram-to-bar-in-app-card-payments-for-digital-services-exempting-vpn-bots-in-authoritarian-countries)). Telegram credits a creator $0.013 per Star, after a hold of up to 21 days ([bot developer terms](https://telegram.org/tos/bot-developers), §6.2.4). Telegram publishes no buyer price; in the mobile apps a Star costs about $0.02 (secondary sources, the same value Telegram gives a Star spent on ads). On those figures:
+
+| Route | Buyer pays | Creator gets | Arrives |
+| --- | --- | --- | --- |
+| Telegram Stars bought in the app | $10.00 (500 Stars) | $6.50, about 65% | after up to 21 days, through Fragment |
+| Tribute | $10.00 | $9.00 (10% fee) | per Tribute's terms |
+| Qaqpa pass | $10.00 in ZEC, plus a 0.0001 ZEC network fee | $10.00, straight to the creator's own wallet | on confirmation, about 75 seconds a block |
+
+A Kepil deal costs 1% of the price. The Stars rule is also Qaqpa's main risk inside Telegram: see [Project Limitations](#7-project-limitations).
+
 **Who it is for.** Telegram channel creators and their paying members, people who buy and sell channels or services, and anyone who received ZEC and has to report it in tenge.
 
 > **An illustrative persona, not a real user.** We wrote this person to sum up who we built for; the name and the quote are made up.
@@ -149,7 +160,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | Renewals, reminders, grace, expiry, partial payments, prepaying several periods | Demo mode and tests | Not run live: it takes days of clock time |
 | Deal terms when the AI is down | **Live**, 20 Dec 16:21 | Overpay rejected every model that afternoon ("upstream_unavailable", nothing charged). The bot read the price and deadline from the text itself, said so, and opened deal №2 (0.01 TAZ). Code: `localTerms` in [packages/core/src/terms.ts](packages/core/src/terms.ts) |
 | Form 910.00 draft (Kazakhstan's half-year simplified declaration) | Tests and sample data | Built by code from the ledger, no AI: lines 001 to 004, the months and the due dates; lines 005 to 010 are left for the person. Web: `/dashboard/esep/form910`; code: [packages/core/src/tax-form.ts](packages/core/src/tax-form.ts) |
-| AI assistant in the bot (plain words: "what deals do I have?", "I want to sell a logo") | Tests; off on the live bot | Its tools only read the asker's own passes and deals or open a screen; every money step still needs a tap. Off unless `OPENAI_API_KEY` or `OVERPAY_ASSISTANT_MODEL` is set; Overpay could not serve models on 20 Dec. Code: [apps/server/src/bot/assistant.ts](apps/server/src/bot/assistant.ts) |
+| AI assistant in the bot (plain words: "what deals do I have?", "I want to sell a logo") | Live on the testnet bot since 20 Dec (OpenAI `gpt-4.1-mini`) | It asks before the first message goes out. A seed phrase, a private key or a token stops the message before any AI call. Its tools only read the asker's own passes and deals or open a screen; every money step still needs a tap. Capped at 20 messages per person per hour. Code: [apps/server/src/bot/assistant.ts](apps/server/src/bot/assistant.ts) |
 | Kepil channel sale with the owner check | Demo mode (`pnpm demo:deal`) and tests | Not run live: it needs a second account that owns a channel |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
 | Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | Tests cover the signature check, each route and other accounts' data; the bot's menu button opens https://qaqpa.vercel.app/tg ([docs/miniapp.md](docs/miniapp.md)) |
@@ -280,7 +291,7 @@ The authors are the three people listed under Team. AI tools are named here as t
 
 - **Claude Code (Anthropic)** coded most of the product: parallel agents wrote the server, bot, web app, tests and docs drafts from the team's spec, and also did code review, design exploration (SVG logo sketches, a Blender render script) and research. The team set the direction, wrote the spec, reviewed the output, tested it and ran it live.
 - **Overpay, model `openai/gpt-5-mini`,** runs inside the product: Esep writes the income explanation, and the deal terms card turns free text into structured terms. Numbers are computed in code; the server checks the model's tax figures and tenge amounts, and the deal's price, channel and deadline, before using them.
-- **OpenAI, model `gpt-4.1-mini`,** answers in the bot's assistant when the operator sets `OPENAI_API_KEY`: it picks a tool or writes a short reply. The bot names the recipient and asks before the first message is sent. What the model receives, and what the filter misses, is in [docs/privacy.md](docs/privacy.md).
+- **OpenAI, model `gpt-4.1-mini`,** answers in the bot's assistant when the operator sets `OPENAI_API_KEY` (on in the live testnet bot since 20 Dec): it picks a tool or writes a short reply. The bot names the recipient and asks before the first message is sent. What the model receives, and what the filter misses, is in [docs/privacy.md](docs/privacy.md).
 
 ## Layout
 

@@ -23,8 +23,8 @@ Owner: none for now (planned for Dameli, unassigned on Dec 19, 21:15 because she
 | Regime id | Who | Rate | Limit | Form or filing | Source |
 | --- | --- | --- | --- | --- | --- |
 | `self_employed` | Individual on the 2026 self-employed regime: no ИП registration, and the activity must be on the approved list | 4% of income (taxes and contributions together) | 300 MRP a month = **1,297,500 ₸** (MRP 2026 = 4,325 ₸) | Through the regime's app or bank (**UNVERIFIED** for crypto income) | [Kaspi Guide, updated 1 Jan 2026](https://guide.kaspi.kz/partner/ru/tax/code/q4563) |
-| `ip_910` | Sole proprietor (ИП) on the simplified declaration | 4% by default; the local council (маслихат) may set 2–6%, so it's editable | 600,000 MRP a year ≈ 2.595 bn ₸ | ФНО 910.00, twice a year (half-years) | [finance.kz 2026 guide](https://finance.kz/articles/uproshchyonnaya-deklaratsiya-kazakhstan-2026) (undated) |
-| `ledger_only` | Anyone who just wants the ledger | — | — | — | — |
+| `simplified` | Sole proprietor (ИП) on the simplified declaration | 4% by default; the local council (маслихат) may set 2–6%, so it's editable | 600,000 MRP a year ≈ 2.595 bn ₸ | ФНО 910.00, twice a year (half-years) | [finance.kz 2026 guide](https://finance.kz/articles/uproshchyonnaya-deklaratsiya-kazakhstan-2026) (undated) |
+| `general` | Ledger only: anyone who just wants the ledger, no tax computed | — | — | — | — |
 
 **Fixed notes, shown with every report:**
 - There is no official guidance on how an ИП records income received in crypto. A tax expert calls it a "правовой вакуум" (legal vacuum) ([DigitalBusiness, 15 Apr 2026](https://digitalbusiness.kz/2026-04-15/oplata-tovarov-i-uslug-v-kripte-priznana-nezakonnoy-v-kazahstane/)).
@@ -36,10 +36,10 @@ Owner: none for now (planned for Dameli, unassigned on Dec 19, 21:15 because she
 ```ts
 // all amounts in tiyn (1 ₸ = 100 tiyn); receipts = final (≥ 3 conf) receipts in the period
 const base = sum(receipts.map(r => r.value_tiyn)) + (includeOther ? sum(other.map(r => r.value_tiyn)) : 0);
-const rate = regime === 'self_employed' ? 0.04 : regime === 'ip_910' ? settings.ip910Rate /* 0.04 */ : 0;
+const rate = regime === 'self_employed' ? 0.04 : regime === 'simplified' ? settings.ip910Rate /* 0.04 */ : 0;
 const tax = Math.round(base * rate);            // tiyn, rounded half-up to the tiyn; display rounds to whole ₸
 flags: per calendar month in the period, if self_employed and monthBase > 300 * MRP * 100 → 'self_employed_limit_exceeded'
-       if ip_910 and yearToDate > 600_000 * MRP * 100 → 'ip910_limit_exceeded'
+       if simplified and yearToDate > 600_000 * MRP * 100 → 'ip910_limit_exceeded'
        if any receipt has rate.stale → 'stale_rate'
        if network === 'testnet' → 'testnet_valuation'
 ```

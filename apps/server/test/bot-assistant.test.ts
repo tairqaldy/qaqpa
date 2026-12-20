@@ -51,7 +51,7 @@ describe("before anything goes to the model", () => {
 
   it("names OpenAI when OpenAI answers, in all three languages", async () => {
     k.ctx.assistantAi = k.ctx.ai;
-    for (const [langCode, words] of [["ru", "текст уйдёт в OpenAI"], ["en", "the text goes to OpenAI"], ["kk", "жіберіледі: OpenAI"]] as const) {
+    for (const [langCode, words] of [["ru", "последние 8) в OpenAI"], ["en", "the last 8) to OpenAI"], ["kk", "мына жаққа береді: OpenAI"]] as const) {
       await rawText(k.ctx, { ...SELLER, langCode, text: "hello" });
       expect(last("777").text).toContain(words);
     }
