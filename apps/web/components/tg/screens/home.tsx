@@ -219,30 +219,28 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                       )}
                     </span>
                   }
-                  title={
-                    // Up to two lines, then "…": one line cut "code review of a small PR" to "code review of a…", and the
-                    // row said too little (team feedback, 20 Dec).
-                    <span className="line-clamp-2 whitespace-normal">{d.what.charAt(0).toUpperCase() + d.what.slice(1)}</span>
-                  }
-                  // "Kepil #id" under the amount: it tells rows with the same title apart, so it never truncates.
-                  trailing={
-                    <span className="grid justify-items-end gap-0.5">
-                      <Money zec={d.price.zec} size="sm" className="text-ink" />
-                      <span className="text-small text-ink-2 tabular-nums">{t("home.dealTitle", { id: d.id })}</span>
-                    </span>
-                  }
-                  // Chip on its own line, the role (and "Needs you") under it, so neither is ever clipped.
+                  // The whole name, on as many lines as it needs (a deal's text is 200 characters at most): the row must say
+                  // what the deal is about without opening it. `wrap-anywhere`: a long @username breaks instead of being cut.
+                  title={<span className="block whitespace-normal wrap-anywhere">{d.what.charAt(0).toUpperCase() + d.what.slice(1)}</span>}
+                  // The amount and "Kepil #id" sit under the name, not beside it, so the name has the row's full width.
+                  // Both lines wrap on a narrow row: the chip, the role, "Needs you" and the amount are never clipped.
                   subtitle={
-                    <span className="grid min-w-0 justify-items-start gap-0.5">
-                      <StatusChip kind="deal" status={d.status} role={d.role} className={ROW_CHIP} />
-                      <span className="text-small text-ink-2">
-                        {t(d.role === "seller" ? "deal.sell" : "deal.buy")}
-                        {d.needsYou && (
-                          <>
-                            {" · "}
-                            <span className="font-medium text-ink">{t("home.needsYou")}</span>
-                          </>
-                        )}
+                    <span className="grid min-w-0 flex-1 gap-1">
+                      <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <StatusChip kind="deal" status={d.status} role={d.role} className={ROW_CHIP} />
+                        <Money zec={d.price.zec} size="sm" className="text-ink" />
+                      </span>
+                      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                        <span>
+                          {t(d.role === "seller" ? "deal.sell" : "deal.buy")}
+                          {d.needsYou && (
+                            <>
+                              {" · "}
+                              <span className="font-medium text-ink">{t("home.needsYou")}</span>
+                            </>
+                          )}
+                        </span>
+                        <span className="tabular-nums">{t("home.dealTitle", { id: d.id })}</span>
                       </span>
                     </span>
                   }
