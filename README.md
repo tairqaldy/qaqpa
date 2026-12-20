@@ -176,7 +176,7 @@ pnpm lint:web     # ESLint on the web app
 pnpm verify       # re-check the live testnet transactions on two explorers (needs internet)
 ```
 
-**Expected results:** at commit c2b3c56, 787 core and server tests in 45 files and 48 web tests in 4 files pass, the type checks report no errors, and `pnpm verify` ends with "7 of 7 transactions pass". The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. Both jobs passed at c2b3c56.
+**Expected results:** at commit a1a7eef, 981 core and server tests in 59 files and 366 web tests in 21 files pass (1347 in all), the type checks report no errors, and `pnpm verify` ends with "7 of 7 transactions pass". The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. Both jobs passed at a1a7eef.
 
 **On testnet by hand.** Get TAZ from the [faucet](https://faucet.testnet.valargroup.dev) into a testnet wallet such as Zingo, set up the two wallets and the bot ([docs/deploy.md](docs/deploy.md)), then pay a pass from its join link or from `/start`. Every live run so far is listed in [What works now](#what-works-now).
 
