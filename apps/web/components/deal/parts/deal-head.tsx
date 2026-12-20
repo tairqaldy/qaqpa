@@ -23,7 +23,7 @@ import { states } from "@/lib/i18n/flow/states";
 import { cn } from "@/lib/utils";
 
 export interface DealHeadProps {
-  deal: Pick<DealDTO, "id" | "role" | "status" | "terms"> & Partial<Pick<DealDTO, "payTo" | "price" | "funded" | "payout" | "timeline">>;
+  deal: Pick<DealDTO, "id" | "role" | "status" | "terms"> & Partial<Pick<DealDTO, "payTo" | "price" | "funded" | "payout" | "timeline" | "asset">>;
   /** The chip's key, from deriveDeal (view.key). Left out, it is worked out from the deal (statusView rules). */
   statusKey?: DealStatusKey;
   /** The card below shows this side's gold amount (Released for the seller, Refunded for the buyer): the chip
