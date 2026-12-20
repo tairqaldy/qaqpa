@@ -38,7 +38,7 @@ const practiceOff = defineDict({
   en: { body: "This server isn't selling the practice pass right now. Ask the channel for its join link." },
   ru: { body: "Этот сервер сейчас не продаёт учебный пропуск. Попросите у канала ссылку для вступления." },
   // KK: proofread
-  kk: { body: "Бұл сервер қазір сынақ рұқсатнамасын сатпайды. Арнадан кіру сілтемесін сұраңыз." },
+  kk: { body: "Бұл сервер қазір оқу рұқсатнамасын сатпайды. Арнадан кіру сілтемесін сұраңыз." },
 });
 
 const LINKS = [

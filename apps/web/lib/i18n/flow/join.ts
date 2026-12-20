@@ -77,7 +77,7 @@ export const joinCopy = defineDict({
   kk: {
     meta: { title: "Рұқсатнама алу" },
     label: "Жабық арнаға рұқсатнама",
-    practiceTitle: "Сынақ рұқсатнамасы",
+    practiceTitle: "Оқу рұқсатнамасы",
     card: "Бағасы және не кіреді",
     price: {
       per: "{period}",
