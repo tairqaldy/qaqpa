@@ -5,6 +5,7 @@ import { createFakeOverpay, MAX_TOKENS, type AiCompletionWithUsage, type AiReque
 import type { AiCompletion } from "../src/ports.ts";
 import { all, run } from "../src/db.ts";
 import { AppError } from "../src/common.ts";
+import { BIP39_EN } from "../src/bip39-en.ts";
 
 const good = (over: Record<string, unknown> = {}) => JSON.stringify({
   kind: "tg_channel", asset_ref: "@demo_channel", what: "Channel @demo_channel transferred to the buyer", price_zec: "0.05",
@@ -259,3 +260,69 @@ describe("deal terms: tokens and AI cost per deal", () => {
   });
 });
 
+
+// Made-up phrases from the word list, no checksum, no wallet behind them.
+const WORDS = [...BIP39_EN];
+const phrase = (n: number, from: number) => Array.from({ length: n }, (_, i) => WORDS[(from + i * 89) % WORDS.length]!);
+
+describe("a seed phrase in a deal's description", () => {
+  for (const n of [12, 18, 24]) {
+    it(`stops ${n} words in any case, separator or line break, with no AI call and no record`, async () => {
+      const k = makeTestKit();
+      let calls = 0;
+      k.ctx.ai.complete = async () => { calls++; throw new AppError("unavailable", "down"); };
+      for (let from = 0; from < 2048; from += 211) {
+        const p = phrase(n, from);
+        for (const s of [
+          p.join(" "), p.join(" ").toUpperCase(), p.map((w, i) => (i % 2 ? w.toUpperCase() : w)).join(" "), p.join("\n"), p.join("\r\n"), p.join("\n\n"),
+          p.join("\t"), p.join(", "), p.join("-"), p.join(" / "), p.join("; "), p.map((w, i) => `${i + 1}. ${w}`).join("\n"),
+        ]) {
+          for (const text of [s, `${TEXT}\n${s}`, `${s}\n${TEXT}`]) {
+            await expect(ask(k, text), text).rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("seed phrase") });
+          }
+        }
+      }
+      expect(calls).toBe(0);
+      expect(all(k.ctx.db, "SELECT * FROM ai_runs")).toEqual([]);
+    });
+  }
+
+  it("stops a phrase that starts before the 1000-character cut or lies after it", async () => {
+    const k = makeTestKit();
+    let calls = 0;
+    k.ctx.ai.complete = async () => { calls++; throw new AppError("unavailable", "down"); };
+    for (const at of [960, 1500]) {
+      const text = `${TEXT} `.repeat(40).slice(0, at) + " " + phrase(12, 5).join(" ");
+      await expect(ask(k, text)).rejects.toMatchObject({ code: "invalid" });
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("warns in the person's language and says it does not recognise every phrase", async () => {
+    const k = makeTestKit();
+    for (const [lang, words] of [["ru", ["не ушло", "не всегда"]], ["en", ["none of it was sent", "not recognise every"]], ["kk", ["жіберілген жоқ", "әрқашан тани бермеймін"]]] as const) {
+      const e = await ask(k, phrase(12, 1).join(" "), lang).catch((x: AppError) => x) as AppError;
+      for (const w of words) expect(e.message).toContain(w);
+    }
+  });
+
+  it("lets ordinary descriptions through", async () => {
+    for (const text of [
+      TEXT,
+      "I design a logo, three options and two rounds of changes, source files included, for 0.05 ZEC by tomorrow 20:00",
+      "Sell my channel @demo_channel about travel, food and music, 1200 members, for 0.05 ZEC, handover in 3 days",
+      "I will write ten short articles about coffee, sport, art and science for your blog, 0.05 ZEC, delivered in 5 days",
+      "Video edit, photo edit, voice over, music and sound design for a one minute clip, 0.05 ZEC by 20:00",
+      "Website: home page, shop page, contact form, mobile version, dark theme, basic SEO. 0.05 ZEC, in 7 days",
+      "Продаю канал @demo_channel про дизайн, 1200 подписчиков, за 0,05 ZEC, передача завтра до 20:00",
+      "Логотип, визитка и баннер для кофейни, исходники в Figma, 0.05 ZEC, за 3 дня",
+      "Кофеханаға логотип пен баннер жасаймын, 0.05 ZEC, 3 күн ішінде",
+      "prodam kanal pro dizayn i remont, 0.05 ZEC, peredacha zavtra do 20:00",
+    ]) {
+      const k = makeTestKit();
+      k.ai.answers.push(good());
+      await ask(k, text);
+      expect(all(k.ctx.db, "SELECT * FROM ai_runs"), text).toHaveLength(1);
+    }
+  });
+});
