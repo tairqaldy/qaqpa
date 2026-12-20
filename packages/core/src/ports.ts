@@ -130,7 +130,7 @@ export interface AiCompletion { text: string; chargedCents: number; model: strin
 export interface OverpayPort {
   readonly simulated: boolean;
   /** One inference call. `system` + `user` messages; returns the raw text (JSON when asked). */
-  complete(p: { system: string; user: string; maxCents: number; kind: "esep" | "deal_terms" | "dispute_summary" }): Promise<AiCompletion>;
+  complete(p: { system: string; user: string; maxCents: number; kind: "esep" | "deal_terms" | "dispute_summary" | "assistant" }): Promise<AiCompletion>;
   /** Remaining Overpay credit in cents, or null if unknown. */
   creditCents(): Promise<number | null>;
 }

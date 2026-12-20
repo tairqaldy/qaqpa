@@ -24,10 +24,38 @@ export interface AiUsage {
 }
 
 /** What createOverpay returns: AiCompletion plus the tokens. ports.ts keeps AiCompletion small; read it with usageOf(). */
-export type AiCompletionWithUsage = AiCompletion & { usage?: AiUsage };
+export type AiCompletionWithUsage = AiCompletion & { usage?: AiUsage; toolCalls?: AiToolCall[] };
 
 /** One AI request; `maxTokens` overrides the per-kind cap (esep.ts asks for more after a cut-off answer). */
-export type AiRequest = Parameters<OverpayPort["complete"]>[0] & { maxTokens?: number };
+export type AiRequest = Parameters<OverpayPort["complete"]>[0] & {
+  maxTokens?: number;
+  /** Another model of the same listing than OVERPAY_MODEL (the assistant's smaller one). */
+  model?: string;
+  /** Earlier turns, between the system and the user message. */
+  history?: AiTurn[];
+  /** Functions the model may call; read the calls with toolCallsOf(). */
+  tools?: AiTool[];
+};
+export interface AiTurn { role: "user" | "assistant"; content: string }
+export interface AiTool { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }
+export interface AiToolCall { name: string; args: Record<string, unknown> }
+
+/** The listing's delivered `tool_calls` ([{ function: { name, arguments: "<json>" } }]); anything malformed is left out. */
+export function parseToolCalls(raw: unknown): AiToolCall[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AiToolCall[] = [];
+  for (const c of raw as { name?: unknown; arguments?: unknown; input?: unknown; function?: { name?: unknown; arguments?: unknown } }[]) {
+    const name = c?.function?.name ?? c?.name;
+    let args = c?.function?.arguments ?? c?.arguments ?? c?.input ?? {};
+    if (typeof args === "string") { try { args = JSON.parse(args || "{}") as object; } catch { continue; } }
+    if (typeof name === "string" && args && typeof args === "object" && !Array.isArray(args)) out.push({ name, args: args as Record<string, unknown> });
+  }
+  return out;
+}
+
+export function toolCallsOf(out: AiCompletion): AiToolCall[] {
+  return (out as AiCompletionWithUsage).toolCalls ?? [];
+}
 
 export function usageOf(out: AiCompletion): AiUsage | null {
   return (out as AiCompletionWithUsage).usage ?? null;
@@ -71,7 +99,7 @@ export function parseUsage(raw: unknown, maxTokens: number | null): AiUsage | un
 // authorization is refused with authorization_too_low, so keep MAX_TOKENS × rate under OVERPAY_MAX_CENTS_PER_CALL.
 // Live runs used ~2,400 (Esep) and ~1,400 (terms card); the first terms card was cut off at 1500, and the first
 // Esep run probably at 900 (its answer was not logged).
-export const MAX_TOKENS: Record<string, number> = { esep: 8000, deal_terms: 4000, dispute_summary: 2500 };
+export const MAX_TOKENS: Record<string, number> = { esep: 8000, deal_terms: 4000, dispute_summary: 2500, assistant: 800 };
 const MAX_TOKENS_CEILING = 16_000;
 
 /** What a paid order said about the key: Core balance and the developer key's spend allowance. UNVERIFIED field names
@@ -133,9 +161,10 @@ export function createOverpay(opts: {
       listingId: AI_INFERENCE_LISTING,
       buyerNote: {
         ...(opts.noteExtra ?? {}),
-        model: opts.model,
-        messages: [{ role: "system", content: p.system }, { role: "user", content: p.user }],
+        model: p.model ?? opts.model,
+        messages: [{ role: "system", content: p.system }, ...(p.history ?? []), { role: "user", content: p.user }],
         max_tokens: maxTokens,
+        ...(p.tools?.length ? { tools: p.tools, tool_choice: "auto" } : {}),
       },
       authorizationCents: cents,
     });
@@ -163,14 +192,18 @@ export function createOverpay(opts: {
             ({ result, hold } = await once(p, Math.ceil(need), maxTokens));
           }
         }
+        // A turn that only calls tools may come without text.
+        const toolCalls = p.tools?.length ? parseToolCalls(result?.tool_calls) : [];
+        if (result && toolCalls.length && typeof result.description !== "string") result.description = "";
         if (!result || result.error || typeof result.description !== "string") throw new AppError("unavailable", "AI request was refused");
         // charged_cents is fractional; keep 4 decimals so tiny calls don't round to 0.
         const charged = Number(result.charged_cents ?? hold ?? cap);
         const out: AiCompletionWithUsage = {
-          text: result.description,
+          text: result.description as string,
           chargedCents: Number.isFinite(charged) ? Math.max(0, Math.round(charged * 10000) / 10000) : cap,
-          model: typeof result.model === "string" ? result.model : opts.model,
+          model: typeof result.model === "string" ? result.model : (p.model ?? opts.model),
           simulated: false,
+          ...(toolCalls.length ? { toolCalls } : {}),
         };
         const usage = parseUsage(result.usage, maxTokens);
         if (usage) out.usage = usage;

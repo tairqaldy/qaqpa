@@ -21,7 +21,7 @@ export class ScriptedAi implements OverpayPort {
   readonly simulated = true;
   answers: string[] = [];
   prompts: { system: string; user: string; kind: string }[] = [];
-  async complete(p: { system: string; user: string; maxCents: number; kind: "esep" | "deal_terms" | "dispute_summary" }): Promise<AiCompletion> {
+  async complete(p: { system: string; user: string; maxCents: number; kind: "esep" | "deal_terms" | "dispute_summary" | "assistant" }): Promise<AiCompletion> {
     this.prompts.push({ system: p.system, user: p.user, kind: p.kind });
     return { text: this.answers.shift() ?? "{}", chargedCents: 1, model: "scripted", simulated: true };
   }
