@@ -41,6 +41,7 @@ describe("fixtures (api-contract §3)", () => {
   it("load the dashboard data", () => {
     expect(mock.getLedger()).toHaveLength(10);
     expect(mock.getSummary().month).toBe("2026-12");
+    expect(mock.getSummary("2026-11")).toMatchObject({ month: "2026-11", revenue: { zat: "0", kzt: "0.00" }, newMembers: 0 });
     expect(mock.getHealth().network).toBe("testnet");
   });
   it("keep balances out of the public health shape (docs/api-examples/health.json)", () => {
