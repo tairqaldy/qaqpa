@@ -7,7 +7,9 @@ export type TgScreen =
   | { kind: "home" }
   | { kind: "pass"; number: number }
   | { kind: "deal"; id: number }
-  | { kind: "creator" };
+  | { kind: "creator" }
+  /** "Get started": the three /start steps (wallet, test coins, a practice payment) inside the Mini App. */
+  | { kind: "start" };
 
 export type TgSheet =
   | { kind: "settings" }
@@ -89,15 +91,16 @@ export function navReducer(state: NavState, action: NavAction): NavState {
   }
 }
 
-const START = /^(p_\d{1,12}|d_\d{1,12}|creator)$/;
+const START = /^(p_\d{1,12}|d_\d{1,12}|creator|start)$/;
 
 /**
  * Telegram's signed start_param (or ?open=): "p_1042" → pass 1042, "d_7" → Kepil #7, "creator" → the creator
- * screen. Anything else → null.
+ * screen, "start" → Get started. Anything else → null.
  */
 export function parseStartParam(value: string | null | undefined): TgScreen | null {
   if (!value || !START.test(value)) return null;
   if (value === "creator") return { kind: "creator" };
+  if (value === "start") return { kind: "start" };
   const n = Number(value.slice(2));
   if (!Number.isSafeInteger(n) || n <= 0) return null;
   return value.startsWith("p_") ? { kind: "pass", number: n } : { kind: "deal", id: n };

@@ -50,7 +50,7 @@ import { mainButtonColors, secondaryButtonColors } from "@/lib/tg/theme";
 import type { TgMeDTO } from "@/lib/tg/types";
 import { DEMO_BOT_USERNAME, TgProvider, useTelegram } from "@/lib/tg/use-telegram";
 import { cn } from "@/lib/utils";
-import { CreatorContainer, DealContainer, HomeContainer, IntroContainer, PassContainer } from "./containers";
+import { CreatorContainer, DealContainer, HomeContainer, IntroContainer, PassContainer, StartContainer } from "./containers";
 import { FakeBottomBar, FakeConfirm, FakeHeader } from "./parts/fake-chrome";
 import { PageMainBar } from "./parts/page-button";
 import { CreatorSkeleton, DetailSkeleton, HomeSkeleton } from "./parts/tg-skeletons";
@@ -350,6 +350,8 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
     body = <PassContainer number={top.number} />;
   } else if (top.kind === "deal") {
     body = <DealContainer id={top.id} />;
+  } else if (top.kind === "start") {
+    body = <StartContainer />;
   } else {
     body = <CreatorContainer />;
   }

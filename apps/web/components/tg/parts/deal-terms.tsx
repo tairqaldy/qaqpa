@@ -22,18 +22,22 @@ function Row({ label, children, stack = false }: { label: string; children: Reac
   );
 }
 
-export function DealTerms({ deal, now }: { deal: TgDealDetailDTO; now: number }) {
+export function DealTerms({ deal, now, title }: { deal: TgDealDetailDTO; now: number; title?: string }) {
   const t = useT(tg);
   const date = (iso: string) => clockDateTime(iso, t.lang, now);
+  const sameAsTitle = title !== undefined && title.trim().toLowerCase() === deal.terms.what.trim().toLowerCase();
   return (
     <section aria-labelledby="tg-terms" className="grid min-w-0 gap-2">
       <h2 id="tg-terms" className="px-1 text-label tracking-[0.02em] text-ink-2">
         {t("deal.terms.title")}
       </h2>
       <dl className="surface grid min-w-0 divide-y divide-stroke overflow-hidden rounded-card">
-        <Row label={t("deal.terms.what")} stack>
-          <span className="text-pretty">{deal.terms.what}</span>
-        </Row>
+        {/* the screen title already is this text; show the row only when it adds something */}
+        {!sameAsTitle && (
+          <Row label={t("deal.terms.what")} stack>
+            <span className="text-pretty">{deal.terms.what}</span>
+          </Row>
+        )}
         <Row label={t("deal.terms.price")}>
           <span className="inline-grid justify-items-end gap-0.5">
             <Money zec={deal.price.zec} size="md" />

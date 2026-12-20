@@ -160,7 +160,7 @@ export function PassScreen({ pass, now, justIn, onInvite, onRenew, onForget, onF
           <p className="px-1 text-small text-pretty text-ink-2">{t("pass.inviteNote")}</p>
           {!pass.lifetime && (
             <>
-              <Button variant="ghost" size="lg" className="mt-1" onClick={onRenew}>
+              <Button variant="secondary" size="lg" className="mt-1" onClick={onRenew}>
                 {t("pass.renew")}
                 <ArrowUpRight aria-hidden className="size-4" />
               </Button>

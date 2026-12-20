@@ -50,7 +50,10 @@ describe("welcome", () => {
     (k.ctx.cfg as { PUBLIC_BASE_URL: string }).PUBLIC_BASE_URL = "https://qaqpa.example";
     try {
       await handleStart(k.ctx, { ...U, param: "" });
-      expect(lastSend()!.buttons!.at(-1)).toEqual([{ text: expect.any(String), webApp: "https://qaqpa.example/tg" }]);
+      expect(lastSend()!.buttons!.at(-1)).toEqual([
+        { text: expect.any(String), webApp: "https://qaqpa.example/tg?open=start" },
+        { text: expect.any(String), webApp: "https://qaqpa.example/tg" },
+      ]);
     } finally {
       (k.ctx.cfg as { PUBLIC_BASE_URL: string }).PUBLIC_BASE_URL = base;
     }

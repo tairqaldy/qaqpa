@@ -356,7 +356,12 @@ function mainMenu(ctx: Ctx, lang: Lang): TgButton[][] {
     [btn(t(lang, "btn.esep"), "w:esep"), btn(t(lang, "btn.how"), "w:how")],
   ];
   const base = ctx.cfg.PUBLIC_BASE_URL;
-  if (base.startsWith("https://")) rows.push([{ text: t(lang, "btn.open_app"), webApp: `${base}/tg` }]);
+  // Mini App buttons need https. "Get a wallet" opens its three-step walkthrough (?open=start, lib/tg/nav.ts).
+  if (base.startsWith("https://"))
+    rows.push([
+      { text: t(lang, "btn.wallet_start"), webApp: `${base}/tg?open=start` },
+      { text: t(lang, "btn.open_app"), webApp: `${base}/tg` },
+    ]);
   return rows;
 }
 

@@ -6,7 +6,7 @@
 // inside its own card; an account with nothing linked (and not the creator) gets the "not linked yet" state.
 // Pure: props in, UI out.
 
-import { ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Settings, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Settings, ShieldCheck, Wallet } from "lucide-react";
 import { Money } from "@/components/primitives/money";
 import { useCoinUnit } from "@/components/primitives/network";
 import { StatusChip } from "@/components/primitives/status-chip";
@@ -31,7 +31,7 @@ export interface HomeScreenProps {
   onCreator: () => void;
   onEsep: () => void;
   onBot: () => void;
-  /** The site's /start (a testnet wallet), for the empty account's first step. */
+  /** "Get started" in the Mini App (wallet, test coins, a practice payment): the guide's first step and a card below. */
   onWallet?: () => void;
   /** The creator's own numbers (null for others, or still loading): they drive the set-up checklist. */
   creator?: TgCreatorDTO | null;
@@ -112,14 +112,12 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
       <header className="flex min-w-0 items-start justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <h1 className="text-h2 text-ink">{t("home.hi", { name: me.user.firstName })}</h1>
-          <p className="flex flex-wrap items-center gap-x-2 text-small text-ink-2">
-            {t("home.lead")}
-            {me.testnet && (
-              <span className="inline-flex h-5 items-center rounded-full border border-stroke-strong px-2 text-[0.6875rem] font-medium text-ink-2">
-                {t("home.testnet")}
-              </span>
-            )}
-          </p>
+          <p className="text-small text-ink-2">{t("home.lead")}</p>
+          {me.testnet && (
+            <span className="mt-1.5 inline-flex h-5 w-fit items-center rounded-full border border-stroke-strong px-2 text-[0.6875rem] font-medium text-ink-2">
+              {t("home.testnet")}
+            </span>
+          )}
         </div>
         {gear}
       </header>
@@ -150,7 +148,7 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                   {go && (
                     <button type="button" onClick={go} className="mt-1 inline-flex w-fit items-center gap-1 rounded-control text-small font-medium text-ink underline underline-offset-4">
                       {t("home.guide1Cta")}
-                      <ArrowUpRight aria-hidden className="size-3.5" />
+                      <ArrowRight aria-hidden className="size-3.5" />
                     </button>
                   )}
                 </span>
@@ -223,11 +221,8 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                   }
                   title={
                     // Up to two lines, then "…": one line cut "code review of a small PR" to "code review of a…", and the
-                    // row said too little (team feedback, 20 Dec). `relative` keeps the sr-only "Needs you" inside the clamp.
-                    <span className="relative line-clamp-2 whitespace-normal">
-                      {d.what.charAt(0).toUpperCase() + d.what.slice(1)}
-                      {d.needsYou && <span className="sr-only">. {t("home.needsYou")}</span>}
-                    </span>
+                    // row said too little (team feedback, 20 Dec).
+                    <span className="line-clamp-2 whitespace-normal">{d.what.charAt(0).toUpperCase() + d.what.slice(1)}</span>
                   }
                   // "Kepil #id" under the amount: it tells rows with the same title apart, so it never truncates.
                   trailing={
@@ -236,12 +231,19 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                       <span className="text-small text-ink-2 tabular-nums">{t("home.dealTitle", { id: d.id })}</span>
                     </span>
                   }
-                  // One 20 px line that wraps and clips: "You buy" shows whole when it fits next to the chip, else not
-                  // at all (never "Y…"); the deal screen says it again.
+                  // Chip on its own line, the role (and "Needs you") under it, so neither is ever clipped.
                   subtitle={
-                    <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-2 overflow-hidden">
+                    <span className="grid min-w-0 justify-items-start gap-0.5">
                       <StatusChip kind="deal" status={d.status} role={d.role} className={ROW_CHIP} />
-                      <span className="whitespace-nowrap">{t(d.role === "seller" ? "deal.sell" : "deal.buy")}</span>
+                      <span className="text-small text-ink-2">
+                        {t(d.role === "seller" ? "deal.sell" : "deal.buy")}
+                        {d.needsYou && (
+                          <>
+                            {" · "}
+                            <span className="font-medium text-ink">{t("home.needsYou")}</span>
+                          </>
+                        )}
+                      </span>
                     </span>
                   }
                 />
@@ -249,6 +251,11 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
             )}
           </ListGroup>
         </>
+      )}
+
+      {/* The empty account has the same walkthrough as step 1 of its guide above. */}
+      {!notLinked && onWallet && (
+        <LinkCard onClick={onWallet} icon={<Wallet strokeWidth={1.75} />} title={t("home.startTitle")} body={t("home.startBody")} />
       )}
 
       <LinkCard

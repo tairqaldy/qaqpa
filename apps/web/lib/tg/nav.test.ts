@@ -48,6 +48,8 @@ describe("parseStartParam", () => {
     expect(parseStartParam("p_1042")).toEqual({ kind: "pass", number: 1042 });
     expect(parseStartParam("d_7")).toEqual({ kind: "deal", id: 7 });
     expect(parseStartParam("creator")).toEqual({ kind: "creator" });
+    expect(parseStartParam("start")).toEqual({ kind: "start" });
+    expect(initialNav({ open: "start", introSeen: false }).stack).toEqual([{ kind: "home" }, { kind: "start" }]);
   });
 
   it("refuses anything else", () => {

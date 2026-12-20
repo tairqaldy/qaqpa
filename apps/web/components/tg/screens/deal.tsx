@@ -133,7 +133,7 @@ export function DealScreen({ deal, now, network, onDecline, onOpenBot, onCopyAdd
     <div className="grid min-w-0 gap-6">
       <ScreenHead
         eyebrow={`${t("deal.title", { id: deal.id })} · ${t(deal.role === "seller" ? "deal.sell" : "deal.buy")}`}
-        title={<span className="line-clamp-2 text-pretty">{deal.terms.what}</span>}
+        title={<span className="text-pretty">{deal.terms.what}</span>}
         meta={<StatusChip kind="deal" status={key} role={deal.role} />}
       />
 
@@ -152,7 +152,7 @@ export function DealScreen({ deal, now, network, onDecline, onOpenBot, onCopyAdd
 
       {deal.asset && <DealAsset asset={deal.asset} />}
 
-      <DealTerms deal={deal} now={now} />
+      <DealTerms deal={deal} now={now} title={deal.terms.what} />
 
       {payout && (
         <section aria-labelledby="tg-payout" className="grid gap-2">

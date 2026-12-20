@@ -29,6 +29,7 @@ import { DealScreen } from "./screens/deal";
 import { HomeScreen } from "./screens/home";
 import { IntroScreen } from "./screens/intro";
 import { PassScreen } from "./screens/pass";
+import { StartScreen } from "./screens/start";
 import { StateScreen } from "./screens/session";
 import { DeclineSheet } from "./sheets/decline";
 import { DeliveredSheet } from "./sheets/delivered";
@@ -165,7 +166,7 @@ export function HomeContainer() {
       onCreator={() => s.push({ kind: "creator" })}
       onEsep={() => openWeb(me.links.esep)}
       onBot={() => openTelegram(me.bot.url)}
-      onWallet={() => openWeb("/start")}
+      onWallet={() => s.push({ kind: "start" })}
       creator={data.creator}
       linkShared={linkShared}
       onSetupStep={(id: SetupStepId) => {
@@ -179,6 +180,19 @@ export function HomeContainer() {
 }
 
 // ---------- pass
+
+/** "Get started" (screens/start.tsx): links open through Telegram so the Mini App stays underneath. */
+export function StartContainer() {
+  const s = useShell();
+  const { openWeb, openTelegram } = useTelegram();
+  useChrome("start", NO_CHROME);
+  return (
+    <StartScreen
+      onOpenLink={(url) => (/^https:\/\/t\.me\//.test(url) ? openTelegram(url) : openWeb(url))}
+      onDone={() => s.back()}
+    />
+  );
+}
 
 export function PassContainer({ number }: { number: number }) {
   const t = useT(tg);

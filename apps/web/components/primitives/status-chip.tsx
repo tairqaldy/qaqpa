@@ -165,7 +165,7 @@ export function StatusChip(props: Props) {
         <motion.span
           key={`${tone}:${text}`}
           aria-hidden
-          className="inline-flex items-center gap-1.5 [&>svg]:size-3.5 [&>svg]:shrink-0"
+          className="inline-flex items-center gap-2 [&>svg]:size-3.5 [&>svg]:shrink-0"
           initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0, transition: { duration: ms, ease: EASE } }}
           exit={{ opacity: 0, transition: { duration: ms, ease: EASE } }}
