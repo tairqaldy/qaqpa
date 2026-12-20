@@ -183,12 +183,12 @@ describe("deal terms: tokens and AI cost per deal", () => {
     });
   });
 
-  it("a failure on the second call still records the first call's cost, then passes the error on", async () => {
+  it("a failure on the second call still records the first call's cost, then reads the terms without the AI", async () => {
     const k = makeTestKit();
     let n = 0;
     const paid = paidAi([{ text: "", completion: 4000 }]).port;
     k.ctx.ai = { ...paid, async complete(r: AiRequest) { if (++n === 2) throw new AppError("unavailable", "AI is unavailable"); return paid.complete(r); } };
-    await expect(ask(k)).rejects.toThrow("AI is unavailable");
+    expect(await ask(k)).toMatchObject({ offline: true, priceZat: 5_000_000, aiRunId: 0 });
     const rows = all<{ cost_cents: number; ok: number; output_json: string }>(k.ctx.db, "SELECT cost_cents, ok, output_json FROM ai_runs");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ cost_cents: 0.335, ok: 0 });
@@ -197,8 +197,52 @@ describe("deal terms: tokens and AI cost per deal", () => {
     // A failure on the first call costs nothing and records nothing.
     const k2 = makeTestKit();
     k2.ctx.ai = { ...paid, async complete() { throw new Error("socket hang up"); } };
-    await expect(ask(k2)).rejects.toThrow("AI is unavailable");
+    expect((await ask(k2)).offline).toBe(true);
     expect(all(k2.ctx.db, "SELECT id FROM ai_runs")).toHaveLength(0);
+  });
+
+  describe("without the AI (Overpay down)", () => {
+    const down = (k: ReturnType<typeof makeTestKit>) => { k.ctx.ai = { ...k.ctx.ai, simulated: false, async complete() { throw new AppError("unavailable", "AI request did not complete"); } }; return k; };
+    const at = (iso: string) => Date.parse(iso) / 1000;
+
+    it("reads a channel sale: @name, price and tomorrow's deadline; records no AI run", async () => {
+      const k = down(makeTestKit()); // now = 2026-12-19 15:00 +05:00
+      const d = await ask(k);
+      expect(d).toMatchObject({ offline: true, kind: "tg_channel", assetRef: "@demo_channel", priceZat: 5_000_000, acceptance: "bot_owner_check", missing: [], aiRunId: 0, costCents: 0 });
+      expect(d.deliverBy).toBe(at("2026-12-20T20:00:00+05:00"));
+      expect(d.what).toBe("I sell @demo_channel");
+      expect(all(k.ctx.db, "SELECT id FROM ai_runs")).toHaveLength(0);
+    });
+
+    it("reads a service with a deadline later today, and does not take 0.01 for a time", async () => {
+      const d = await ask(down(makeTestKit()), "code review of a small Go service for 0.01 ZEC, delivered by 21:00");
+      expect(d).toMatchObject({ kind: "service", what: "code review of a small Go service", priceZat: 1_000_000, acceptance: "buyer_confirms", missing: [] });
+      expect(d.deliverBy).toBe(at("2026-12-19T21:00:00+05:00"));
+    });
+
+    it("reads Russian: a comma price and \"через 3 дня\"", async () => {
+      const d = await ask(down(makeTestKit()), "дизайн логотипа за 0,02 ZEC, через 3 дня", "ru");
+      expect(d).toMatchObject({ kind: "service", what: "дизайн логотипа", priceZat: 2_000_000, missing: [] });
+      expect(d.deliverBy).toBe(at("2026-12-22T15:00:00+05:00"));
+    });
+
+    it("keeps a word ending in к whole, and rolls a passed time to tomorrow", async () => {
+      const d = await ask(down(makeTestKit()), "урок 10:30, 0.01 ZEC", "ru");
+      expect(d.what).toBe("урок");
+      expect(d.deliverBy).toBe(at("2026-12-20T10:30:00+05:00"));
+    });
+
+    it("asks for what it cannot read, with the same checks as the AI path", async () => {
+      const d = await ask(down(makeTestKit()), "logo design, by 16:00");   // no price; 16:00 is under the 4-hour minimum
+      expect(d.priceZat).toBeNull();
+      expect(d.deliverBy).toBeNull();
+      expect(d.missing).toEqual(expect.arrayContaining(["What is the price in ZEC?", expect.stringContaining("By when?")]));
+    });
+
+    it("still refuses when the hourly AI budget is spent", async () => {
+      const k = down(makeTestKit({ AI_MAX_CENTS_PER_HOUR: 0 }));
+      await expect(ask(k)).rejects.toMatchObject({ code: "rate_limited" });
+    });
   });
 
   it("without a link, matches the confirmed draft by its terms; with none, reports zero", async () => {

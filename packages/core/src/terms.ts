@@ -23,6 +23,8 @@ export interface TermsDraft {
   usage: AiUsage | null;
   /** The ai_runs row of this draft; recordDealAiRuns links it to the deal it led to. */
   aiRunId: number;
+  /** The AI could not be reached, so the terms were read from the text without it (localTerms); the user checks the card. */
+  offline?: boolean;
 }
 
 /** Kinds the card accepts now; tg_username arrives with P1. */
@@ -75,6 +77,44 @@ function typedAmounts(text: string): Set<number> {
   return out;
 }
 
+const TOMORROW = /(?<![\p{L}\d_])(tomorrow|завтра|ертең)(?![\p{L}\d_])/iu;
+const CHANNEL = /(channel|канал|арна)/iu;
+
+/**
+ * Terms read from the text without the AI, for when Overpay cannot serve the request: a price written as
+ * "0.05 ZEC", a deadline as "by 21:00" (today in Almaty, tomorrow if that time has passed or the text says
+ * tomorrow) or "in 3 days" / "3 дня" / "3 күн", and an @name for a channel. The result goes through the same
+ * checks as the AI's answer (the price must be a number the user typed, the deadline in range), and whatever is
+ * missing is asked, as with the AI.
+ */
+export function localTerms(text: string, now: number): z.infer<typeof Raw> {
+  const price = /(\d+(?:[.,]\d+)?)\s*(?:zec|taz)\b/iu.exec(text);
+  const ref = /@[A-Za-z0-9_]{5,32}/.exec(text)?.[0] ?? null;
+  const kind = CHANNEL.test(text) ? "tg_channel" : "service";
+  let deliverBy: number | null = null;
+  const hm = /(?<![\d.,])(\d{1,2}):(\d{2})(?!\d)/.exec(text);
+  const days = /(\d{1,2})\s*(?:days?|дн(?:я|ей|ь)?|күн)/iu.exec(text);
+  if (hm && Number(hm[1]) < 24 && Number(hm[2]) < 60) {
+    const dayStart = Math.floor((now + 5 * 3600) / 86_400) * 86_400 - 5 * 3600;
+    deliverBy = dayStart + Number(hm[1]) * 3600 + Number(hm[2]) * 60;
+    if (TOMORROW.test(text) || deliverBy <= now) deliverBy += 86_400;
+  } else if (days && Number(days[1]) > 0) {
+    deliverBy = Math.ceil((now + Number(days[1]) * 86_400) / 3600) * 3600;
+  } else if (TOMORROW.test(text)) {
+    deliverBy = Math.ceil((now + 86_400) / 3600) * 3600;
+  }
+  const what = text
+    .replace(/\s*(?:for|за|по)?\s*\d+(?:[.,]\d+)?\s*(?:zec|taz)\b/giu, "")
+    .replace(/[,;]?\s*(?:(?<!\p{L})(?:delivered|deliver|handover|done|сдать|сдам|передача|передам|готово|тапсыру)\s+)?(?:(?<!\p{L})(?:by|until|до|к)\s+)?(?:(?<!\p{L})(?:tomorrow|завтра|ертең)\s+)?(?:(?<!\p{L})(?:at|в)\s+)?\d{1,2}:\d{2}/giu, "")
+    .replace(/[,;]?\s*(?:(?<!\p{L})(?:in|за|через)\s+)?\d{1,2}\s*(?:days?|дн(?:я|ей|ь)?|күн)(?!\p{L})/giu, "")
+    .replace(/\s+/g, " ").replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, "").slice(0, 200);
+  return {
+    kind, asset_ref: ref, what: what || null, price_zec: price ? price[1] : null,
+    deliver_by: deliverBy === null ? null : almatyIso(deliverBy),
+    acceptance: kind === "tg_channel" ? "bot_owner_check" : "buyer_confirms", missing: [],
+  };
+}
+
 /** AI spend of every kind (Esep, deal terms) recorded in ai_runs over the last hour, in cents. */
 function aiCentsLastHour(ctx: Ctx, now: number): number {
   return one<{ s: number | null }>(ctx.db, "SELECT SUM(cost_cents) AS s FROM ai_runs WHERE created_at > ?", now - 3600)?.s ?? 0;
@@ -101,6 +141,7 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
 
   let cost = 0, simulated = ctx.ai.simulated, model: string | null = null, usage: AiUsage | null = null, cutOff = false;
   let raw: z.infer<typeof Raw> | null = null;
+  let offline = false;
   const record = (stored: unknown, ok: boolean): number => run(ctx.db,
     "INSERT INTO ai_runs(kind, lang, model, payload_sha256, output_json, cost_cents, simulated, ok, created_at) VALUES ('deal_terms',?,?,?,?,?,?,?,?)",
     p.lang, model, sha256(user), JSON.stringify(stored), cost, simulated ? 1 : 0, ok ? 1 : 0, now).lastId;
@@ -115,9 +156,12 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
       out = await ctx.ai.complete(req);
     } catch (e) {
       const err = e instanceof AppError ? e : new AppError("unavailable", "AI is unavailable");
-      // The first draft was paid for: record its cost and tokens (the hourly cap and the credits tile count it), then fail.
+      // The first draft was paid for: record its cost and tokens (the hourly cap and the credits tile count it).
       if (attempt > 0) record({ error: err.code, usage }, false);
-      throw err;
+      if (err.code === "rate_limited") throw err;
+      // The AI is down (Overpay "upstream_unavailable", no credit, a timeout): read the terms without it.
+      raw = localTerms(text, now); offline = true;
+      break;
     }
     cost += out.chargedCents; simulated = out.simulated; model = out.model;
     usage = addUsage(usage, usageOf(out));
@@ -170,6 +214,8 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
     draft = { kind, assetRef, what, priceZat, deliverBy, acceptance, missing: missing.slice(0, 5), costCents: cost, simulated, usage, aiRunId: 0 };
   }
 
+  // No AI call answered, so there is no ai_runs row for this draft (a paid first attempt was recorded above).
+  if (offline) return { ...draft, offline: true };
   const { aiRunId: _id, ...stored } = draft;
   draft.aiRunId = record(stored, !!raw);
   return draft;
