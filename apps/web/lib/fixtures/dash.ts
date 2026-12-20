@@ -20,16 +20,24 @@
 //     in October: a period holding one has no wallet check (the server answers "simulated"), and the sample opens on
 //     December, so December's wallet check must be a match. The ledger preview marks a December row as simulated
 //     instead (DASH_LEDGER), to show the chip.
+//   - Each pass row carries `renewal` (ledger.ts: the payment is one of the "pass.renewed" events), and fee rows null,
+//     so the ledger's renewals, the summaries' `renewals` and Esep's `computed.renewals` count the same rows.
 //   - SUMMARIES: ledger.ts summary() over those rows. revenue = passes and other income, dealFees = Kepil fees,
 //     newMembers / renewals = the month's activations and renewals, aiSpendCents = the month's AI runs,
 //     aiShareOfRevenuePct = AI spend ÷ the month's income in USD cents. activeMembers is the count now, the same in
-//     every month, because the server counts it at the moment of the request.
+//     every month, because the server counts it at the moment of the request: here, the passes whose paid time (plus
+//     grace) runs past DASH_NOW, worked out from the same payments (passes.ts applyReceipt: a payment extends the
+//     pass from max(now, its expiry)). DASH_PLANS carry the same count per plan (activeMembers), so they add up.
+//   - Deals carry `payout` (deals.ts adminPayout): released and refunded deals a mined one with its txid, #7 a failed
+//     release, #13 a release sent and not mined yet. The txids are "sim-…", never 64 hex characters, so the TxidChip
+//     says "Simulated, not on chain" and links nowhere.
 //   - The mocks (mocks/*.json) are read, never edited. Where they disagree with the server or with each other (the
 //     mock December summary doesn't add up to the mock ledger; a mock deal-fee row has 880 confirmations), the
 //     server wins.
-// No txids, addresses or Telegram ids anywhere: the admin API sends none of them to these screens.
+// No addresses or Telegram ids anywhere, and no real txids: the admin API sends no address or Telegram id to these
+// screens, and the only txids it sends (Kepil's payouts) are simulated here.
 
-import type { HealthDTO, LedgerRowDTO, PlanDTO, SummaryDTO } from "@/lib/dto";
+import type { AdminPayoutDTO, AdminPlanDTO, HealthDTO, LedgerRowDTO, PlanDTO, SummaryDTO } from "@/lib/dto";
 import type { AdminCreditsDTO, AdminDealRow, DealAiCostDTO } from "@/lib/view-types";
 import type { ReconcileDTO } from "@/components/dashboard/ledger-reconcile";
 import { zatToZec } from "@/lib/format";
@@ -58,6 +66,8 @@ const ALMATY_MS = 5 * 3_600_000;
  * and whether it was paid from a transparent address. Assignable to LedgerRowView (components/dashboard/ledger-table.tsx).
  */
 export type DashLedgerRow = LedgerRowDTO & {
+  /** Pass rows: this payment renewed the pass (counted in the summary's renewals); null for a Kepil fee. */
+  renewal: boolean | null;
   /** "ironwood" for a pass; null for a Kepil fee (no transaction of its own) or when zecd gave none. */
   pool: string | null;
   /** true: paid from a transparent address (sender and amount public); false: shielded only; null: not known. */
@@ -192,10 +202,10 @@ const STUDY_GROUP: PlanDTO = {
   joinUrl: null,
 };
 
-/** GET /api/admin/plans: the mock plans without the 10-minute demo plan (demo servers only), plus the study group. */
-export const DASH_PLANS: PlanDTO[] = [INSIDER, FOREVER, STUDY_GROUP, PRACTICE];
-/** A new server: only the practice plan the guide uses. */
-export const DASH_PLANS_PRACTICE_ONLY: PlanDTO[] = [PRACTICE];
+/** The plans that sell, in creation order: the mock plans without the 10-minute demo plan (demo servers only), plus the study group. */
+const PLANS_SOLD: PlanDTO[] = [INSIDER, FOREVER, STUDY_GROUP, PRACTICE];
+/** A new server: only the practice plan the guide uses, nobody on it. */
+export const DASH_PLANS_PRACTICE_ONLY: AdminPlanDTO[] = [{ ...PRACTICE, activeMembers: 0 }];
 
 type PlanKey = "insider" | "forever" | "practice";
 const PLAN_OF: Record<PlanKey, PlanDTO> = { insider: INSIDER, forever: FOREVER, practice: PRACTICE };
@@ -289,35 +299,44 @@ interface DealSeed {
   priceZec: string;
   createdAt: string;
   deliverBy: string;
-  /** A payment that arrived after the deal closed; Kepil refunds it. */
+  /**
+   * Money that came in after the payout was decided (core settleDeals: only on releasing, released, refunding or refunded
+   * deals; it "is never sent again; the operator sees it"). An expired or cancelled deal that gets paid is refunded.
+   */
   lateZec?: string;
   /** When the release payout confirmed: the ledger's Kepil fee row. */
   releasedAt?: string;
+  /** The payout's state when it isn't what the status implies (released or refunded: confirmed; anything else: none). */
+  payout?: "failed" | "sent";
 }
 
 /**
- * Twelve deals: one disputed (#10, "Needs you"), one whose release payout failed (#7: the server keeps a deal at
- * `releasing` while its payout is `failed`, and the admin list carries no payout status, so the row reads
- * "releasing" and the operator's "Retry payout" is the way out), one expired with a late payment (#4), four released.
+ * Thirteen deals: one disputed (#10, "Needs you"), one whose release payout failed (#7: the server keeps a deal at
+ * `releasing` while its payout is `failed`, and the row says "Payout delayed" with "Retry payout"), one whose release is
+ * sent and not mined yet (#13, with its txid), four released and two refunded (each with its mined payout's txid). #4's
+ * buyer paid again after the refund: that late payment stays in the escrow wallet for the operator (lateZat).
  */
 const DEAL_SEEDS: DealSeed[] = [
   { id: 1, kind: "service", status: "cancelled", priceZec: "0.01", createdAt: "2026-10-20T08:00:00Z", deliverBy: "2026-10-23T12:00:00Z" },
   { id: 2, kind: "tg_channel", status: "released", priceZec: "0.2", createdAt: "2026-11-23T09:30:00Z", deliverBy: "2026-11-25T12:00:00Z", releasedAt: "2026-11-23T10:18:00Z" },
   { id: 3, kind: "service", status: "released", priceZec: "0.03", createdAt: "2026-11-26T11:00:00Z", deliverBy: "2026-11-29T12:00:00Z", releasedAt: "2026-11-28T08:40:00Z" },
-  { id: 4, kind: "service", status: "expired", priceZec: "0.04", createdAt: "2026-12-10T09:00:00Z", deliverBy: "2026-12-14T12:00:00Z", lateZec: "0.04" },
+  { id: 4, kind: "service", status: "refunded", priceZec: "0.04", createdAt: "2026-12-10T09:00:00Z", deliverBy: "2026-12-14T12:00:00Z", lateZec: "0.04" },
   { id: 5, kind: "tg_channel", status: "released", priceZec: "1", createdAt: "2026-12-17T10:00:00Z", deliverBy: "2026-12-18T12:00:00Z", releasedAt: "2026-12-18T07:15:00Z" },
   { id: 6, kind: "tg_channel", status: "refunded", priceZec: "0.08", createdAt: "2026-12-17T16:00:00Z", deliverBy: "2026-12-18T16:00:00Z" },
-  { id: 7, kind: "tg_channel", status: "releasing", priceZec: "0.05", createdAt: "2026-12-18T09:10:00Z", deliverBy: "2026-12-20T15:00:00Z" },
+  { id: 7, kind: "tg_channel", status: "releasing", priceZec: "0.05", createdAt: "2026-12-18T09:10:00Z", deliverBy: "2026-12-20T15:00:00Z", payout: "failed" },
   { id: 8, kind: "service", status: "in_progress", priceZec: "0.02", createdAt: "2026-12-18T15:30:00Z", deliverBy: "2026-12-22T09:00:00Z" },
   { id: 9, kind: "tg_channel", status: "released", priceZec: "0.05", createdAt: "2026-12-19T11:20:00Z", deliverBy: "2026-12-20T15:00:00Z", releasedAt: "2026-12-19T12:06:00Z" },
   { id: 10, kind: "service", status: "disputed", priceZec: "0.03", createdAt: "2026-12-19T13:00:00Z", deliverBy: "2026-12-21T07:00:00Z" },
   { id: 11, kind: "service", status: "delivered", priceZec: "0.015", createdAt: "2026-12-19T16:40:00Z", deliverBy: "2026-12-21T16:00:00Z" },
   { id: 12, kind: "tg_channel", status: "awaiting_payment", priceZec: "0.12", createdAt: "2026-12-20T07:50:00Z", deliverBy: "2026-12-22T12:00:00Z" },
+  // A username sold an hour ago: the bot saw it change hands, and Kepil's release went out a few minutes before DASH_NOW.
+  { id: 13, kind: "tg_username", status: "releasing", priceZec: "0.25", createdAt: "2026-12-20T08:05:00Z", deliverBy: "2026-12-20T14:00:00Z", payout: "sent" },
 ];
 
-/** The deal that waits for the operator (§6.6 "Needs you") and the one whose payout failed. */
+/** The deal that waits for the operator (§6.6 "Needs you"), the one whose payout failed and the one whose payout is unmined. */
 export const DASH_DISPUTED_DEAL_ID = 10;
 export const DASH_FAILED_PAYOUT_DEAL_ID = 7;
+export const DASH_SENT_PAYOUT_DEAL_ID = 13;
 
 /** Kepil fee: max(ceil(price × 1%), 0.0001) (money.ts dealFeeZat, 100 bps, 10 000 zat floor). */
 const feeOf = (priceZec: string) => Math.max(Math.ceil((zat(priceZec) * 100) / 10_000), 10_000);
@@ -370,6 +389,7 @@ function passItem(p: PassPay): DashIncomeItem {
       rate: { zecUsd: decimal(z), usdKzt: decimal(u), date: rateDate, stale: !!p.staleFrom },
       confirmations: blocksSince(p.at),
       simulated: !!p.simulated,
+      renewal: p.renewal,
       pool: "ironwood",
       transparentFunded: !!p.transparent,
     },
@@ -398,6 +418,7 @@ function feeItem(f: FeePay): DashIncomeItem {
       rate: { zecUsd: decimal(z), usdKzt: decimal(u), date, stale: false },
       confirmations: 1,
       simulated: false,
+      renewal: null,
       pool: null,
       transparentFunded: null,
     },
@@ -461,8 +482,38 @@ export const DASH_RECEIPT_AT = "2026-12-20T05:30:00Z";
 
 // ---------- summaries (GET /api/admin/summary?month)
 
+/**
+ * Each plan's passes that give access at DASH_NOW (passes.ts listPlansAdmin, summary's activeMembers): active and not
+ * past expiry, or in grace. Worked out from the ledger's payments in time order, as applyReceipt grants time: each
+ * payment extends its pass by its periods from max(the payment's time, the pass's expiry); a lifetime pass never ends.
+ */
+const ACTIVE_BY_PLAN: ReadonlyMap<string, number> = (() => {
+  const byTitle = new Map(PLANS_SOLD.map((p) => [p.title, p]));
+  const passes = new Map<number, { slug: string; end: number; grace: number }>();
+  for (const i of INCOME) {
+    const plan = i.row.source === "pass" && i.row.plan ? byTitle.get(i.row.plan) : undefined;
+    const n = i.row.passNumber;
+    if (!plan || n === null) continue;
+    if (plan.periodDays === null) {
+      passes.set(n, { slug: plan.slug, end: Number.POSITIVE_INFINITY, grace: 0 });
+      continue;
+    }
+    const at = Date.parse(i.row.at);
+    const periods = Math.max(1, Math.round(i.tiyn / (i.planPriceTiyn ?? i.tiyn)));
+    const prev = passes.get(n);
+    const from = prev && prev.end > at ? prev.end : at;
+    passes.set(n, { slug: plan.slug, end: from + periods * plan.periodDays * DAY_MS, grace: plan.graceDays * DAY_MS });
+  }
+  const counts = new Map<string, number>();
+  for (const p of passes.values()) if (p.end + p.grace > NOW_MS) counts.set(p.slug, (counts.get(p.slug) ?? 0) + 1);
+  return counts;
+})();
+
 /** Passes paying for access now (active or in grace), as summary() counts them at the moment of the request. */
-const ACTIVE_NOW = 44;
+const ACTIVE_NOW = [...ACTIVE_BY_PLAN.values()].reduce((a, n) => a + n, 0);
+
+/** GET /api/admin/plans in sample mode: the plans that sell, each with its members now (they add up to ACTIVE_NOW). */
+export const DASH_PLANS: AdminPlanDTO[] = PLANS_SOLD.map((p) => ({ ...p, activeMembers: ACTIVE_BY_PLAN.get(p.slug) ?? 0 }));
 
 const sumAi = (from: string, to: string) =>
   round4(AI_RUNS.filter((r) => almatyDate(r.at) >= from && almatyDate(r.at) <= to).reduce((a, r) => a + r.cents, 0));
@@ -540,7 +591,27 @@ function dealAi(d: DealSeed): DealAiCostDTO {
   };
 }
 
-/** GET /api/admin/deals in sample mode, newest first: one disputed (#10), one failed payout (#7), one late payment (#4). */
+/** A simulated payout txid, the shape a demo server writes ("sim-" and 32 hex digits): never a real 64-hex txid. */
+function simTxid(dealId: number, kind: "release" | "refund"): string {
+  let h = (2_166_136_261 ^ dealId) >>> 0;
+  let out = "";
+  for (let i = 0; out.length < 32; i++) {
+    h = Math.imul(h ^ (kind.charCodeAt(i % kind.length) + i), 16_777_619) >>> 0;
+    out += h.toString(16).padStart(8, "0");
+  }
+  return `sim-${out.slice(0, 32)}`;
+}
+
+/** deals.ts adminPayout for a seed: released and refunded deals were paid out (mined); #7's failed; #13's is unmined. */
+function payoutOf(d: DealSeed): AdminPayoutDTO {
+  const kind = d.status === "refunded" || d.status === "refunding" ? "refund" : "release";
+  if (d.payout === "failed") return { kind, status: "failed", txid: null, abandonable: false };
+  if (d.payout === "sent") return { kind, status: "sent", txid: simTxid(d.id, kind), abandonable: false };
+  if (d.status === "released" || d.status === "refunded") return { kind, status: "confirmed", txid: simTxid(d.id, kind), abandonable: false };
+  return { kind: null, status: "none", txid: null, abandonable: false };
+}
+
+/** GET /api/admin/deals in sample mode, newest first: one disputed (#10), one failed payout (#7), one unmined payout (#13), one late payment (#4). */
 export const DASH_DEALS: AdminDealRow[] = [...DEAL_SEEDS].reverse().map((d) => ({
   id: d.id,
   status: d.status,
@@ -550,15 +621,16 @@ export const DASH_DEALS: AdminDealRow[] = [...DEAL_SEEDS].reverse().map((d) => (
   deliverBy: d.deliverBy,
   createdAt: d.createdAt,
   lateZat: d.lateZec ? String(zat(d.lateZec)) : "0",
+  payout: payoutOf(d),
   ai: dealAi(d),
 }));
 
 // ---------- health (GET /api/admin/health) and Overpay credits (GET /api/admin/credits)
 
 const OPEN_STATUSES: AdminDealRow["status"][] = ["funded", "awaiting_transfer", "in_progress", "delivered", "verified", "disputed", "releasing", "refunding"];
-/** Held for open deals: #7 (releasing), #8, #10, #11. */
+/** Held for open deals: #7 and #13 (releasing), #8, #10, #11. */
 const OPEN_DEALS_ZAT = DEAL_SEEDS.filter((d) => OPEN_STATUSES.includes(d.status)).reduce((a, d) => a + zat(d.priceZec), 0);
-/** The escrow wallet: open deals, #4's late payment waiting for its refund, and the fees Kepil kept, less network fees. */
+/** The escrow wallet: open deals, #4's late payment (Kepil never sends it on its own), and the fees Kepil kept, less network fees. */
 const ESCROW_SPENDABLE_ZAT = OPEN_DEALS_ZAT + zat("0.04") + FEES.reduce((a, f) => a + f.feeZat, 0) - 6 * 10_000;
 
 const AI_CENTS = round4(AI_RUNS.reduce((a, r) => a + r.cents, 0));
@@ -693,7 +765,7 @@ export interface DashFixture {
   /** DASH_MONTHS' summaries, oldest first. */
   summaries: SummaryDTO[];
   health: HealthDTO;
-  plans: PlanDTO[];
+  plans: AdminPlanDTO[];
   /** The ledger page's period (?from&to) and its rows, oldest first. */
   range: { from: string; to: string };
   ledger: DashLedgerRow[];
@@ -793,7 +865,7 @@ export const DASH_FIXTURES: Record<DashFixtureName, DashFixture> = {
     range: { from: "2026-06-01", to: "2026-06-30" },
     ledger: [],
   },
-  "deals-needs-you": { ...BASE, name: "deals-needs-you", shows: "One dispute needs you (Kepil #10); #7's payout failed" },
+  "deals-needs-you": { ...BASE, name: "deals-needs-you", shows: "Two need you: a dispute (Kepil #10) and a failed payout (#7); #13's payout is sent, not mined yet" },
   "deals-resolve-tray": {
     ...BASE,
     name: "deals-resolve-tray",

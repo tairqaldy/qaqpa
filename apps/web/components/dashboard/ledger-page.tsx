@@ -1,8 +1,8 @@
 "use client";
 
 // The ledger tab (flow spec §6.5, §7.2, R33; job B4). Two halves (D9):
-//   LedgerPage    the data shell: the filters live in the URL (?from&to&source&plan, YYYY-MM-DD, Asia/Almaty), so a
-//                 bar on the overview, a plan's month line or Esep's top-plan insight can link here; it loads GET /api/admin/ledger?from&to for the period (sample mode:
+//   LedgerPage    the data shell: the filters live in the URL (?from&to&source&plan&renewal, YYYY-MM-DD, Asia/Almaty), so a
+//                 bar on the overview, a plan's month line or Esep's top-plan and renewals insights can link here; it loads GET /api/admin/ledger?from&to for the period (sample mode:
 //                 lib/fixtures/dash.ts through useAdminApi(), no request at all), retries a failed load 3 times,
 //                 then shows the inline load error over the last good rows. Filter changes write the URL with
 //                 history.replaceState (Next keeps useSearchParams in step; no server round trip, no history spam).
@@ -10,7 +10,8 @@
 // Layout: the title row (text-h1 and the wave-2 export menu: the ledger CSV with the Bearer header, and the auditor
 // CSV with txids behind its confirm, components/dashboard/ledger-export.tsx), the filters (period chips "This
 // month" · "Last month" · "Custom" with two date inputs, then source chips "All" · "Passes" · "Kepil fees", a client
-// filter on `source`; with ?plan a removable "Plan: X" chip keeps only pass rows of that exact plan title), the wallet
+// filter on `source`; with ?plan a removable "Plan: X" chip keeps only pass rows of that exact plan title; with
+// ?renewal=1 a removable "Renewals" chip keeps only pass rows the server marks as renewals, `renewal: true`), the wallet
 // check for the period (the same LiveReconcile / SampleReconcile as the Esep page), the totals line ("11 payments · 32 499,38 ₸ · 0.1073 TAZ", exact sums of the rows shown),
 // then the list grouped by day (ledger-table.tsx). An empty period shows the §7.2 empty state with "Copy join link"
 // and "Show all time"; a source filter that hides every row says so and offers "Show all".
@@ -61,6 +62,11 @@ export interface LedgerFilter {
    * title can start another ("Insider KZ" and "Insider KZ · forever"). Absent or null: every plan.
    */
   plan?: string | null;
+  /**
+   * Renewals only (?renewal=1, as Esep's renewals insight links it): pass rows with `renewal: true`, the payments that
+   * extended a pass still active or in grace (packages/core/src/passes.ts applyReceipt). Absent or false: every payment.
+   */
+  renewal?: boolean;
 }
 export type LedgerPeriod = "this" | "last" | "custom";
 
@@ -83,25 +89,43 @@ export function monthRange(now: number, offset = 0): { from: string; to: string 
   return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
 }
 
-/** ?from&to&source&plan → the filter; anything missing or malformed falls back to this month, all sources, every plan. */
+/**
+ * ?from&to&source&plan&renewal → the filter; anything missing or malformed falls back to this month, all sources, every
+ * plan, every payment.
+ */
 export function parseLedgerQuery(q: { get(name: string): string | null }, now: number): LedgerFilter {
   const month = monthRange(now);
   const from = q.get("from");
   const to = q.get("to");
   const source = q.get("source");
   const plan = q.get("plan")?.trim() ?? "";
+  const renewal = q.get("renewal") === "1";
   return {
     from: isDate(from) ? from : month.from,
     to: isDate(to) ? to : month.to,
-    // A plan holds pass payments only, so ?plan= with ?source=deal_fee would always be empty: the plan wins.
-    source: source === "pass" || (source === "deal_fee" && !plan) ? source : "all",
+    // A plan and a renewal are pass payments only, so with ?source=deal_fee they would always be empty: they win.
+    source: source === "pass" || (source === "deal_fee" && !plan && !renewal) ? source : "all",
     plan: plan && plan.length <= 120 ? plan : null,
+    renewal,
   };
 }
 
-/** The rows a filter shows: its source, then its plan (exact title). */
-export function ledgerRowsShown<R extends Pick<LedgerRowView, "source" | "plan">>(rows: readonly R[], f: Pick<LedgerFilter, "source" | "plan">): R[] {
-  return rows.filter((r) => (f.source === "all" || r.source === f.source) && (!f.plan || (r.source === "pass" && r.plan === f.plan)));
+/** The filter narrows the rows (a source, a plan or renewals), so the screen filters on the client. */
+export function ledgerFiltered(f: Pick<LedgerFilter, "source" | "plan" | "renewal">): boolean {
+  return f.source !== "all" || !!f.plan || f.renewal === true;
+}
+
+/** The rows a filter shows: its source, then its plan (exact title), then renewals only. */
+export function ledgerRowsShown<R extends Pick<LedgerRowView, "source" | "plan" | "renewal">>(
+  rows: readonly R[],
+  f: Pick<LedgerFilter, "source" | "plan" | "renewal">,
+): R[] {
+  return rows.filter(
+    (r) =>
+      (f.source === "all" || r.source === f.source) &&
+      (!f.plan || (r.source === "pass" && r.plan === f.plan)) &&
+      (!f.renewal || (r.source === "pass" && r.renewal === true)),
+  );
 }
 
 /** Which period chip the range is: this month, last month, or anything else. */
@@ -197,12 +221,23 @@ function Filters({
               ["deal_fee", "filters.fees"],
             ] as const
           ).map(([s, key]) => (
-            <Chip key={s} pressed={filter.source === s} onClick={() => onFilter({ ...filter, source: s, plan: s === "deal_fee" ? null : filter.plan })}>
+            <Chip
+              key={s}
+              pressed={filter.source === s}
+              onClick={() =>
+                onFilter({ ...filter, source: s, plan: s === "deal_fee" ? null : filter.plan, renewal: s === "deal_fee" ? false : filter.renewal })
+              }
+            >
               {t(key)}
             </Chip>
           ))}
         </div>
-        {filter.plan && <PlanChip plan={filter.plan} onClear={() => onFilter({ ...filter, plan: null })} />}
+        {filter.plan && (
+          <FilterChip slot="ledger-plan-filter" label={t("filters.plan", { plan: filter.plan })} clear={t("filters.clearPlan", { plan: filter.plan })} onClear={() => onFilter({ ...filter, plan: null })} />
+        )}
+        {filter.renewal && (
+          <FilterChip slot="ledger-renewal-filter" label={t("filters.renewals")} clear={t("filters.clearRenewals")} onClear={() => onFilter({ ...filter, renewal: false })} />
+        )}
       </div>
       {period === "custom" && (
         <div className="grid gap-2">
@@ -246,22 +281,21 @@ function Filters({
 }
 
 /**
- * The plan filter (?plan=, from Esep's "top plan" insight): a pressed chip with the plan's name and a 44 px remove
- * button, so the reader sees why rows are missing and can bring them back.
+ * A filter from a link (?plan= from Esep's "top plan" insight, ?renewal=1 from its renewals insight): a pressed chip
+ * with its name and a 44 px remove button, so the reader sees why rows are missing and can bring them back.
  */
-function PlanChip({ plan, onClear }: { plan: string; onClear: () => void }) {
-  const t = useT(dashLedger);
+function FilterChip({ slot, label, clear, onClear }: { slot: string; label: string; clear: string; onClear: () => void }) {
   return (
     <span
-      data-slot="ledger-plan-filter"
+      data-slot={slot}
       className="inline-flex h-11 max-w-full min-w-0 items-center rounded-full border border-stroke-strong bg-glass-strong pl-4 text-ui font-medium text-ink shadow-(--glass-rim) md:h-9 md:pl-3.5"
     >
-      <span className="truncate">{t("filters.plan", { plan })}</span>
+      <span className="truncate">{label}</span>
       <button
         type="button"
         onClick={onClear}
-        aria-label={t("filters.clearPlan", { plan })}
-        title={t("filters.clearPlan", { plan })}
+        aria-label={clear}
+        title={clear}
         className={cn(
           "ml-1 grid size-11 shrink-0 place-items-center rounded-full text-ink-2 md:size-9",
           "transition-colors duration-(--dur-ui) ease-q hover:text-ink",
@@ -330,7 +364,7 @@ export function LedgerScreen({ filter, onFilter, rows, loading = false, error = 
   const [customOpen, setCustomOpen] = useState(() => ledgerPeriod(filter, now) === "custom");
   const skeleton = useDelayed(loading);
 
-  const shown = useMemo(() => (rows && (filter.source !== "all" || filter.plan) ? ledgerRowsShown(rows, filter) : rows), [rows, filter]);
+  const shown = useMemo(() => (rows && ledgerFiltered(filter) ? ledgerRowsShown(rows, filter) : rows), [rows, filter]);
   const sums = useMemo(() => (shown ? ledgerSums(shown) : null), [shown]);
   const own = plans?.find((p) => p.slug !== "practice") ?? null;
 
@@ -395,7 +429,7 @@ export function LedgerScreen({ filter, onFilter, rows, loading = false, error = 
             other: t("empty.filteredBody.other", { n: others }),
           })}
           action={
-            <Button variant="secondary" onClick={() => onFilter({ ...filter, source: "all", plan: null })}>
+            <Button variant="secondary" onClick={() => onFilter({ ...filter, source: "all", plan: null, renewal: false })}>
               {t("empty.showAll")}
             </Button>
           }
@@ -507,6 +541,8 @@ function LedgerLive() {
     else url.searchParams.set("source", f.source);
     if (f.plan) url.searchParams.set("plan", f.plan);
     else url.searchParams.delete("plan");
+    if (f.renewal) url.searchParams.set("renewal", "1");
+    else url.searchParams.delete("renewal");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   };
 
@@ -581,7 +617,7 @@ export function LedgerPreview({
   plans?: readonly Pick<PlanDTO, "slug" | "joinUrl">[] | null;
   openAt?: string | null;
 }) {
-  const [filter, setFilter] = useState<LedgerFilter>({ ...range, source: "all", plan: null });
+  const [filter, setFilter] = useState<LedgerFilter>({ ...range, source: "all", plan: null, renewal: false });
   const inRange = useMemo(
     () =>
       rows.filter((r) => {

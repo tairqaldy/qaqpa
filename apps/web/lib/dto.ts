@@ -142,6 +142,38 @@ export interface LedgerRowDTO {
   rate: { zecUsd: string; usdKzt: string; date: string; stale: boolean };
   confirmations: number;
   simulated: boolean;
+  /**
+   * Pass rows: true when this payment renewed a pass that was active or in grace (the "pass.renewed" events that
+   * SummaryDTO.renewals and Esep's renewals count), false for a first payment, a part payment or credit toward the next
+   * period. null for deal fees and other income. The server always sends it; optional here for the older mocks.
+   */
+  renewal?: boolean | null;
+}
+
+/** GET /api/admin/plans: each selling plan with its members now (the SummaryDTO.activeMembers rule, per plan). */
+export interface AdminPlanDTO extends PlanDTO {
+  /** Passes of this plan that give access now: active and not past expiry, or in grace. POST answers 0. */
+  activeMembers: number;
+}
+
+/**
+ * A deal's payout as the operator sees it (deal_payouts, packages/core/src/deals.ts adminPayout):
+ * - none: no payout decided yet (the deal is open, or ended with nothing to send)
+ * - pending: decided, waiting to be sent (deposits not deep enough yet, the wallet's notes not spendable yet, or a retry delay)
+ * - sending: handed to the escrow wallet, no transaction id yet
+ * - sent: the transaction is known and not mined yet
+ * - confirmed: mined (1 confirmation or more); the deal is released or refunded
+ * - failed: stopped for the operator, nothing will be sent on its own: check the wallet, then "retry_payout"
+ */
+export type AdminPayoutStatus = "none" | "pending" | "sending" | "sent" | "confirmed" | "failed";
+
+export interface AdminPayoutDTO {
+  kind: "release" | "refund" | null;   // null with status "none"
+  status: AdminPayoutStatus;
+  txid: string | null;                 // the payout transaction: set when status is "sent" or "confirmed", else null
+  /** status "sent" and still not mined 3 hours after it was sent: the operator may check the wallet, then "abandon_payout"
+   * (the server checks again that it is not mined) and "retry_payout". */
+  abandonable: boolean;
 }
 
 /** GET /api/admin/health (Bearer ADMIN_TOKEN): with balances and the Overpay credit. */

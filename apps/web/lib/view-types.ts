@@ -2,7 +2,7 @@
 // They mirror what apps/server actually returns (see docs/api-examples and the core functions named
 // below). If the server adds them to dto.ts, import them from there instead.
 
-import type { DealKind, DealStatus } from "./dto";
+import type { AdminPayoutDTO, DealKind, DealStatus } from "./dto";
 
 /** core/tax-kz.ts RegimeId: "simplified" = ИП 910, "general" = ledger only (no tax). */
 export type EsepRegimeId = "self_employed" | "simplified" | "general";
@@ -54,7 +54,7 @@ export interface EsepRun {
   fallback: boolean;
 }
 
-/** GET /api/admin/deals (core/deals.ts listDealsAdmin). */
+/** GET /api/admin/deals (core/deals.ts listDealsAdmin; core dto.ts AdminDealRowDTO plus what the route adds). */
 export interface AdminDealRow {
   id: number;
   status: DealStatus;
@@ -64,6 +64,12 @@ export interface AdminDealRow {
   deliverBy: string | null;
   createdAt: string;
   lateZat: string;
+  /**
+   * The deal's payout (core deals.ts adminPayout): kind, status none · pending · sending · sent · confirmed · failed,
+   * the txid with sent and confirmed, and abandonable (sent and unmined 3 h after sending). Absent from servers built
+   * before 20 Dec: the page then reads the deal's status alone.
+   */
+  payout?: AdminPayoutDTO;
   /** The AI cost of drafting this deal's terms; absent in older mocks, null when unknown. */
   ai?: DealAiCostDTO | null;
 }

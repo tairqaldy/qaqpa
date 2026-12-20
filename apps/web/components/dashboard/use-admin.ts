@@ -20,7 +20,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { api, ApiError, type ApiErrorCode, type NewPlanInput } from "@/lib/api";
 import { getAdminToken, noteAdminRefused, setAdminToken } from "@/lib/admin-token";
 import { USE_MOCKS } from "@/lib/config";
-import type { DealStatus, HealthDTO, LedgerRowDTO, PlanDTO, SummaryDTO } from "@/lib/dto";
+import type { AdminPayoutDTO, AdminPlanDTO, DealStatus, HealthDTO, LedgerRowDTO, PlanDTO, SummaryDTO } from "@/lib/dto";
 import type { EsepParams } from "@/lib/esep";
 import { usePoll } from "@/lib/use-poll";
 import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "@/lib/view-types";
@@ -30,6 +30,9 @@ import type { ReconcileDTO } from "./ledger-reconcile";
 
 /** A ledger row as the server sends it: LedgerRowDTO plus the note's pool and whether it came from a t-address. */
 export type AdminLedgerRow = LedgerRowDTO & { pool?: string | null; transparentFunded?: boolean | null };
+
+/** GET /api/admin/plans as the server sends it (AdminPlanDTO); activeMembers is absent from servers built before 20 Dec. */
+export type AdminPlanRow = PlanDTO & Partial<Pick<AdminPlanDTO, "activeMembers">>;
 
 /** POST /api/admin/deals/:id/resolve. `abandon_payout` marks a sent payout that never mined as failed. */
 export type ResolveAction = "release" | "refund" | "retry_payout" | "abandon_payout";
@@ -46,8 +49,8 @@ export interface AdminGet {
   health(): Promise<HealthDTO>;
   /** GET /api/admin/credits: Overpay credits and AI spend against Kepil fees. */
   credits(): Promise<AdminCreditsDTO>;
-  /** GET /api/admin/plans */
-  plans(): Promise<PlanDTO[]>;
+  /** GET /api/admin/plans: the plans that sell, each with its members now (activeMembers). */
+  plans(): Promise<AdminPlanRow[]>;
   /** GET /api/admin/deals, newest first. */
   deals(): Promise<AdminDealRow[]>;
   /** GET /api/admin/esep/payload: exactly what Esep would send to the AI. */
@@ -59,8 +62,8 @@ export interface AdminGet {
 }
 
 export interface AdminPost {
-  /** POST /api/admin/plans. A 400 reads "field: message" (slug, priceKzt…); a taken slug is a 409. */
-  createPlan(input: NewPlanInput): Promise<PlanDTO>;
+  /** POST /api/admin/plans (activeMembers 0). A 400 reads "field: message" (slug, priceKzt…); a taken slug is a 409. */
+  createPlan(input: NewPlanInput): Promise<AdminPlanRow>;
   /** POST /api/admin/esep/report: the AI draft (or the template when the AI fails twice). */
   esepReport(p: EsepParams): Promise<EsepRun>;
   /** POST /api/admin/deals/:id/resolve: the deal's admin row after the change. */
@@ -185,7 +188,7 @@ const LIVE_GET: AdminGet = {
   ledger: live((from: string, to: string) => LIVE_ADMIN.ledger(from, to) as Promise<AdminLedgerRow[]>),
   health: live(() => LIVE_ADMIN.health()),
   credits: live(() => LIVE_ADMIN.credits()),
-  plans: live(() => LIVE_ADMIN.plans()),
+  plans: live(() => LIVE_ADMIN.plans() as Promise<AdminPlanRow[]>),
   deals: live(() => LIVE_ADMIN.deals()),
   esepPayload: live((p: EsepParams) => LIVE_ADMIN.esepPayload(p)),
   reconcile: live(async (q: { month: string } | { from: string; to: string }) => {
@@ -223,12 +226,13 @@ async function fixtures(ms = SAMPLE_LATENCY_MS) {
   return { dash, esep };
 }
 
-/** What the visitor did inside the sample: new plans, dispute decisions. Forgotten when the sample ends. */
+/** What the visitor did inside the sample: new plans, dispute decisions, payouts retried. Forgotten when the sample ends. */
 interface SampleMemory {
-  plans: PlanDTO[];
+  plans: AdminPlanDTO[];
   statuses: Map<number, DealStatus>;
+  payouts: Map<number, AdminPayoutDTO>;
 }
-const freshMemory = (): SampleMemory => ({ plans: [], statuses: new Map() });
+const freshMemory = (): SampleMemory => ({ plans: [], statuses: new Map(), payouts: new Map() });
 let memory = freshMemory();
 
 const copy = <T>(v: T): T => structuredClone(v);
@@ -245,6 +249,13 @@ function csvCell(v: string | number | null): string {
 function kztToTiyn(kzt: string): number | null {
   const m = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(kzt);
   return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
+}
+
+const NO_PAYOUT: AdminPayoutDTO = { kind: null, status: "none", txid: null, abandonable: false };
+
+/** A fixture deal with what the visitor decided in the sample laid over it. */
+function sampleDeal(d: AdminDealRow): AdminDealRow {
+  return { ...copy(d), status: memory.statuses.get(d.id) ?? d.status, payout: copy(memory.payouts.get(d.id) ?? d.payout ?? NO_PAYOUT) };
 }
 
 const SAMPLE_GET: AdminGet = {
@@ -270,7 +281,7 @@ const SAMPLE_GET: AdminGet = {
   },
   async deals() {
     const { dash } = await fixtures();
-    return dash.DASH_DEALS.map((d) => ({ ...copy(d), status: memory.statuses.get(d.id) ?? d.status }));
+    return dash.DASH_DEALS.map((d) => sampleDeal(d));
   },
   async esepPayload(p) {
     const { esep } = await fixtures();
@@ -311,7 +322,7 @@ const SAMPLE_POST: AdminPost = {
     if ([...dash.DASH_PLANS, ...memory.plans].some((p) => p.slug === input.slug)) throw conflict("A plan with this name already exists.");
     // No bot in the sample, so no Telegram join link: the row shows "Telegram link" disabled, as a live plan
     // does when the bot couldn't make one.
-    const plan: PlanDTO = {
+    const plan: AdminPlanDTO = {
       slug: input.slug,
       title: input.title.trim(),
       price: { tiyn: String(tiyn), kzt: `${Math.floor(tiyn / 100)}.${String(tiyn % 100).padStart(2, "0")}` },
@@ -319,6 +330,7 @@ const SAMPLE_POST: AdminPost = {
       graceDays: input.graceDays,
       maxPeriods: input.maxPeriods,
       joinUrl: null,
+      activeMembers: 0,
     };
     memory.plans.push(plan);
     return copy(plan);
@@ -327,22 +339,30 @@ const SAMPLE_POST: AdminPost = {
     const { esep } = await fixtures(SAMPLE_REPORT_MS);
     return esep.esepRunFor(p);
   },
-  /** packages/core/src/deals.ts resolveDispute: release → verified (the payout job takes it from there), refund → refunding. */
+  /**
+   * packages/core/src/deals.ts, with its words: resolveDispute (release → verified, the payout job takes it from there;
+   * refund → refunding with its refund queued; retry_payout puts a failed payout back to pending) and
+   * abandonUnminedPayout (a sent payout unmined for 3 hours → failed). The sample's jobs don't run, so nothing moves on.
+   */
   async resolveDeal(id, action) {
     const { dash } = await fixtures(400);
     const deal = dash.DASH_DEALS.find((d) => d.id === id);
     if (!deal) throw new ApiError("not_found", "Deal not found", 404);
-    const status = memory.statuses.get(id) ?? deal.status;
+    const now = sampleDeal(deal);
+    const payout = now.payout ?? NO_PAYOUT;
     if (action === "retry_payout") {
-      if (id !== dash.DASH_FAILED_PAYOUT_DEAL_ID || memory.statuses.has(id)) throw conflict("There is no failed payout to retry");
-      memory.statuses.set(id, status);
+      if (payout.status !== "failed") throw conflict("There is no failed payout to retry");
+      memory.payouts.set(id, { ...payout, status: "pending", txid: null, abandonable: false });
     } else if (action === "abandon_payout") {
-      throw conflict("There is no sent payout to abandon");
+      if (payout.status !== "sent" || !payout.txid) throw conflict("There is no sent payout waiting to be mined");
+      if (!payout.abandonable) throw conflict("A payout can be abandoned once it has gone 3 hours unmined");
+      memory.payouts.set(id, { ...payout, status: "failed", txid: null, abandonable: false });
     } else {
-      if (status !== "disputed") throw conflict("This deal is not disputed");
+      if (now.status !== "disputed") throw conflict("This deal is not disputed");
       memory.statuses.set(id, action === "release" ? "verified" : "refunding");
+      if (action === "refund") memory.payouts.set(id, { kind: "refund", status: "pending", txid: null, abandonable: false });
     }
-    return { ...copy(deal), status: memory.statuses.get(id) ?? status };
+    return sampleDeal(deal);
   },
 };
 

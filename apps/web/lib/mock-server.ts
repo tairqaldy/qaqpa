@@ -4,7 +4,21 @@
 //   deal: awaiting_payment → funded → awaiting_transfer → verified → releasing → released
 // Everything it produces is labelled simulated, like DEMO_MODE (F-DEMO-1, F-DEAL-14).
 
-import type { CreatePassResponse, DealDTO, DealEventDTO, DealForgetResponse, HealthDTO, LedgerRowDTO, PassDTO, PlanDTO, PublicHealthDTO, QuoteDTO, SummaryDTO } from "./dto";
+import type {
+  AdminPayoutDTO,
+  AdminPlanDTO,
+  CreatePassResponse,
+  DealDTO,
+  DealEventDTO,
+  DealForgetResponse,
+  HealthDTO,
+  LedgerRowDTO,
+  PassDTO,
+  PlanDTO,
+  PublicHealthDTO,
+  QuoteDTO,
+  SummaryDTO,
+} from "./dto";
 import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "./view-types";
 import { zatToZec } from "./format";
 
@@ -283,18 +297,45 @@ export function forgetDeal(token: string): DealForgetResponse {
 // ---------- creator / operator
 
 export const getSummary = (): SummaryDTO => clone(summary as SummaryDTO);
-export const getLedger = (): LedgerRowDTO[] => clone(ledger as LedgerRowDTO[]);
+/**
+ * GET /api/admin/ledger. `renewal` is derived here, as the server sends it: every pass row in mocks/ledger.json is a
+ * different pass's first payment (no renewal, like the Esep mock's computed.renewals 0); fee rows carry null.
+ */
+export const getLedger = (): LedgerRowDTO[] =>
+  clone(ledger as LedgerRowDTO[]).map((r) => ({ ...r, renewal: r.renewal ?? (r.source === "pass" ? false : null) }));
 /** Public GET /api/health: ok flags only (docs/api-examples/health.json). */
 export const getHealth = (): PublicHealthDTO => clone(health as PublicHealthDTO);
 /** GET /api/admin/health: balances and the Overpay credit (docs/api-examples/admin-health.json). */
 export const getAdminHealth = (): HealthDTO => clone(adminHealth as HealthDTO);
-export const getAdminDeals = (): AdminDealRow[] => clone(adminDeals as AdminDealRow[]);
+/**
+ * GET /api/admin/deals, with `payout` (packages/core/src/deals.ts adminPayout) derived from each mock deal's status:
+ * a released or refunded deal was paid out and mined (a simulated txid, so the TxidChip says "Simulated, not on
+ * chain"); the rest have none. mocks/admin-deals.json has no releasing deal, so no payout is sent or failed here.
+ */
+export const getAdminDeals = (): AdminDealRow[] => clone(adminDeals as AdminDealRow[]).map((d) => ({ ...d, payout: d.payout ?? mockPayout(d) }));
+
+function mockPayout(d: Pick<AdminDealRow, "id" | "status">): AdminPayoutDTO {
+  if (d.status !== "released" && d.status !== "refunded") return { kind: null, status: "none", txid: null, abandonable: false };
+  const kind = d.status === "released" ? "release" : "refund";
+  return { kind, status: "confirmed", txid: `sim-${kind}-${String(d.id).padStart(4, "0")}`, abandonable: false };
+}
 /** GET /api/admin/credits in sample mode: the shape of docs/api-examples/overpay-credits.json, simulated, no top-up address. */
 export const getAdminCredits = (): AdminCreditsDTO => clone(adminCredits as AdminCreditsDTO);
 
 const planList: PlanDTO[] = clone(plans as PlanDTO[]);
 export const getPlans = (): PlanDTO[] => clone(planList);
-export function createPlan(input: { slug: string; title: string; priceKzt: string; periodDays: number | null; graceDays: number; maxPeriods: number }): PlanDTO {
+
+/**
+ * Members now per mock plan (passes.ts listPlansAdmin: active, or in grace). They add up to mocks/summary.json's
+ * activeMembers (48); a plan made here starts at 0.
+ */
+export const MOCK_ACTIVE_MEMBERS: Readonly<Record<string, number>> = { insider: 43, forever: 4, demo10: 0, practice: 1 };
+
+/** GET /api/admin/plans: the public list with each plan's members now. */
+export const getAdminPlans = (): AdminPlanDTO[] => getPlans().map((p) => ({ ...p, activeMembers: MOCK_ACTIVE_MEMBERS[p.slug] ?? 0 }));
+
+/** POST /api/admin/plans: the new plan, activeMembers 0 (the server's answer). */
+export function createPlan(input: { slug: string; title: string; priceKzt: string; periodDays: number | null; graceDays: number; maxPeriods: number }): AdminPlanDTO {
   if (planList.some((p) => p.slug === input.slug)) throw new Error("conflict");
   const tiyn = Math.round(Number(input.priceKzt) * 100);
   const plan: PlanDTO = {
@@ -307,7 +348,7 @@ export function createPlan(input: { slug: string; title: string; priceKzt: strin
     joinUrl: "https://t.me/+SIMULATED",
   };
   planList.push(plan);
-  return clone(plan);
+  return { ...clone(plan), activeMembers: 0 };
 }
 
 export function getEsepPayload(params: { from: string; to: string; regime: string; lang: string }): EsepPayload {

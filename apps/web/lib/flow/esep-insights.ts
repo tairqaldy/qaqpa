@@ -2,17 +2,17 @@
 // payload Esep sent (GET /api/admin/esep/payload, the same object POST /api/admin/esep/report returns), never from
 // the AI's text. Each one carries the link to its evidence, so the creator can check the figure in the ledger:
 //   1. topPlan   the plan that brought the most pass income: "{plan}: {payments} of {total} payments"
-//   2. renewals  "{renewals} of {payments} payments were renewals": no link, because ledger rows carry no renewal
-//                flag (GET /api/admin/ledger), so the ledger can't show which payments renewed; the card says the
-//                count comes from "What Esep sees" instead of pointing at a page that can't confirm it
+//   2. renewals  "{renewals} of {payments} payments were renewals", linking the ledger filtered to them
+//                (&source=pass&renewal=1): ledger rows carry the server's `renewal` flag (GET /api/admin/ledger), so
+//                the ledger's totals line counts the same renewals
 //   3. bestWeek  the week with the most income (from Monday, clamped to the period, so it matches the ledger)
 //   4. limit     "{income} ₸ of the {limit} ₸ monthly limit ({pct}%)": the self-employed regime only
 // Pure: no React, no storage, no clock. components/dashboard/esep-insights.tsx draws the cards.
 //
 // The server's payload is wider than lib/view-types.ts EsepPayload (read only here; see lib/fixtures/esep.ts):
 // regime.monthly_limit_kzt is null outside self-employed, by_plan.price_kzt is null for "Kepil fees" and
-// "Other income", payments[] has no `renewal` (only computed.renewals counts them). So this file reads only the
-// fields every payload has and treats the rest as optional.
+// "Other income", payments[] has no `renewal` (computed.renewals counts them; the ledger rows carry the flag). So this
+// file reads only the fields every payload has and treats the rest as optional.
 
 import { formatKzt } from "@/lib/format";
 import type { Lang } from "@/lib/i18n";
@@ -37,7 +37,7 @@ export interface InsightPayload {
 
 export type EsepInsight =
   | { kind: "topPlan"; plan: string; payments: number; total: number; incomeKzt: number; href: string }
-  | { kind: "renewals"; renewals: number; payments: number; pct: number; href: null }
+  | { kind: "renewals"; renewals: number; payments: number; pct: number; href: string }
   | { kind: "bestWeek"; week: string; from: string; to: string; incomeKzt: number; href: string }
   | { kind: "limit"; incomeKzt: number; limitKzt: number; pct: number; href: string };
 
@@ -66,11 +66,15 @@ export function weekInPeriod(week: string, period: { from: string; to: string })
   return { from: monday < period.from ? period.from : monday, to: sunday > period.to ? period.to : sunday };
 }
 
-/** "/dashboard/ledger?from=2026-11-01&to=2026-11-30&source=pass&plan=Insider" (dates are Almaty days, inclusive). */
-export function ledgerHref(q: { from: string; to: string; source?: "pass" | "deal_fee" | "other"; plan?: string }): string {
+/**
+ * "/dashboard/ledger?from=2026-11-01&to=2026-11-30&source=pass&plan=Insider" (dates are Almaty days, inclusive);
+ * `renewal` adds "&renewal=1", the ledger's renewals-only filter (components/dashboard/ledger-page.tsx).
+ */
+export function ledgerHref(q: { from: string; to: string; source?: "pass" | "deal_fee" | "other"; plan?: string; renewal?: boolean }): string {
   const s = new URLSearchParams({ from: q.from, to: q.to });
   if (q.source) s.set("source", q.source);
   if (q.plan) s.set("plan", q.plan);
+  if (q.renewal) s.set("renewal", "1");
   return `${LEDGER_PATH}?${s.toString()}`;
 }
 
@@ -125,7 +129,13 @@ export function esepInsights(p: InsightPayload): EsepInsight[] {
 
   if (c.payments > 0) {
     const renewals = Math.min(Math.max(0, c.renewals), c.payments);
-    out.push({ kind: "renewals", renewals, payments: c.payments, pct: sharePct(renewals, c.payments), href: null });
+    out.push({
+      kind: "renewals",
+      renewals,
+      payments: c.payments,
+      pct: sharePct(renewals, c.payments),
+      href: ledgerHref({ from, to, source: "pass", renewal: true }),
+    });
   }
 
   const weeksWithIncome = p.by_week.filter((w) => w.income_kzt > 0).length;
@@ -161,11 +171,12 @@ const GROUP = "[ \\u00A0\\u202F\\u2009]";
 /**
  * A tenge amount with its unit, as the AI (or the server's template) may write it in each language. English groups
  * with commas (or spaces) and has a decimal dot; Russian and Kazakh group with spaces and have a decimal comma (a dot
- * is read as decimal too, never as grouping). The amount must not follow a digit, a dot or a comma, so a figure is
- * never split in the middle, and anything that doesn't parse whole is left exactly as written.
+ * is read as decimal too, never as grouping). English text may still carry the server's Russian-style "1 046 869,09 ₸":
+ * a comma and exactly two digits right before the unit are tiyn there. The amount must not follow a digit, a dot or a
+ * comma, so a figure is never split in the middle, and anything that doesn't parse whole is left exactly as written.
  */
 const KZT_IN_TEXT: Record<"en" | "other", RegExp> = {
-  en: new RegExp(`(?<![\\d.,])(\\d{1,3}(?:(?:,|${GROUP})\\d{3})+|\\d+)(?:\\.(\\d{1,2}))?${GROUP}?(?:₸|KZT\\b)`, "g"),
+  en: new RegExp(`(?<![\\d.,])(\\d{1,3}(?:(?:,|${GROUP})\\d{3})+|\\d+)(?:\\.(\\d{1,2})|,(\\d{2}))?${GROUP}?(?:₸|KZT\\b)`, "g"),
   other: new RegExp(`(?<![\\d.,])(\\d{1,3}(?:${GROUP}\\d{3})+|\\d+)(?:[.,](\\d{1,2}))?${GROUP}?(?:₸|KZT\\b)`, "g"),
 };
 
@@ -176,8 +187,9 @@ const KZT_IN_TEXT: Record<"en" | "other", RegExp> = {
  * against the payload). Whole tenge stay whole; tiyn show when there are any.
  */
 export function kztInText(text: string, lang: Lang): string {
-  return text.replace(KZT_IN_TEXT[lang === "en" ? "en" : "other"], (all, int: string, frac: string | undefined) => {
-    const n = Number(`${int.replace(/[^\d]/g, "")}.${frac ?? "0"}`);
+  return text.replace(KZT_IN_TEXT[lang === "en" ? "en" : "other"], (all, int: string, frac: string | undefined, comma: unknown) => {
+    // English has a third group (tiyn after a comma); in RU and KK the fourth argument is the match's offset.
+    const n = Number(`${int.replace(/[^\d]/g, "")}.${frac ?? (typeof comma === "string" ? comma : "0")}`);
     if (!Number.isFinite(n)) return all;
     return formatKztIn(lang, n, { tiyn: !Number.isInteger(n) });
   });

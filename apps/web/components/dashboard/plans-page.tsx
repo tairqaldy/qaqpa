@@ -8,7 +8,8 @@
 //   PlansScreen   the pure screen (props in, UI out): PlansPreview renders it from fixtures.
 // Layout: the title row (text-h1, primary "New plan"), then one solid card, rows divided by hairlines, newest plan
 // first and the guide's practice plan last with the "For the guide" chip. Each row: name and link name; "2 000 ₸ /
-// 30 days" (lifetime "15 000 ₸ once") and "+2 days grace"; two copy buttons, "Telegram link" (the bot's join-request
+// 30 days" (lifetime "15 000 ₸ once") and "+2 days grace", then "Active now: 38" (activeMembers from GET
+// /api/admin/plans) and "This month: 32 payments · 68 000 ₸" (from the ledger, a link to it), a line each; two copy buttons, "Telegram link" (the bot's join-request
 // link; disabled with a tooltip while the bot can't invite to the channel, joinUrl null) and "Web link"
 // ({origin}/join/{slug}). Below 640 px the row stacks and the buttons go full width. The note under the list says
 // plans can't be edited. With no plan of the creator's own, the §7.2 empty state leads (its "New plan" is the
@@ -40,7 +41,7 @@ import { formatKztIn, ledgerHref } from "@/lib/flow/esep-insights";
 import { PlanTray, slugFromTitle, type PlanDraft, type PlanField } from "./plan-tray";
 import { monthRange } from "./ledger-page";
 import { ledgerKzt, ledgerSums, type LedgerRowView } from "./ledger-row";
-import { useAdminApi } from "./use-admin";
+import { useAdminApi, type AdminPlanRow } from "./use-admin";
 
 /** "32 payments" (RU "32 платежа", KK "32 төлем"), the ledger's words. */
 function paymentsPhrase(tl: TFunction<(typeof dashLedger)["en"]>, n: number): string {
@@ -83,7 +84,7 @@ function planPrice(kzt: string, lang: Lang): string {
 }
 
 /** Newest plan of the creator's first (the server lists by creation), the guide's practice plan last. */
-export function orderPlans(plans: readonly PlanDTO[]): PlanDTO[] {
+export function orderPlans<P extends PlanDTO>(plans: readonly P[]): P[] {
   const own = plans.filter((p) => p.slug !== PRACTICE_SLUG).reverse();
   return [...own, ...plans.filter((p) => p.slug === PRACTICE_SLUG)];
 }
@@ -180,7 +181,8 @@ function PlanRow({
   stat,
   month,
 }: {
-  plan: PlanDTO;
+  /** activeMembers: absent from servers built before 20 Dec (the line then shows the month alone). */
+  plan: AdminPlanRow;
   fresh: boolean;
   sampleMade: boolean;
   copiesId: string;
@@ -197,6 +199,8 @@ function PlanRow({
   const reasonId = useId();
 
   const price = planPrice(plan.price.kzt, t.lang);
+  const active = typeof plan.activeMembers === "number" ? plan.activeMembers : null;
+  const monthShown = stat !== undefined && month;
   const terms = plan.periodDays === null ? t("list.once", { price }) : t("list.perPeriod", { price, period: lengthWords(t, plan.periodDays) });
   const grace = plan.periodDays !== null && plan.graceDays > 0 ? t("list.grace", { days: lengthWords(t, plan.graceDays) }) : null;
 
@@ -230,7 +234,13 @@ function PlanRow({
       <div className="grid gap-0.5">
         <p className="text-body text-ink tabular-nums">{terms}</p>
         {grace && <p className="text-small text-ink-2 tabular-nums">{grace}</p>}
-        {stat !== undefined && month && (
+        {active !== null && (
+          <p data-slot="plan-active" title={t("list.activeHint")} className="text-small text-ink-2 tabular-nums">
+            {t("list.active", { n: active })}
+            <span className="sr-only">{`. ${t("list.activeHint")}`}</span>
+          </p>
+        )}
+        {monthShown && (
           <p data-slot="plan-month" className="text-small text-ink-2 tabular-nums">
             {stat ? (
               <Link
@@ -290,14 +300,14 @@ function PlanRow({
 
 export interface PlansScreenProps {
   /** GET /api/admin/plans as the server sends it (creation order); null before the first load. */
-  plans: PlanDTO[] | null;
+  plans: AdminPlanRow[] | null;
   /** The first load is running (the skeleton shows only if it takes over 200 ms). */
   loading?: boolean;
   /** The load failed LOAD_ERROR_AFTER times in a row: the inline error over the last good list. */
   error?: unknown;
   onRetry?: () => void | Promise<void>;
   /** POST /api/admin/plans. */
-  onCreate: (input: NewPlanInput) => Promise<PlanDTO>;
+  onCreate: (input: NewPlanInput) => Promise<AdminPlanRow>;
   /** Open the new-plan tray on mount (?new=1, the plan-tray previews). */
   openOnMount?: boolean;
   /** The tray's starting values and the server's errors under its fields (plan-tray-errors). */
@@ -327,9 +337,9 @@ export function PlansScreen({
   const skeleton = useDelayed(loading);
   const [open, setOpen] = useState(openOnMount);
   /** Plans made in this visit, newest first; their rows lead the list. */
-  const [added, setAdded] = useState<PlanDTO[]>([]);
+  const [added, setAdded] = useState<AdminPlanRow[]>([]);
   /** The plan the server just made, held until the tray closes (however it closes). */
-  const pending = useRef<PlanDTO | null>(null);
+  const pending = useRef<AdminPlanRow | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [said, setSaid] = useState("");
 
@@ -500,7 +510,7 @@ function askedForTray(): boolean {
 export function PlansPage() {
   const admin = useAdminApi();
   const [openOnMount] = useState(() => (typeof window === "undefined" ? false : askedForTray()));
-  const [plans, setPlans] = useState<PlanDTO[] | null>(null);
+  const [plans, setPlans] = useState<AdminPlanRow[] | null>(null);
   const [failed, setFailed] = useState<{ error: unknown; count: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -585,13 +595,13 @@ export function PlansPreview({
   errors,
   monthStats = null,
 }: {
-  plans: PlanDTO[];
+  plans: AdminPlanRow[];
   open?: boolean;
   draft?: PlanDraft;
   errors?: Partial<Record<PlanField, string>>;
   monthStats?: PlansScreenProps["monthStats"];
 }) {
-  const create = useCallback(async (input: NewPlanInput): Promise<PlanDTO> => {
+  const create = useCallback(async (input: NewPlanInput): Promise<AdminPlanRow> => {
     await wait(400);
     const tiyn = Math.round(Number(input.priceKzt) * 100);
     return {
@@ -602,6 +612,7 @@ export function PlansPreview({
       graceDays: input.graceDays,
       maxPeriods: input.maxPeriods,
       joinUrl: null,
+      activeMembers: 0,
     };
   }, []);
   // The tray is a portal, so an open tray renders nothing on the server: no hydration mismatch.

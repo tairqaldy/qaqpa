@@ -49,6 +49,36 @@ describe("fixtures (api-contract §3)", () => {
     expect(admin.escrow?.spendableZec).toBeDefined();
     expect(admin.overpay.creditCents).not.toBeUndefined();
   });
+  it("carry the 20 Dec admin fields: payouts, renewal flags and members now, consistent with the other mocks", () => {
+    // Payouts: a released or refunded deal was paid out and mined, with a simulated txid (never a real 64-hex one).
+    for (const d of mock.getAdminDeals()) {
+      const p = d.payout!;
+      if (d.status === "released" || d.status === "refunded") {
+        expect(p).toMatchObject({ kind: d.status === "released" ? "release" : "refund", status: "confirmed", abandonable: false });
+        expect(p.txid).toMatch(/^sim-/);
+      } else {
+        expect(p).toEqual({ kind: null, status: "none", txid: null, abandonable: false });
+      }
+    }
+    // Renewals: pass rows say false or true, fee rows null; as many renewals as the Esep mock counts.
+    const rows = mock.getLedger();
+    for (const r of rows) {
+      if (r.source === "pass") expect(typeof r.renewal).toBe("boolean");
+      else expect(r.renewal).toBeNull();
+    }
+    const esep = mock.getEsepPayload({ from: "2026-12-01", to: "2026-12-31", regime: "simplified", lang: "en" });
+    expect(rows.filter((r) => r.renewal === true)).toHaveLength(esep.computed.renewals);
+    // Members now: the admin plans add up to the summary's activeMembers; the public list doesn't carry them.
+    const admin = mock.getAdminPlans();
+    expect(admin.map((p) => p.slug)).toEqual(mock.getPlans().map((p) => p.slug));
+    expect(admin.reduce((a, p) => a + p.activeMembers, 0)).toBe(mock.getSummary().activeMembers);
+    for (const p of mock.getPlans()) expect(p).not.toHaveProperty("activeMembers");
+  });
+  it("answer a new plan with activeMembers 0, as POST /api/admin/plans does", () => {
+    const made = mock.createPlan({ slug: "mock-test-members", title: "Members test", priceKzt: "1000", periodDays: 30, graceDays: 0, maxPeriods: 12 });
+    expect(made.activeMembers).toBe(0);
+    expect(mock.getAdminPlans().find((p) => p.slug === "mock-test-members")?.activeMembers).toBe(0);
+  });
   it("sort the ledger oldest first, like the server (W12)", () => {
     const at = mock.getLedger().map((r) => r.at);
     expect([...at].sort()).toEqual(at);

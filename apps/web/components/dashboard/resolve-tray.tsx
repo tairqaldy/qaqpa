@@ -9,33 +9,39 @@
 //            (packages/core/src/deals.ts runPayouts); the facts list shows price, Kepil fee and that amount.
 //   refund   "Refund Kepil #{id} to the buyer?": the buyer gets back what they paid less the network fee, and Kepil
 //            keeps no fee (startRefund). The amount paid isn't in the admin row, so it is said in words.
-//   retry    "Retry the payout of Kepil #{id}?" with "Use this only after a failed payout." (resolveDispute refuses
-//            unless the payout is marked failed).
-// Release and refund carry "Read both sides in the bot first." with a link to the bot, and the 10-confirmation line.
+//   retry    "Retry the payout of Kepil #{id}?" with "Check the escrow wallet before you send it again." (resolveDispute
+//            refuses unless the payout is marked failed; the deals page offers it only on a failed payout).
+//   abandon  "Mark the payout of Kepil #{id} as failed?" (abandon_payout, deals.ts abandonUnminedPayout): only for a sent
+//            payout still unmined 3 hours later; the facts show its transaction, and the body says what happens if the
+//            old transaction is mined after all (the deal is paid twice, and the server logs it).
+// Release and refund carry "Read both sides in the bot first." with a link to the bot, and the confirmations line
+// (10, or 3 on the demo server: `confs`).
 // When the escrow wallet holds less than the open deals, the tray says so before the button. A refusal shows inline
 // under the facts, in red with an icon (contract: errors are red, never colour alone), and the tray stays open;
 // "This deal is not disputed" offers "Reload the list". Server refusals are matched by their English words
 // (resolveDispute's AppError texts) so RU and KK readers get their own sentence.
 
 import { useState } from "react";
-import { AlertCircle, AlertTriangle, ArrowUpRight, MessagesSquare } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUpRight, MessagesSquare, SearchCheck } from "lucide-react";
 import { BOT_URL } from "@/components/content/links";
 import { useCoinUnit } from "@/components/primitives/network";
 import { StatefulButton } from "@/components/primitives/stateful-button";
 import { Tray } from "@/components/primitives/tray";
+import { shortTxid } from "@/components/primitives/txid-chip";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import type { HealthDTO } from "@/lib/dto";
 import { formatZec, zatToZec } from "@/lib/format";
+import { SPEND_CONFS } from "@/lib/flow/deal-view";
 import { zecToZat } from "@/lib/flow/status";
-import { useT } from "@/lib/i18n";
+import { plural, useT } from "@/lib/i18n";
 import { common } from "@/lib/i18n/common";
 import { dashDeals } from "@/lib/i18n/flow/dash-deals";
 import type { AdminDealRow } from "@/lib/view-types";
 import { cn } from "@/lib/utils";
 
-/** The decisions this tray confirms (abandon_payout has no control on this page). */
-export type ResolveKind = "release" | "refund" | "retry_payout";
+/** The decisions this tray confirms: a dispute's release or refund, a failed payout's retry, a stuck payout's abandon. */
+export type ResolveKind = "release" | "refund" | "retry_payout" | "abandon_payout";
 
 export interface ResolveTarget {
   deal: AdminDealRow;
@@ -52,6 +58,8 @@ export interface ResolveTrayProps {
   escrow?: HealthDTO["escrow"];
   /** "Reload the list" after the server says the deal moved on. */
   onReload?: () => void;
+  /** The deposit confirmations a payout waits for: 10, or 3 on the demo server (lib/flow/deal-view.ts spendConfsOf). */
+  confs?: number;
 }
 
 /** price − fee, exact (zatoshi), as a ZEC decimal string; null when either isn't a ZEC amount. */
@@ -70,7 +78,9 @@ export function escrowShort(escrow: HealthDTO["escrow"] | undefined): boolean {
   return spendable !== null && open !== null && spendable < open;
 }
 
-type ErrorKey = "notDisputed" | "notFunded" | "noRefund" | "noFailed" | "notFound";
+type ErrorKey = "notDisputed" | "notFunded" | "noRefund" | "noFailed" | "notFound" | "notSent" | "tooSoon" | "mined" | "changed";
+/** The refusals after which the list is out of date: the tray offers "Reload the list". */
+const RELOAD: ReadonlySet<ErrorKey> = new Set<ErrorKey>(["notDisputed", "noFailed", "notSent", "mined", "changed"]);
 
 /** The server's refusal → a sentence in the reader's language (and whether "Reload the list" helps). */
 function refusal(e: unknown): { key: ErrorKey } | { common: "error.rateLimited" | "error.network" | "error.generic" } {
@@ -83,6 +93,11 @@ function refusal(e: unknown): { key: ErrorKey } | { common: "error.rateLimited" 
     if (m.includes("not fully funded")) return { key: "notFunded" };
     if (m.includes("refund address") || m.includes("nothing to refund")) return { key: "noRefund" };
     if (m.includes("no failed payout")) return { key: "noFailed" };
+    // abandonUnminedPayout's words; "no sent payout … mined" and "hours unmined" before "is mined".
+    if (m.includes("no sent payout")) return { key: "notSent" };
+    if (m.includes("hours unmined")) return { key: "tooSoon" };
+    if (m.includes("is mined")) return { key: "mined" };
+    if (m.includes("changed meanwhile")) return { key: "changed" };
   }
   return { common: "error.generic" };
 }
@@ -106,7 +121,7 @@ function Note({ icon: Icon, children, className }: { icon: typeof AlertCircle; c
   );
 }
 
-export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: ResolveTrayProps) {
+export function ResolveTray({ target, onClose, onConfirm, escrow, onReload, confs = SPEND_CONFS }: ResolveTrayProps) {
   const t = useT(dashDeals);
   const tc = useT(common);
   const unit = useCoinUnit();
@@ -124,15 +139,31 @@ export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: Re
   const money = (zec: string) => formatZec(zec, { unit });
   const toSeller = sellerGets(deal);
   const kind = t(`kinds.${deal.kind}`);
+  const txid = action === "abandon_payout" ? (deal.payout?.txid ?? null) : null;
+  const confsPhrase = plural(t.lang, confs, {
+    one: t("confs.one", { n: confs }),
+    few: t("confs.few", { n: confs }),
+    many: t("confs.many", { n: confs }),
+    other: t("confs.other", { n: confs }),
+  });
 
   const title =
     action === "release"
       ? t("tray.releaseTitle", { amount: toSeller === null ? money(deal.priceZec) : money(toSeller), id })
       : action === "refund"
         ? t("tray.refundTitle", { id })
-        : t("tray.retryTitle", { id });
+        : action === "retry_payout"
+          ? t("tray.retryTitle", { id })
+          : t("tray.abandonTitle", { id });
 
-  const confirm = action === "release" ? t("tray.confirm.release") : action === "refund" ? t("tray.confirm.refund") : t("tray.confirm.retry");
+  const confirm =
+    action === "release"
+      ? t("tray.confirm.release")
+      : action === "refund"
+        ? t("tray.confirm.refund")
+        : action === "retry_payout"
+          ? t("tray.confirm.retry")
+          : t("tray.confirm.abandon");
   const errorText = error ? ("key" in error ? t(`tray.errors.${error.key}`, { id }) : tc(error.common)) : null;
 
   return (
@@ -164,6 +195,8 @@ export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: Re
       <div data-slot="resolve-tray" data-action={action} className="grid gap-4 pt-1">
         {action === "retry_payout" ? (
           <Note icon={AlertCircle}>{t("tray.retryLine")}</Note>
+        ) : action === "abandon_payout" ? (
+          <Note icon={SearchCheck}>{t("tray.abandonLine")}</Note>
         ) : (
           <Note icon={MessagesSquare}>
             <p>{t("tray.readFirst")}</p>
@@ -182,6 +215,13 @@ export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: Re
         <dl className="divide-y divide-stroke rounded-card border border-stroke px-4">
           <Fact label={t("tray.facts.deal")}>{`${t("row.title", { id })} · ${kind}`}</Fact>
           <Fact label={t("tray.facts.price")}>{money(deal.priceZec)}</Fact>
+          {txid && (
+            <Fact label={t("tray.facts.txid")}>
+              <span title={txid} className="font-mono text-small [font-variant-ligatures:none]">
+                {shortTxid(txid)}
+              </span>
+            </Fact>
+          )}
           {action === "release" && (
             <>
               <Fact label={t("tray.facts.fee")}>{money(deal.feeZec)}</Fact>
@@ -204,9 +244,11 @@ export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: Re
           )}
         </dl>
 
-        <p className="text-body text-pretty text-ink-2">{action === "retry_payout" ? t("tray.retryBody") : t("tray.body")}</p>
+        <p className="text-body text-pretty text-ink-2">
+          {action === "retry_payout" ? t("tray.retryBody") : action === "abandon_payout" ? t("tray.abandonBody") : t("tray.body", { confs: confsPhrase })}
+        </p>
 
-        {escrowShort(escrow) && escrow && (
+        {action !== "abandon_payout" && escrowShort(escrow) && escrow && (
           <Note icon={AlertCircle}>{t("escrow.short", { spendable: money(escrow.spendableZec), open: money(escrow.openDealsZec) })}</Note>
         )}
 
@@ -216,7 +258,7 @@ export function ResolveTray({ target, onClose, onConfirm, escrow, onReload }: Re
               <AlertTriangle aria-hidden className="mt-px size-4 shrink-0" strokeWidth={1.75} />
               <span>{errorText}</span>
             </p>
-            {error && "key" in error && error.key === "notDisputed" && onReload && (
+            {error && "key" in error && RELOAD.has(error.key) && onReload && (
               <Button
                 variant="ghost"
                 size="sm"

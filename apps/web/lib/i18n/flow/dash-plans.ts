@@ -41,6 +41,10 @@ const en = {
     /** Under the terms: the plan's pass payments this month (the ledger's rows with this plan). {payments}: "32 payments". */
     month: "This month: {payments} · {kzt}",
     monthNone: "No payments this month",
+    /** Before the month line: the plan's members now (GET /api/admin/plans activeMembers). */
+    active: "Active now: {n}",
+    /** Its tooltip and screen-reader text: the server's rule (passes.ts listPlansAdmin). */
+    activeHint: "Passes of this plan that give access now, grace days included",
     /** The month line is a link to the ledger filtered to the plan. */
     monthLink: "See {plan} in the ledger",
     note: "Plans can't be edited yet. To change a price, create a new plan and share its link.",
@@ -137,6 +141,8 @@ const ru: Strings<typeof en> = {
     copyFailed: "Не получилось скопировать. Выделите ссылку и скопируйте вручную:",
     month: "В этом месяце: {payments} · {kzt}",
     monthNone: "В этом месяце платежей нет",
+    active: "Активны сейчас: {n}",
+    activeHint: "Пропуска этого тарифа, которые сейчас дают доступ, включая дни льготы",
     monthLink: "Открыть {plan} в журнале",
     note: "Тарифы пока нельзя изменить. Чтобы поменять цену, создайте новый тариф и поделитесь его ссылкой.",
     created: "Тариф «{title}» создан. Он в начале списка.",
@@ -229,6 +235,8 @@ const kk: Strings<typeof en> = {
     copyFailed: "Көшіру мүмкін болмады. Сілтемені белгілеп, қолмен көшіріңіз:",
     month: "Осы айда: {payments} · {kzt}",
     monthNone: "Осы айда төлем жоқ",
+    active: "Қазір белсенді: {n}", // KK: proofread
+    activeHint: "Осы тарифтің қазір қолжетімділік беретін рұқсатнамалары, жеңілдік күндерімен қоса", // KK: proofread
     monthLink: "{plan} тарифін тізілімде ашу",
     note: "Тарифтерді әзірге өзгерту мүмкін емес. Бағаны өзгерту үшін жаңа тариф жасап, оның сілтемесімен бөлісіңіз.",
     created: "«{title}» тарифі жасалды. Ол тізімнің басында.",

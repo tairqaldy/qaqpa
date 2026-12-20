@@ -86,7 +86,7 @@ const en = {
     fallbackHeadline: "{month}: {income} of income",
     /** A template highlight per by_plan row. {plan}: the plan's title or "Kepil fees"; {income}: "66 000 ₸". */
     planLine: "{plan}: {income}",
-    /** The template's disclaimer (the server's own words, without its English "AI explanation unavailable"). */
+    /** The template's disclaimer (the server's own words, without its "AI explanation unavailable" label). */
     disclaimer: "Draft for your accountant, not tax advice.",
   },
   insights: {
@@ -105,8 +105,6 @@ const en = {
     check: "Check in the ledger",
     /** → /how-it-works#esep, which explains how Esep computes income and tax (not the limit itself). */
     limitLink: "How Esep counts",
-    /** Under the renewals card, in place of a link: ledger rows don't mark renewals, so the ledger can't confirm it. */
-    renewalsSource: "Counted in “What Esep sees”. The ledger doesn't mark which payments were renewals.",
   },
 };
 
@@ -174,7 +172,6 @@ const ru: Strings<typeof en> = {
     payments: { one: "платежа", few: "платежей", many: "платежей", other: "платежей" },
     check: "Проверить в журнале",
     limitLink: "Как считает Esep",
-    renewalsSource: "Посчитано в «Что видит Esep». Журнал не отмечает, какие платежи — продления.",
   },
 };
 
@@ -243,7 +240,6 @@ const kk: Strings<typeof en> = {
     payments: { one: "төлемнің", few: "төлемнің", many: "төлемнің", other: "төлемнің" },
     check: "Тізілімнен тексеру",
     limitLink: "Esep қалай есептейді",
-    renewalsSource: "«Esep нені көреді» бөлімінде есептелді. Тізілім қай төлемнің ұзарту екенін белгілемейді.",
   },
 };
 

@@ -69,10 +69,14 @@ describe("esepInsights on the November fixture", () => {
     expect(q.get("plan")).toBe("Insider KZ");
   });
 
-  it("renewals: computed.renewals of computed.payments, with the share, and no ledger link (rows carry no renewal flag)", () => {
+  it("renewals: computed.renewals of computed.payments, with the share, linked to the ledger's renewals", () => {
     const r = byKind(list, "renewals")!;
     expect(r).toMatchObject({ renewals: 18, payments: 30, pct: 60 });
-    expect(r.href).toBeNull();
+    expectLedgerRange(r.href, NOV.from, NOV.to);
+    const q = new URL(r.href, "http://x").searchParams;
+    expect(q.get("source")).toBe("pass");
+    expect(q.get("renewal")).toBe("1");
+    expect(q.get("plan")).toBeNull();
   });
 
   it("best week: the week with the most income, linked to its Monday–Sunday", () => {
@@ -224,16 +228,26 @@ describe("kztInText", () => {
     expect(kztInText("66,000.00 ₸", "en")).toBe(k("66 000 ₸"));
   });
 
+  it("reads the server's Russian-style tiyn in English text (a comma and two digits before the unit)", () => {
+    expect(kztInText("income 1 046 869,09 ₸", "en")).toBe(k("income 1 046 869.09 ₸"));
+    expect(kztInText("81 712,90 ₸", "en")).toBe(k("81 712.90 ₸"));
+    expect(kztInText("41,874.76 ₸", "en")).toBe(k("41 874.76 ₸"));
+    expect(kztInText("1,046 ₸", "en")).toBe(k("1 046 ₸"));
+    expect(kztInText("66 000 ₸", "en")).toBe(k("66 000 ₸"));
+    expect(kztInText("12,5 ₸", "en")).toBe("12,5 ₸");
+  });
+
   it("keeps Russian and Kazakh amounts (and normalises their spaces)", () => {
     expect(kztInText("Ноябрь 2026: доход 81\u00A0712,90 ₸", "ru")).toBe(k("Ноябрь 2026: доход 81 712,90 ₸"));
     expect(kztInText("табыс 81 712.9 ₸", "kk")).toBe(k("табыс 81 712,90 ₸"));
     expect(kztInText("в 2026 году 29 000 ₸", "ru")).toBe(k("в 2026 году 29 000 ₸"));
+    // Whole tenge stay whole (the match's offset is never read as tiyn).
+    expect(kztInText("итого: 66 000 ₸ и 2000 ₸", "ru")).toBe(k("итого: 66 000 ₸ и 2 000 ₸"));
   });
 
   it("leaves everything that isn't a whole tenge amount alone", () => {
     for (const [text, lang] of [
       ["4% of the base; form 910.00 twice a year; 30 / 12 / 18", "en"],
-      ["81 712,90 ₸", "en"],
       ["3268.515 ₸", "en"],
       ["0.2657 TAZ", "ru"],
       ["", "kk"],

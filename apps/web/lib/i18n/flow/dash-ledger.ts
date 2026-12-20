@@ -29,6 +29,9 @@ const en = {
     plan: "Plan: {plan}",
     /** The chip's remove button, for screen readers and as its tooltip. */
     clearPlan: "Show every plan, not only {plan}",
+    /** The renewals filter's chip (?renewal=1, from Esep's renewals insight): pass payments that extended a pass. */
+    renewals: "Renewals",
+    clearRenewals: "Show every payment, not only renewals",
   },
   /** {count} is the plural phrase below. */
   totals: "{count} · {kzt} · {zec}",
@@ -140,6 +143,8 @@ const ru: Strings<typeof en> = {
     badRange: "Дата начала позже даты конца.",
     plan: "Тариф: {plan}",
     clearPlan: "Показать все тарифы, не только {plan}",
+    renewals: "Продления",
+    clearRenewals: "Показать все платежи, не только продления",
   },
   totals: "{count} · {kzt} · {zec}",
   payments: { one: "{n} платёж", few: "{n} платежа", many: "{n} платежей", other: "{n} платежа" },
@@ -236,6 +241,8 @@ const kk: Strings<typeof en> = {
     badRange: "Басталу күні аяқталу күнінен кейін тұр.",
     plan: "Тариф: {plan}",
     clearPlan: "Тек {plan} емес, барлық тарифті көрсету",
+    renewals: "Ұзартулар", // KK: proofread
+    clearRenewals: "Тек ұзартуларды емес, барлық төлемді көрсету", // KK: proofread
   },
   totals: "{count} · {kzt} · {zec}",
   payments: { one: "{n} төлем", few: "{n} төлем", many: "{n} төлем", other: "{n} төлем" },
