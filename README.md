@@ -59,7 +59,7 @@ Details and every txid are in [What works now](#what-works-now). In short:
 
 Tests and checks, measured on 20 December before submission:
 
-- `pnpm test`: 1443 tests in 90 files pass.
+- `pnpm test`: 1461 tests in 92 files pass.
 - `pnpm typecheck` and `pnpm lint:web`: no errors.
 - `pnpm verify`: 10 of 10 live testnet transactions pass on two public explorers.
 - CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
