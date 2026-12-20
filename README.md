@@ -11,7 +11,7 @@ Qaqpa (қақпа, "the gate") sells access to private Telegram channels for shi
 | --- | --- |
 | Repository | https://github.com/tairqaldy/qaqpa |
 | Demo video | Link added at submission ([shot list](docs/demo-script.md)) |
-| Live app | Link added at submission. On it, the admin API, which holds the creator's real data, answers 404 to the internet. The local demo below shows the creator dashboard: with its printed token on demo data, or at `/dashboard?sample=1` on sample data with no token |
+| Live app | **https://qaqpa.vercel.app**, on Zcash testnet: real passes, deals and Esep orders paid in TAZ, and the bot @atd_zcash_bot. The web app runs on Vercel; the API, bot, jobs, database and both wallets run on the team's machine in Kazakhstan, reached through a Cloudflare tunnel ([production.md](docs/production.md), section 0). The admin and demo APIs answer 404 to the internet, so the creator dashboard there shows sample data only: `/dashboard?sample=1`, or the local demo below with its printed token |
 | CI | Type checks, tests, ESLint and the web build on every push to `main`: [GitHub Actions](https://github.com/tairqaldy/qaqpa/actions/workflows/ci.yml) |
 | Network | Zcash testnet only. Test coins (TAZ) have no value |
 

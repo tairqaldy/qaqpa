@@ -1,10 +1,19 @@
 # Production plan
 
-Revised Sat 19 Dec 2026, 23:00 (Astana time, UTC+5), after two reviews of the deploy kit. Facts about prices, laws and providers were checked on 19 Dec and carry their links. **UNVERIFIED** marks what we could not check, and says what we tried. Nothing is bought, registered or public yet.
+Revised Sat 19 Dec 2026, 23:00 (Astana time, UTC+5), after two reviews of the deploy kit. Facts about prices, laws and providers were checked on 19 Dec and carry their links. **UNVERIFIED** marks what we could not check, and says what we tried. Nothing is bought or registered; what is public since 20 Dec is in section 0.
 
 How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md](security.md). This page decides where the judges' copy runs and what production takes later. The step-by-step move (machine names, exact commands, timings) is in the team's private context repo, `ops/qaqpa-homeserver-runbook.md`, because it describes our own machines.
 
-## 1. Decision summary
+## 0. What runs now (20 Dec, 11:50)
+
+The home-server move below was dropped on 20 Dec. What judges reach instead:
+
+- **Web:** Vercel, project `qaqpa`, at https://qaqpa.vercel.app, built from the repo root with `apps/web` as its root directory. Its settings: `API_ORIGIN` (the tunnel's URL), `PUBLIC_BASE_URL=https://qaqpa.vercel.app`, `FRAME_ANCESTORS=https://web.telegram.org`, `NEXT_PUBLIC_USE_MOCKS=0`. It holds no data: it renders pages and passes `/api/*` on.
+- **API, bot, jobs, database, both wallets:** the live testnet server on the team's Mac in Kazakhstan (`DEMO_MODE=0`, `TRUST_PROXY=1`, `PUBLIC_BASE_URL` as above), unchanged from the setup that made the live transactions in the README.
+- **Between them:** a Cloudflare quick tunnel to [`infra/tunnel-edge.mjs`](../infra/tunnel-edge.mjs) on 127.0.0.1:3102, which passes `/api/*` only, answers 404 for `/api/admin*` and `/api/demo*`, and sets `X-Forwarded-For` from `CF-Connecting-IP` so the rate limits key on the caller Cloudflare saw. The admin API, and with it the creator's real dashboard data, stays on the Mac.
+- **Limits:** the Mac must stay on and awake. A quick tunnel gets a new random name at every start, so a restart also updates `API_ORIGIN` on Vercel and redeploys (one script, about two minutes); while the tunnel is down the pages still load and every API call fails with the app's own error states. Requests pass through Vercel (US/EU) on their way to Kazakhstan, Telegram ids from the Mini App included; the database itself stays in Kazakhstan.
+
+## 1. Decision summary (19 Dec plan, superseded by section 0)
 
 - **What runs.** The submitted commit, live on Zcash **testnet**, `DEMO_MODE=0`: edge (Caddy), web (Next), server (API, bot, jobs), and two zecd light wallets (watch-only for passes, custodial escrow for Kepil).
 - **Where.** Tair's always-on home server (Windows 11, Docker in WSL), compose project `qaqpa`, public through Tailscale Funnel. $0. Up until results (about 28 Dec).
