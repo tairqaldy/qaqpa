@@ -37,6 +37,7 @@ export const ConfigSchema = z.object({
   OVERPAY_BASE_URL: str("https://overpay.com"),
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
   OVERPAY_MODEL: str("openai/gpt-5-mini"),
+  OVERPAY_ASSISTANT_MODEL: str("~anthropic/claude-haiku-latest"), // the bot's assistant (assistant.ts): small, cheap, calls tools; "off" = none
   OVERPAY_MAX_CENTS_PER_CALL: int(5),
   ESEP_REPORT_PRICE_ZAT: int(100000), // Esep for hire (reports.ts): price of one report, 0.001 ZEC (TAZ on testnet)
   AI_MAX_CENTS_PER_HOUR: int(100), // global cap on AI spend (ai_runs.cost_cents) in any hour; deal drafts stop above it
