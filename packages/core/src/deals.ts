@@ -267,13 +267,74 @@ async function checkChannel(ctx: Ctx, chatRef: string, sellerTg: string | null, 
   return { chatId: info.id, asset: { ref: chatRef, title: info.title, members: info.members, ownerIsSeller: sellerTg !== null && own.ownerId === sellerTg, botIsAdmin: own.botIsAdmin } };
 }
 
+// ---------------------------------------------------------------- personal usernames (tg_username, F-DEAL-16)
+/** createDeal, acceptDeal: the seller's account does not carry the username of the deal. */
+export const USERNAME_NOT_YOURS = "Message the bot from the account that holds this username now";
+/** acceptDeal: the seller let the username go between the proof and the other side's yes. */
+export const USERNAME_MOVED = "The seller no longer holds this username";
+/** "@Name" and "name" are one username: Telegram ignores case, and from.username comes without the "@". */
+export const sameUsername = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && a.replace(/^@/, "").toLowerCase() === b.replace(/^@/, "").toLowerCase();
+
+/**
+ * Whether this account carries the username now (getChat by user id, which the bot may call for anyone who has written
+ * to it). null: Telegram refused. UNVERIFIED on live Telegram: how soon getChat shows a changed username. So it only
+ * decides where nobody's own message can (the deadline, a refund), and from.username decides the rest.
+ */
+async function carriesUsername(ctx: Ctx, tgId: string | null, ref: string | null): Promise<boolean | null> {
+  if (tgId === null) return null;
+  const info = await ctx.tg.getChatInfo(tgId);
+  return info ? sameUsername(info.username, ref) : null;
+}
+
+/** awaiting_transfer -> verified for a username sale, in one transaction. True when this call moved it. */
+function verifyUsername(ctx: Ctx, id: number): boolean {
+  return tx(ctx.db, () => {
+    if (!moveStatus(ctx, id, ["awaiting_transfer"], "verified")) return false;
+    dealEvent(ctx, id, "owner_checked", { note: "the buyer holds the username" });
+    enqueue(ctx, { kind: "deal_owner_confirmed", dealId: id });
+    return true;
+  });
+}
+
+/**
+ * An update from this account reached the bot: `username` is its from.username, which Telegram sets and the sender
+ * cannot forge. Every funded username sale where this account is the buyer and now carries the name is verified.
+ * Two accounts never share a username, so the seller has let it go. Returns the deals this call verified.
+ */
+export function confirmUsername(ctx: Ctx, p: { tgUserId: string; username?: string | null }): { dealId: number; ref: string }[] {
+  if (!p.username || !validTgId(p.tgUserId)) return [];
+  return all<DealRow>(ctx.db, "SELECT * FROM deals WHERE kind = 'tg_username' AND status = 'awaiting_transfer' AND buyer_tg_id = ? ORDER BY id", p.tgUserId)
+    .filter((d) => sameUsername(d.asset_ref, p.username) && verifyUsername(ctx, d.id))
+    .map((d) => ({ dealId: d.id, ref: d.asset_ref! }));
+}
+
+/**
+ * A username sale past deliver_by. The buyer may have taken the name and said nothing, so it is never refunded blindly:
+ * the buyer carries it: verified; the seller still carries it: refund; nobody we can see does: the operator decides.
+ */
+async function usernameDeadline(ctx: Ctx, d: DealRow): Promise<void> {
+  let buyer: boolean | null = null, seller: boolean | null = null;
+  try {
+    buyer = await carriesUsername(ctx, d.buyer_tg_id, d.asset_ref);
+    if (buyer !== true) seller = await carriesUsername(ctx, d.seller_tg_id, d.asset_ref);
+  } catch (e) {
+    buyer = seller = null;
+    ctx.log.warn("username check failed", { dealId: d.id, error: String((e as Error).message).slice(0, 200) });
+  }
+  if (buyer === true) verifyUsername(ctx, d.id);
+  // `buyer` must be a clear "no": a seller's name read a moment too early must not refund a buyer we could not read.
+  else if (seller === true && buyer === false) tx(ctx.db, () => { startRefund(ctx, dealById(ctx, d.id)!); });
+  else toDisputed(ctx, d.id, "username holder unclear at the deadline");
+}
+
 /** The bullet characters handlers.ts cleanWhat replaces (BOT-7). */
 const WHAT_BULLETS = /[\u2022\u25CF\u25AA\u25E6\u2023\u2219\u25A0\u25A1\u25B8\u25BA\u2043]/g;
 
 function validateTerms(ctx: Ctx, t: DealTerms): DealTerms {
   const bad = (m: string) => new AppError("invalid", m);
   if (!t || typeof t !== "object") throw bad("Missing terms");
-  if (t.kind !== "tg_channel" && t.kind !== "service") throw bad("This kind of deal is not supported yet");
+  if (t.kind !== "tg_channel" && t.kind !== "service" && t.kind !== "tg_username") throw bad("This kind of deal is not supported yet");
   // BOT-7 (defence in depth): one line, no list bullets, like the bot's cleanWhat (apps/server/src/bot/handlers.ts), so a
   // deal made over the HTTP API cannot carry fake lines or bullets into the deal page, the Mini App or the other side's prompt.
   const what = typeof t.what === "string" ? t.what.replace(WHAT_BULLETS, " ").replace(/[\s\u2028\u2029\u0085]+/g, " ").trim() : "";
@@ -290,13 +351,16 @@ function validateTerms(ctx: Ctx, t: DealTerms): DealTerms {
   if (t.kind === "tg_channel") {
     if (typeof t.assetRef !== "string" || !CHANNEL_RE.test(t.assetRef)) throw bad("Give the channel as @username");
     if (t.acceptance !== "bot_owner_check") throw bad("A channel sale is confirmed by the ownership check");
+  } else if (t.kind === "tg_username") {
+    if (typeof t.assetRef !== "string" || !CHANNEL_RE.test(t.assetRef)) throw bad("Give the username as @username");
+    if (t.acceptance !== "bot_username_check") throw bad("A username sale is confirmed by the username check");
   } else {
     if (t.assetRef !== null && t.assetRef !== undefined) throw bad("A service deal has no channel");
     if (t.acceptance !== "buyer_confirms") throw bad("A service is confirmed by the buyer");
   }
   const fee = dealFeeZat(t.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
   if (t.priceZat - fee < 1) throw bad("The price is too small");
-  return { kind: t.kind, assetRef: t.kind === "tg_channel" ? t.assetRef : null, what, priceZat: t.priceZat, deliverBy: t.deliverBy, acceptance: t.acceptance, lang: t.lang };
+  return { kind: t.kind, assetRef: t.kind === "service" ? null : t.assetRef, what, priceZat: t.priceZat, deliverBy: t.deliverBy, acceptance: t.acceptance, lang: t.lang };
 }
 
 // ---------------------------------------------------------------- create, read
@@ -304,10 +368,11 @@ function validateTerms(ctx: Ctx, t: DealTerms): DealTerms {
  * Creates a deal in "offered". The creator's side is accepted at once when `address` is given.
  * Checks caps (ESCROW_MAX_DEAL_ZAT, ESCROW_MAX_OPEN_ZAT), computes the fee, takes the next escrow
  * index, and for tg_channel runs the pre-check (bot is admin, owner == seller when the seller is known).
+ * tg_username: a seller proves the name with `tgUsername`, the from.username of their own message to the bot.
  * The creator is shown only their own token and `inviteCode` (the share link). The other side's token is for
  * that side alone: it is handed out by claimInvite once a Telegram account has taken the side.
  */
-export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string | null; terms: DealTerms; address?: string }): Promise<{ dealId: number; sellerToken: string; buyerToken: string; inviteCode: string }> {
+export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string | null; tgUsername?: string | null; terms: DealTerms; address?: string }): Promise<{ dealId: number; sellerToken: string; buyerToken: string; inviteCode: string }> {
   const escrow = requireEscrow(ctx);
   if (p.role !== "buyer" && p.role !== "seller") throw new AppError("invalid", "Unknown role");
   if (p.tgUserId != null && !validTgId(p.tgUserId)) throw new AppError("invalid", "Bad Telegram account");
@@ -323,6 +388,9 @@ export async function createDeal(ctx: Ctx, p: { role: DealRole; tgUserId: string
     if (p.role === "buyer" && buyerTg === null) throw new AppError("invalid", "Open the deal in Telegram to continue");
     const c = await checkChannel(ctx, terms.assetRef!, sellerTg, buyerTg);
     chatId = c.chatId; snapshot = c.asset;
+  } else if (terms.kind === "tg_username") {
+    if (tgId === null) throw new AppError("invalid", "Open the deal in Telegram to continue");
+    if (p.role === "seller" && !sameUsername(p.tgUsername, terms.assetRef)) throw new AppError("invalid", USERNAME_NOT_YOURS);
   }
 
   const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
@@ -466,7 +534,7 @@ export function claimInvite(ctx: Ctx, code: string, tgUserId: string): InviteCla
 
 // ---------------------------------------------------------------- accept, decline, service flow
 /** Accept the terms with the payout (seller) or refund (buyer) address. When both sides have accepted: awaiting_payment, pay_by = now + ESCROW_PAY_WINDOW_SEC. */
-export async function acceptDeal(ctx: Ctx, token: string, p: { address: string; tgUserId?: string | null }): Promise<DealDTO> {
+export async function acceptDeal(ctx: Ctx, token: string, p: { address: string; tgUserId?: string | null; tgUsername?: string | null }): Promise<DealDTO> {
   const found = dealByToken(ctx, token);
   if (!found) throw new AppError("not_found", "Deal not found");
   const { role } = found;
@@ -483,6 +551,14 @@ export async function acceptDeal(ctx: Ctx, token: string, p: { address: string; 
   if (pre.kind === "tg_channel") {
     if (buyerTg === null && role === "buyer") throw new AppError("invalid", "Open the deal in Telegram to accept it");
     if (other) chatCheck = await checkChannel(ctx, pre.asset_chat_id!, sellerTg, buyerTg);
+  } else if (pre.kind === "tg_username") {
+    // Only the bot sees from.username, so a page link cannot accept a username sale, in demo mode neither.
+    if (tgId === null) throw new AppError("invalid", "Open the deal in Telegram to accept it");
+    if (role === "seller") {
+      if (!sameUsername(p.tgUsername, pre.asset_ref)) throw new AppError("invalid", USERNAME_NOT_YOURS);
+    } else if ((await carriesUsername(ctx, sellerTg, pre.asset_ref)) === false) {
+      throw new AppError("conflict", USERNAME_MOVED); // proved when the deal was made, given up since
+    }
   }
 
   tx(ctx.db, () => {
@@ -811,8 +887,12 @@ function eventOnce(ctx: Ctx, dealId: number, type: string): boolean {
  * owner == buyer but username changed/bot gone → disputed; owner == buyer but another admin remains (the seller or any
  * other account), or the admin list is unknown → wait (both sides told once), and disputed at deliver_by;
  * past deliver_by: a fresh check, refund only when the seller still owns it and the bot is still admin, else disputed.
+ * tg_username deals are verified by the buyer's own message (confirmUsername); here only their deadline is decided.
  */
 export async function verifyDeals(ctx: Ctx): Promise<void> {
+  for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_transfer' AND kind = 'tg_username' AND deliver_by <= ?", ctx.clock.now())) {
+    await usernameDeadline(ctx, d);
+  }
   const rows = all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_transfer' AND kind = 'tg_channel'");
   for (const d of rows) {
     // Only for a demo database written before simulateDeal("transfer") moved the deal itself: a deal flagged in kv
@@ -896,7 +976,7 @@ export function dealDeadlines(ctx: Ctx): void {
         enqueue(ctx, { kind: "deal_expired", dealId: d.id });
       }
     }
-    for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE (status = 'in_progress' OR (status = 'awaiting_transfer' AND kind != 'tg_channel')) AND deliver_by IS NOT NULL AND deliver_by <= ?", now)) {
+    for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE (status = 'in_progress' OR (status = 'awaiting_transfer' AND kind NOT IN ('tg_channel', 'tg_username'))) AND deliver_by IS NOT NULL AND deliver_by <= ?", now)) {
       startRefund(ctx, d);
     }
     for (const d of all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'delivered' AND accept_by IS NOT NULL AND accept_by <= ?", now)) {
@@ -973,7 +1053,7 @@ export async function runPayouts(ctx: Ctx): Promise<void> {
       const already = await findPayoutTx(ctx, escrow, r);
       if (already) { takeFound(ctx, r, already); continue; }
       if (!fundingIsDeep(ctx, r)) continue;
-      if (r.kind === "refund" && !(await channelRefundAllowed(ctx, r.deal_id))) continue;
+      if (r.kind === "refund" && !(await handoverRefundAllowed(ctx, r.deal_id))) continue;
       const total = r.zat + r.surplus_zat;
       if (spendable === null) spendable = await escrow.spendableZat();
       if (spendable - spentThisRun < total) { ctx.log.warn("escrow wallet cannot cover payout yet", { dealId: r.deal_id }); continue; }
@@ -1223,29 +1303,36 @@ function fundingIsDeep(ctx: Ctx, r: PayoutRow): boolean {
  * (the deal was funded). The seller still owns it: send. Anyone else (the buyer, after a hand-over just past the
  * deadline) or no owner the bot can see: the refund row goes and the deal becomes a dispute, so the buyer never gets
  * both the channel and the money. Telegram failing: wait, and a dispute once it has failed for an hour. A refund the
- * operator chose (resolveDispute, kv refund_ok) and deals never funded are not checked.
+ * operator chose (resolveDispute, kv refund_ok) and deals never funded are not checked. A username sale is checked the
+ * same way: the refund leaves only while the seller still carries the name.
  */
-async function channelRefundAllowed(ctx: Ctx, dealId: number): Promise<boolean> {
+async function handoverRefundAllowed(ctx: Ctx, dealId: number): Promise<boolean> {
   const d = dealById(ctx, dealId);
-  if (!d || d.kind !== "tg_channel" || d.status !== "refunding") return true;
+  if (!d || d.kind === "service" || d.status !== "refunding") return true;
   if (kvGet(ctx.db, `refund_ok:${d.id}`) === "1") return true;
   if (!one(ctx.db, "SELECT 1 AS x FROM events WHERE deal_id = ? AND type = 'funded'", d.id)) return true;
   const failKey = `refund_owner_fail:${d.id}`;
-  let ownerId: string | null;
+  const username = d.kind === "tg_username";
+  let withSeller: boolean;
   try {
-    if (!d.asset_chat_id) throw new Error("no chat");
-    ownerId = (await ctx.tg.getChatOwner(d.asset_chat_id)).ownerId;
+    if (username) {
+      withSeller = (await carriesUsername(ctx, d.seller_tg_id, d.asset_ref)) === true;
+    } else {
+      if (!d.asset_chat_id) throw new Error("no chat");
+      const { ownerId } = await ctx.tg.getChatOwner(d.asset_chat_id);
+      withSeller = ownerId !== null && ownerId === d.seller_tg_id;
+    }
   } catch (e) {
     const now = ctx.clock.now();
     const first = Number(kvGet(ctx.db, failKey) ?? 0);
     if (first === 0) kvSet(ctx.db, failKey, String(now));
-    ctx.log.warn("owner check before a channel refund failed", { dealId: d.id, error: String((e as Error).message).slice(0, 200) });
-    if (first !== 0 && now - first >= REFUND_OWNER_CHECK_MAX_SEC) refundToDispute(ctx, d.id, "channel owner unreadable before the refund");
+    ctx.log.warn("owner check before a refund failed", { dealId: d.id, error: String((e as Error).message).slice(0, 200) });
+    if (first !== 0 && now - first >= REFUND_OWNER_CHECK_MAX_SEC) refundToDispute(ctx, d.id, username ? "username holder unreadable before the refund" : "channel owner unreadable before the refund");
     return false;
   }
   run(ctx.db, "DELETE FROM kv WHERE key = ?", failKey);
-  if (ownerId !== null && ownerId === d.seller_tg_id) return true;
-  refundToDispute(ctx, d.id, "channel not with the seller before the refund");
+  if (withSeller) return true;
+  refundToDispute(ctx, d.id, username ? "username not with the seller before the refund" : "channel not with the seller before the refund");
   return false;
 }
 
@@ -1373,7 +1460,7 @@ export function forgetDealSide(ctx: Ctx, token: string, by?: DealActor): DealFor
 
 // ---------------------------------------------------------------- demo and admin
 /**
- * DEMO_MODE: "payment" = a simulated receipt for the price; "transfer" = a channel sale's owner check passes at once
+ * DEMO_MODE: "payment" = a simulated receipt for the price; "transfer" = a channel or username sale's check passes at once
  * (awaiting_transfer -> verified, in this request), and the deals job releases it once the deposit is deep enough.
  */
 export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "transfer"): Promise<void> {
@@ -1391,7 +1478,7 @@ export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "t
       insertSimulatedReceipt(ctx, { wallet: "escrow", addrIndex: cur.addr_index, zat: cur.price_zat - seen, memo: memo(cur.id) });
     });
   } else if (step === "transfer") {
-    if (d.kind !== "tg_channel") throw new AppError("invalid", "Only channel deals have a transfer");
+    if (d.kind === "service") throw new AppError("invalid", "Only channel and username deals have a transfer");
     // The owner check runs here, in the request, as verifyDeals' demo branch would at its next run: the deal is
     // "verified" in the answer (and on the page's next read), and the next deals job makes the release. Nothing else
     // differs: no payout is sent from the request, and the demo channel's plans are not paused (they sell the demo).
