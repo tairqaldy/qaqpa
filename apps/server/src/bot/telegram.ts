@@ -197,6 +197,7 @@ export function isRefusedButtonUrl(url: string): boolean {
 }
 
 function toInline(b: TgButton) {
+  if (b.webApp) return { text: b.text, web_app: { url: b.webApp } };
   if (b.url) return { text: b.text, url: b.url };
   if (b.copy) return { text: b.text, copy_text: { text: b.copy.slice(0, 256) } };
   return { text: b.text, callback_data: b.data ?? "noop" };

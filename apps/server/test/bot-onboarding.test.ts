@@ -38,17 +38,29 @@ beforeEach(() => {
 });
 
 describe("welcome", () => {
-  it("/start shows three buttons and the testnet label", async () => {
+  it("/start shows the main menu and the testnet label", async () => {
     await handleStart(k.ctx, { ...U, param: "" });
     const m = lastSend()!;
     expect(m.text.toLowerCase()).toContain("testnet");
-    expect(m.buttons!.flat().map((b) => b.data)).toEqual(["w:setup", "w:deal", "w:how"]);
+    expect(m.buttons!.flat().map((b) => b.data)).toEqual(["w:setup", "w:deal", "w:deals", "w:esep", "w:how"]);
+  });
+
+  it("the main menu opens the app when the site is https, and nothing else does", async () => {
+    const base = k.ctx.cfg.PUBLIC_BASE_URL;
+    (k.ctx.cfg as { PUBLIC_BASE_URL: string }).PUBLIC_BASE_URL = "https://qaqpa.example";
+    try {
+      await handleStart(k.ctx, { ...U, param: "" });
+      expect(lastSend()!.buttons!.at(-1)).toEqual([{ text: expect.any(String), webApp: "https://qaqpa.example/tg" }]);
+    } finally {
+      (k.ctx.cfg as { PUBLIC_BASE_URL: string }).PUBLIC_BASE_URL = base;
+    }
   });
 
   it("the buttons open setup, the deal flow and the explanation", async () => {
     await handleWelcomeCallback(k.ctx, { ...U, data: "w:how" });
     expect(lastSend()!.text).toContain("1.");
     expect(lastSend()!.text).toContain("4.");
+    expect(lastSend()!.buttons!.flat().map((b) => b.data)).toEqual(["w:setup", "w:deal"]);
     await handleWelcomeCallback(k.ctx, { ...U, data: "w:deal" });
     expect(lastSend()!.buttons!.flat().map((b) => b.data)).toEqual(["n:role:seller", "n:role:buyer"]);
     await handleWelcomeCallback(k.ctx, { ...U, data: "w:setup" });

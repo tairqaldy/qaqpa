@@ -57,6 +57,13 @@ describe("viewportVars", () => {
     expect(vars).toEqual({ "--tg-vh": "700px", "--tg-inset-top": "93px", "--tg-inset-bottom": "34px", "--tg-inset-left": "0px", "--tg-inset-right": "0px" });
   });
 
+  it("does not trust a stable height under half the window (Android, a sheet still opening)", () => {
+    const app = { viewportStableHeight: 120, safeAreaInset: undefined, contentSafeAreaInset: undefined } as unknown as Pick<TgWebApp, "viewportStableHeight" | "safeAreaInset" | "contentSafeAreaInset">;
+    expect(viewportVars(app, 780)["--tg-vh"]).toBe("100dvh");
+    expect(viewportVars({ ...app, viewportStableHeight: 700 }, 780)["--tg-vh"]).toBe("700px");
+    expect(viewportVars(app)["--tg-vh"]).toBe("120px");
+  });
+
   it("falls back to 100dvh and zero insets on old clients", () => {
     const vars = viewportVars({ viewportStableHeight: 0 } as Pick<TgWebApp, "viewportStableHeight" | "safeAreaInset" | "contentSafeAreaInset">);
     expect(vars["--tg-vh"]).toBe("100dvh");

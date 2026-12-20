@@ -196,12 +196,18 @@ export function TgProvider({
       };
       // Insets on every viewport event; the height only once the drag has settled (isStateStable).
       const onViewport: TgEventHandler = (e) => {
-        const vars = viewportVars(next);
+        const vars = viewportVars(next, window.innerHeight);
         if (e?.isStateStable === false) delete vars["--tg-vh"];
         applyViewportVars(root, vars);
       };
+      // Listen before expand(): its viewportChanged must not fire into the void (a clipped screen on Android).
+      next.onEvent("themeChanged", onTheme);
+      for (const e of VIEWPORT_EVENTS) next.onEvent(e, onViewport);
+      const resync = () => applyViewportVars(root, viewportVars(next, window.innerHeight));
+      window.addEventListener("resize", resync);
+      const timers = [300, 1200].map((ms) => window.setTimeout(resync, ms));
       onTheme();
-      applyViewportVars(root, viewportVars(next));
+      applyViewportVars(root, viewportVars(next, window.innerHeight));
       try {
         next.expand();
       } catch {
@@ -213,14 +219,14 @@ export function TgProvider({
       } catch {
         /* older client */
       }
-      next.onEvent("themeChanged", onTheme);
-      for (const e of VIEWPORT_EVENTS) next.onEvent(e, onViewport);
       // next-themes (root Providers) may re-apply the web's stored theme; keep Telegram's scheme on <html>.
       const keep = new MutationObserver(() => applyScheme(root, schemeOf(next, theme ?? "dark")));
       keep.observe(root, { attributes: true, attributeFilter: ["class"] });
       off = () => {
         next.offEvent("themeChanged", onTheme);
         for (const e of VIEWPORT_EVENTS) next.offEvent(e, onViewport);
+        window.removeEventListener("resize", resync);
+        for (const id of timers) window.clearTimeout(id);
         keep.disconnect();
       };
       setApp(next);

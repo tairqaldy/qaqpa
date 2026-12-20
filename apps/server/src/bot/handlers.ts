@@ -19,6 +19,7 @@ import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/co
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
 import { ASSISTANT_PER_HOUR, assistantHint, forgetTalk, handleAssistant, handleAssistantChoice } from "./assistant.ts";
+import { handleEsepCommand } from "./report-flow.ts";
 import { oneLine } from "./clean.ts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 import { markLiveDirty, renderDealPayInChat, sendLive } from "./live-message.ts";
@@ -258,11 +259,7 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
     const param = (i.param ?? "").trim();
     if ((await usernameSeen(ctx, i)) && !param) return;
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(param)) {
-      await say(ctx, i.chatId, t(lang, "welcome.text") + assistantHint(ctx, lang), [
-        [btn(t(lang, "btn.monetize"), "w:setup")],
-        [btn(t(lang, "btn.make_deal"), "w:deal")],
-        [btn(t(lang, "btn.how"), "w:how")],
-      ]);
+      await ctx.tg.sendMessage(i.chatId, t(lang, "welcome.text") + escHtml(assistantHint(ctx, lang)), { buttons: mainMenu(ctx, lang), html: true });
       return;
     }
     // A Kepil invite is "d_" + 22 characters, a pass token 22: a pass token that happens to start with "d_" is still a pass (AUTH-5).
@@ -346,13 +343,39 @@ function quotedWhat(what: string, lang: Lang): string {
 }
 
 // ---------------------------------------------------------------- deals: /deal conversation
-/** Welcome buttons: "w:setup", "w:deal", "w:how". */
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * The main menu under /start and /help: the three things Qaqpa does, the deals that may need you, and the Mini App
+ * (an https site only: Telegram opens nothing else as an app).
+ */
+function mainMenu(ctx: Ctx, lang: Lang): TgButton[][] {
+  const rows: TgButton[][] = [
+    [btn(t(lang, "btn.monetize"), "w:setup")],
+    [btn(t(lang, "btn.make_deal"), "w:deal"), btn(t(lang, "btn.my_deals"), "w:deals")],
+    [btn(t(lang, "btn.esep"), "w:esep"), btn(t(lang, "btn.how"), "w:how")],
+  ];
+  const base = ctx.cfg.PUBLIC_BASE_URL;
+  if (base.startsWith("https://")) rows.push([{ text: t(lang, "btn.open_app"), webApp: `${base}/tg` }]);
+  return rows;
+}
+
+/** /setup and the welcome's first button. Setup and a deal conversation never run at once: typed text would go to the wrong one (BOT-9). */
+export async function handleSetupCommand(ctx: Ctx, i: Input): Promise<void> {
+  state(ctx).convs.delete(i.userId);
+  await handleSetupStart(ctx, i);
+}
+
+/** Main menu buttons: "w:setup", "w:deal", "w:deals", "w:esep", "w:how". */
 export async function handleWelcomeCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
   const action = i.data.split(":")[1];
-  // Setup and a deal conversation never run at once: typed text would go to the wrong one (BOT-9).
-  if (action === "setup") { state(ctx).convs.delete(i.userId); await handleSetupStart(ctx, i); }
+  const lang = lg(ctx, i);
+  if (action === "setup") await handleSetupCommand(ctx, i);
   else if (action === "deal") await handleDealCommand(ctx, i);
-  else if (action === "how") await say(ctx, i.chatId, t(lg(ctx, i), "how.text"));
+  else if (action === "deals") await handleDeals(ctx, i);
+  else if (action === "esep") await handleEsepCommand(ctx, i);
+  // After reading how it works, the next step is one tap away.
+  else if (action === "how") await say(ctx, i.chatId, t(lang, "how.text"), [[btn(t(lang, "btn.monetize"), "w:setup")], [btn(t(lang, "btn.make_deal"), "w:deal")]]);
 }
 
 export async function handleDealCommand(ctx: Ctx, i: Input): Promise<void> {
@@ -766,5 +789,5 @@ export async function handleForgetCallback(ctx: Ctx, i: Input & { data: string }
 
 export async function handleHelp(ctx: Ctx, i: Input): Promise<void> {
   const lang = lg(ctx, i);
-  await say(ctx, i.chatId, t(lang, "start.help") + assistantHint(ctx, lang));
+  await say(ctx, i.chatId, t(lang, "start.help") + assistantHint(ctx, lang), mainMenu(ctx, lang));
 }

@@ -73,7 +73,8 @@ export interface ZecdClient {
 
 // ---------------------------------------------------------------- Telegram
 /** One of: url (opens a link), data (callback), copy (Telegram copies this text, ≤ 256 chars). */
-export interface TgButton { text: string; url?: string; data?: string; copy?: string }
+/** webApp: an https link opened as a Mini App inside Telegram (private chats only). */
+export interface TgButton { text: string; url?: string; data?: string; copy?: string; webApp?: string }
 
 /** TelegramPort.removeMember's answer. */
 export type RemoveResult = "removed" | "not_member" | "refused";

@@ -65,12 +65,18 @@ const px = (n: number | undefined) => `${Math.max(0, Math.round(Number.isFinite(
  * The CSS variables of §2.2: --tg-vh (viewportStableHeight, else 100dvh) and the insets (safe area plus
  * content safe area on top; safe area on the other sides). Clients before 8.0 have no insets: all 0.
  */
-export function viewportVars(app: Pick<TgWebApp, "viewportStableHeight" | "safeAreaInset" | "contentSafeAreaInset"> | null): Record<string, string> {
+export function viewportVars(
+  app: Pick<TgWebApp, "viewportStableHeight" | "safeAreaInset" | "contentSafeAreaInset"> | null,
+  windowHeight?: number,
+): Record<string, string> {
   const safe: Partial<TgInsets> = app?.safeAreaInset ?? {};
   const content: Partial<TgInsets> = app?.contentSafeAreaInset ?? {};
   const vh = app?.viewportStableHeight;
+  // Android can report the height of a sheet still opening (a hundred-odd px) as "stable": the screen would stay
+  // clipped under the greeting. A height under half the window is not trusted; the whole window is used instead.
+  const trusted = !!vh && vh > 0 && !(windowHeight && windowHeight > 0 && vh < windowHeight * 0.5);
   return {
-    "--tg-vh": vh && vh > 0 ? px(vh) : "100dvh",
+    "--tg-vh": trusted ? px(vh) : "100dvh",
     "--tg-inset-top": px((safe.top ?? 0) + (content.top ?? 0)),
     "--tg-inset-bottom": px(safe.bottom ?? 0),
     "--tg-inset-left": px(safe.left ?? 0),

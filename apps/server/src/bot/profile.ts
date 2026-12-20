@@ -5,7 +5,8 @@ import type { LanguageCode } from "grammy/types";
 import type { Ctx } from "@qaqpa/core/ports";
 import { t, type Lang, type TextKey } from "@qaqpa/core/texts";
 
-export const COMMANDS = ["start", "deal", "deals", "delivered", "esep", "forget", "help", "cancel"] as const;
+/** In the order a new user needs them: the menu first, then the three things Qaqpa does, then the rest. */
+export const COMMANDS = ["start", "setup", "deal", "deals", "esep", "help", "delivered", "cancel", "forget"] as const;
 
 /** Telegram language codes → our texts. "" is the default for every other language. Kazakh uses RU for now. */
 const LOCALES: { code: LanguageCode | ""; lang: Lang }[] = [
