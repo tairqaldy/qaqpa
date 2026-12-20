@@ -63,7 +63,7 @@ Tests and checks, measured on 20 December before submission:
 - `pnpm test`: 1475 tests in 92 files pass.
 - `pnpm typecheck` and `pnpm lint:web`: no errors.
 - `pnpm verify`: 10 of 10 live testnet transactions pass on two public explorers.
-- End to end through the public site, 20 Dec 17:33: pass №1032 created on qaqpa.vercel.app, paid 0.00644736 TAZ from a testnet wallet (txid `16e6ba1382d6ffdfe0fb7ae908d185002f74dae678d90c57fb238755921a63e5`), seen in 20 seconds and active 82 seconds after sending.
+- End to end through the public site, 20 Dec 17:33: pass №1032 created on qaqpa.vercel.app, paid 0.00644736 TAZ from a testnet wallet (txid `16e6ba13…921a63e5`, not in `pnpm verify`), seen in 20 seconds and active 82 seconds after sending.
 - CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
 
 ## Submitted version
