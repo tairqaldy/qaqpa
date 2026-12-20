@@ -14,6 +14,7 @@ import * as passes from "@qaqpa/core/passes";
 import * as deals from "@qaqpa/core/deals";
 import * as ledger from "@qaqpa/core/ledger";
 import * as esep from "@qaqpa/core/esep";
+import { buildForm910 } from "@qaqpa/core/tax-form";
 import { reconcile } from "@qaqpa/core/reconcile";
 import * as reports from "@qaqpa/core/reports";
 import { creditsAdmin } from "@qaqpa/core/credits";
@@ -420,6 +421,13 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
   app.get("/api/admin/esep/payload", (c) => {
     const q = parse(EsepIn, { from: c.req.query("from"), to: c.req.query("to"), regime: c.req.query("regime"), lang: c.req.query("lang") });
     return c.json(esep.buildEsepPayload(ctx, q));
+  });
+  // Form 910.00 drafted from the ledger by code (tax-form.ts): no AI call, nothing is filed. rateBps: the local council's rate.
+  app.get("/api/admin/esep/form910", (c) => {
+    const q = parse(z.object({
+      year: z.coerce.number().int(), half: z.enum(["1", "2"]), rateBps: z.coerce.number().int().optional(),
+    }), { year: c.req.query("year"), half: c.req.query("half"), rateBps: c.req.query("rateBps") });
+    return c.json(buildForm910(ctx, { year: q.year, half: q.half === "1" ? 1 : 2, rateBps: q.rateBps }));
   });
   app.post("/api/admin/esep/report", async (c) => {
     const b = parse(EsepIn, await body(c));

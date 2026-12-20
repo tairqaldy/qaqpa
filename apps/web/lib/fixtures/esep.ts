@@ -20,7 +20,7 @@
 // (checkEsepNumbers), base_kzt and tax_kzt equal computed. The fallback report is the server's template, word for word.
 
 import type { EsepParams } from "@/lib/esep";
-import type { EsepLang, EsepPayload, EsepRegimeId, EsepReport, EsepRun } from "@/lib/view-types";
+import type { EsepLang, EsepPayload, EsepRegimeId, EsepReport, EsepRun, Form910 } from "@/lib/view-types";
 import type { ReconcileDTO } from "@/components/dashboard/ledger-reconcile";
 import { DASH_ESEP_RUN_CENTS, DASH_NOW, DASH_SUMMARY, incomeBetween, lastDayOf, reconcileFor, type DashIncomeItem } from "./dash";
 
@@ -192,6 +192,43 @@ export function esepWireFor(p: EsepParams): EsepPayloadWire {
       zec: i.row.zec,
       kzt: kzt(i.tiyn),
     })),
+  };
+}
+
+/** GET /api/admin/esep/form910 in sample mode: tax-form.ts buildForm910 over the sample ledger. */
+export function form910For(q: { year: number; half: 1 | 2; rateBps?: number }): Form910 {
+  const rateBps = q.rateBps ?? 400;
+  const ids = Array.from({ length: 6 }, (_, i) => `${q.year}-${String((q.half === 1 ? 1 : 7) + i).padStart(2, "0")}`);
+  const from = `${ids[0]}-01`;
+  const to = lastDayOf(ids[5]);
+  const items = incomeBetween(from, to);
+  const whole = (tiyn: number) => Math.floor((tiyn + 50) / 100);
+  const months = ids.map((month) => ({ month, incomeKzt: whole(sumTiyn(items.filter((i) => i.date.startsWith(month)))) }));
+  const income = months.reduce((a, m) => a + m.incomeKzt, 0);
+  const tax = whole(Math.floor((income * 100 * rateBps + 5000) / 10_000));
+  const yours = ["910.00.005", "910.00.006", "910.00.007", "910.00.008", "910.00.009", "910.00.010"] as const;
+  return {
+    form: "910.00",
+    year: q.year,
+    half: q.half,
+    from,
+    to,
+    closed: DASH_NOW.slice(0, 10) > to,
+    testnet: true,
+    rate: rateBps / 10_000,
+    payments: items.length,
+    months,
+    lines: [
+      { code: "910.00.001", valueKzt: income, source: "ledger" },
+      { code: "910.00.002", valueKzt: 0, source: "you" },
+      { code: "910.00.003", valueKzt: income, source: "computed" },
+      { code: "910.00.004", valueKzt: tax, source: "computed" },
+      ...yours.map((code) => ({ code, valueKzt: null, source: "you" as const })),
+    ],
+    appendix: { rate: rateBps / 10_000, incomeKzt: income, sharePct: 100, reductionKzt: 0, baseKzt: income, taxKzt: tax },
+    // The sample ledger is 2026 only: 15 Aug 2026 is a Saturday, so that half is filed by the 17th.
+    due: q.half === 1 ? { file: `${q.year}-08-17`, pay: `${q.year}-08-25` } : { file: `${q.year + 1}-02-15`, pay: `${q.year + 1}-02-25` },
+    flags: [...(items.some((i) => i.row.rate.stale) ? ["stale_rate"] : []), "testnet_valuation"],
   };
 }
 
