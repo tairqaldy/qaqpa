@@ -37,7 +37,10 @@ export const ConfigSchema = z.object({
   OVERPAY_BASE_URL: str("https://overpay.com"),
   OVERPAY_TOKEN: str(""), // empty = FakeOverpay
   OVERPAY_MODEL: str("openai/gpt-5-mini"),
+  OVERPAY_ASSISTANT_MODEL: str("off"), // the bot's assistant through Overpay (assistant.ts), e.g. ~anthropic/claude-haiku-latest; "off" = not through Overpay
   OVERPAY_MAX_CENTS_PER_CALL: int(5),
+  OPENAI_API_KEY: str(""), // set = the bot's assistant answers through OpenAI (openai.ts); empty = through Overpay
+  OPENAI_ASSISTANT_MODEL: str("gpt-4.1-mini"),
   ESEP_REPORT_PRICE_ZAT: int(100000), // Esep for hire (reports.ts): price of one report, 0.001 ZEC (TAZ on testnet)
   AI_MAX_CENTS_PER_HOUR: int(100), // global cap on AI spend (ai_runs.cost_cents) in any hour; deal drafts stop above it
 
@@ -107,6 +110,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   // Kepil holds other people's money (custodial): it runs on testnet only.
   if (cfg.NETWORK === "mainnet" && cfg.ESCROW_ENABLED) {
     throw new Error("ESCROW_ENABLED=1 is refused with NETWORK=mainnet: Kepil escrow is custodial and runs on testnet only. Set ESCROW_ENABLED=0 for mainnet.");
+  }
+  // Anthropic, OpenRouter and OpenAI keys start with sk-; Overpay's do not. Never send one to the wrong company.
+  if (cfg.OVERPAY_TOKEN.startsWith("sk-")) {
+    throw new Error("OVERPAY_TOKEN holds another service's key (sk-...). Put an OpenAI key in OPENAI_API_KEY and leave OVERPAY_TOKEN for the Overpay key.");
   }
   const problem = adminTokenProblem(cfg.ADMIN_TOKEN);
   if (problem && !cfg.DEMO_MODE) {

@@ -9,6 +9,8 @@ import { FakeTelegram } from "@qaqpa/core/fake-telegram";
 import { assertZecdNetworks, createZecdClient } from "@qaqpa/core/zecd";
 import { createRates } from "@qaqpa/core/rates";
 import { createOverpay, createFakeOverpay } from "@qaqpa/core/overpay";
+import { createOpenAi } from "@qaqpa/core/openai";
+import { assistantOn } from "./bot/assistant.ts";
 import { reportForeignPayouts } from "@qaqpa/core/deals";
 import { createApp } from "./http/app.ts";
 import { seedDemo, tuneDemo } from "./demo.ts";
@@ -34,6 +36,7 @@ const ctx: Ctx = {
   ai: cfg.OVERPAY_TOKEN
     ? createOverpay({ baseUrl: cfg.OVERPAY_BASE_URL, token: cfg.OVERPAY_TOKEN, model: cfg.OVERPAY_MODEL, maxCentsPerCall: cfg.OVERPAY_MAX_CENTS_PER_CALL })
     : createFakeOverpay(),
+  ...(cfg.OPENAI_API_KEY ? { assistantAi: createOpenAi({ key: cfg.OPENAI_API_KEY, model: cfg.OPENAI_ASSISTANT_MODEL }) } : {}),
 };
 
 // A zecd on the wrong network (a mainnet wallet behind NETWORK=testnet, or the reverse) must never hand out an address.
@@ -75,7 +78,7 @@ bot?.start().catch((e) => {
 log.info("qaqpa server up", {
   api: `http://${cfg.API_HOST}:${cfg.API_PORT}`, network: cfg.NETWORK, demo: cfg.DEMO_MODE,
   zecd: ctx.watch.simulated ? "in-memory" : "zecd", escrow: ctx.escrow ? (ctx.escrow.simulated ? "in-memory" : "zecd") : "off",
-  telegram: ctx.tg.simulated ? "fake" : `@${ctx.tg.botUsername()}`, ai: ctx.ai.simulated ? "fake" : "overpay",
+  telegram: ctx.tg.simulated ? "fake" : `@${ctx.tg.botUsername()}`, ai: ctx.ai.simulated ? "fake" : "overpay", assistant: !assistantOn(ctx) ? "off" : ctx.assistantAi ? "openai" : "overpay",
 });
 
 let closing = false;
