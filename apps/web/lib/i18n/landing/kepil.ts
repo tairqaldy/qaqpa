@@ -1,7 +1,5 @@
 // The "landing/kepil" namespace: section 06, Kepil, the vault and the deal timeline (.loop/web/landing-spec.md §7.2).
-// EN and RU are complete. KK has the label, the heading, the custodial note, the deal title, the outcome toggle, the
-// step titles, the links and the screen-reader words; the lead and the step bodies fall back to RU (open item O6:
-// Amina writes them, and a native proofread of the KK here).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // Every fact here is what the code does (checked 20 Dec in packages/core/src/config.ts and deals.ts, README §2):
 // - Kepil is custodial: the operator's escrow wallet (a second zecd the server controls) holds the buyer's money.
@@ -130,6 +128,7 @@ export const kepil = defineDict({
   kk: {
     label: "Kepil, біздің эскроу",
     h2: "Мәміле аяқталғанша ақша ортада күтеді",
+    lead: "Telegram-ның екі пайдаланушысы арасында арна немесе қызмет сатуға арналған. Сатып алушы Kepil-ге төлейді, Kepil ақшаны ұстайды, ал арна сатылғанда сатушыға төлемес бұрын бот арнаның иесі кім екенін тексереді. Қызметті алғанын сатып алушы растайды.",
     custodial:
       "Kepil — кастодиалды: мәміле аяқталғанша ақша оператордың эскроу әмиянында тұрады, оны Qaqpa сервері басқарады. Бір мәміленің сомасы мен Kepil бір мезгілде ұстайтын жалпы сома шектелген; мәмілелер тек тестілік монеталармен (TAZ) жүреді.",
     dealTitle: "Kepil №7 · «Astana design digest» арнасы",
@@ -137,12 +136,12 @@ export const kepil = defineDict({
     outcomeYes: "Тапсырылды",
     outcomeNo: "Тапсырылмады",
     stepsAria: "Үлгі мәміленің қадамдары",
-    s1: { h: "Шарттар келісілді" },
-    s2: { h: "Kepil-ге төленді" },
-    s3: { h: "Арна тапсырылды" },
-    s4yes: { h: "Сатушыға төленді" },
-    s3no: { h: "Мерзімі өтті" },
-    s4no: { h: "Сатып алушыға қайтарылды" },
+    s1: { h: "Шарттар келісілді", b: "Сатушы мәмілені ботқа қарапайым сөзбен сипаттайды. Екі тарап шарттар карточкасын тексеріп, мекенжай береді: сатушы төлем алу үшін, сатып алушы ақша қайтару үшін." },
+    s2: { h: "Kepil-ге төленді", b: "Сатып алушы мәміленің өз мекенжайына {price} төлейді. 3 растаудан кейін, яғни бірнеше минутта, бот сатушыға арнаны тапсыруды айтады." },
+    s3: { h: "Арна тапсырылды", b: "Сатушы сатып алушыны арна иесі етіп, өзі әкімшілер қатарынан шығады. Бот арнаның иесі мен әкімшілерін әр 10 секунд сайын тексереді." },
+    s4yes: { h: "Сатушыға төленді", b: "10 растаудан кейін сатушы {sellerGets} алады: бағадан Kepil-дің 1% комиссиясы (ең азы {minFee}) шегеріледі. Екі тарап та транзакция ID-ін алады." },
+    s3no: { h: "Мерзімі өтті", b: "Мерзімнің соңғы күні, 22 желтоқсанда, арна әлі сатушыда болды, сондықтан Kepil ақшаны қайтаруды бастайды. Түсініксіз жағдайларды оператор шешеді." },
+    s4no: { h: "Сатып алушыға қайтарылды", b: "Сатып алушының қайтару мекенжайына {price} қайтарылады, одан желі комиссиясы шегеріледі; Kepil комиссия алмайды. Екі тарап та транзакция ID-ін алады." },
     live: "Қадам {n}/4: {h}. {status}.",
     replayAria: "Қайталау: мәміле 1-қадамнан",
     cta: "Ботты ашып, /deal\u00A0жіберіңіз",

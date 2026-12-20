@@ -1,6 +1,5 @@
 // The "landing/bot" namespace: section 03, one bot on both sides of the gate (.loop/web/landing-spec.md §4.1).
-// EN and RU are complete. KK has the headings, list headings, links, the phone's words and the bubble; the lead and
-// the eight steps fall back to RU (open item O6: Amina writes them, and a native proofread of the KK here).
+// EN and RU are complete. KK is complete: Amina read and approved it on 20 Dec.
 //
 // `bubble` is the bot's own final message, apps/server/src/bot/live-texts.ts "pass.paid", with the sample values
 // filled in: title “Almaty food notes”, number 1042, date 18 Jan. Keep it in step with live-texts.ts by hand; the
@@ -89,9 +88,20 @@ export const bot = defineDict({
   kk: {
     label: "Telegram-да",
     h2: "Бір бот, қақпаның екі жағында",
+    lead: "Жазылушы өтінім жіберіп, өз әмиянынан төлейді де, арнаға тіркелусіз кіреді. Автор бағаны теңгемен қояды, ал бот есікті күзетеді: бір блоктан кейін кіргізеді, рұқсатнама ұзартылмаса, арнадан шығарады.",
     subH: "Жазылушы",
+    sub1: "Арна сілтемесін ашып, «Кіруге өтінім беру» батырмасын басыңыз.",
+    sub2: "Бот алдымен бағаны теңгемен жібереді, содан кейін {unit} түріндегі дәл соманы және тек осы рұқсатнамаға жасалған мекенжайды көрсетеді.",
+    sub3: "Экрандалған әмияннан төлеңіз. Төлем келе жатқанда бот сол хабарды жаңартып отырады және бір блоктан кейін сізді кіргізеді.",
+    sub4: "Рұқсатнаманы мерзімі біткенше ботта ұзартыңыз.",
     subLink: "Рұқсатнамалар қалай жұмыс істейді",
     creH: "Автор",
+    cre1: "Ботты жабық арнаңызға әкімші етіп қосыңыз.",
+    cre2: "Ботта бағаны теңгемен және мерзімді белгілеңіз.",
+    cre3: "Бот жасаған кіру сілтемесін бөлісіңіз.",
+    cre4: "Рұқсатнама нөмірлері бойынша төлемдерді және айлық табысты теңгемен кабинеттен көріңіз.",
+    creNote: "Төлемдер тікелей өз әмияныңызға түседі. Qaqpa рұқсатнамадан үлес алмайды; Kepil мәміленің 1%-ын ұстап қалады.",
+    creCompare: "Салыстыру үшін: Tribute әр төлемнің 10%-ын ұстап қалады, ал Telegram Stars сыйақысын 21 күн ұстайды.",
     creLink: "Арнаңызды қосу",
     phoneBar: "Qaqpa боты · чат үлгісі",
     payMsg: "«Almaty food notes» арнасына кіру 2000.00 ₸ тұрады. Төлем ZEC-пен, тіркелусіз. Экрандалған баланстан төлесеңіз, блокчейнде кім төлегені де, қанша төлегені де көрінбейді. Төлеу үшін төмендегі батырманы басыңыз.",

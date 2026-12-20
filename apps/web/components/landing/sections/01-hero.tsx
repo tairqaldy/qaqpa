@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useInView } from "motion/react";
-import { ArrowRight, ArrowUpRight, Languages, RotateCcw, Send } from "lucide-react";
+import { ArrowRight, ArrowUpRight, RotateCcw, Send } from "lucide-react";
 import { Coin } from "@/components/coin/coin";
 import { usePrefersReducedMotion } from "@/components/coin/use-coin-env";
 import { BOT_URL } from "@/components/content/links";
@@ -281,14 +281,6 @@ export function Hero() {
             </Button>
           </div>
           <p className="mt-3 text-small text-ink-3">{t("note")}</p>
-          {/* KK headings and buttons are Kazakh, but part of the body text below still falls back to RU (landing-spec
-              open item O6): say so once, as the content pages do (components/content/blocks.tsx). */}
-          {lang === "kk" && (
-            <p className="mt-2 flex items-center gap-2 text-small text-ink-3">
-              <Languages aria-hidden className="size-4 shrink-0" />
-              {ts("kkNote")}
-            </p>
-          )}
         </div>
 
         <div className={cn("flex min-w-0 flex-col items-center", wideCopy ? "lg:col-span-5" : "lg:col-span-6")}>
