@@ -4,8 +4,9 @@
 // kept in this process's memory, not in the database (docs/privacy.md).
 import { assistantAi } from "@qaqpa/core/openai";
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
-import { askAssistant, looksLikeSeedPhrase, redactForAi, type AssistantAction } from "@qaqpa/core/assistant";
+import { askAssistant, redactForAi, type AssistantAction } from "@qaqpa/core/assistant";
 import { AppError } from "@qaqpa/core/common";
+import { looksLikeSeedPhrase } from "@qaqpa/core/seed-phrase";
 import { dealDetail, dealSide, creatorTgId, passDetail } from "@qaqpa/core/miniapp";
 import { almatyDate } from "@qaqpa/core/money";
 import type { AiTurn } from "@qaqpa/core/overpay";

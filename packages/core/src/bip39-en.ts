@@ -1,6 +1,6 @@
 // The 2048 English words wallets make seed phrases from (BIP-39, MIT; docs/licenses.md), unchanged:
 // https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt
-// Used only to spot a seed phrase before a message leaves for the AI (looksLikeSeedPhrase in assistant.ts).
+// Used only to spot a seed phrase before a message leaves for the AI (seed-phrase.ts).
 export const BIP39_EN: ReadonlySet<string> = new Set(`
 abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid
 acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance advice

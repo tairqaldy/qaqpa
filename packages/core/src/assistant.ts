@@ -9,10 +9,9 @@
 //   - Our own records give it no bearer links (pass and deal pages), Telegram ids, addresses, txids or memos. What people
 //     typed, in the chat or in a deal's description, does go: redactForAi cuts Zcash addresses, http(s) and t.me links
 //     and long keys by pattern and misses the rest (an @username, a phone number, "example.com", a short password). A
-//     message holding an English seed phrase is not sent at all (looksLikeSeedPhrase).
+//     message holding an English seed phrase is not sent at all (seed-phrase.ts).
 //   - The conversation is kept by the caller in memory only; ai_runs stores the cost, no text and no hash.
 import type { Ctx } from "./ports.ts";
-import { BIP39_EN } from "./bip39-en.ts";
 import { AppError } from "./common.ts";
 import { run } from "./db.ts";
 import { almatyDate, kztToTiyn, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
@@ -123,26 +122,6 @@ const CARD_RE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 export function redactForAi(text: string): string {
   return text.replace(LINK_RE, "[link]").replace(ZCASH_RE, "[address]").replace(SECRET_RE, "[hidden]").replace(CARD_RE, "[number]")
     .replace(/<\/?message>/gi, "").trim().slice(0, ASSISTANT_MAX_INPUT);
-}
-
-/** The shortest seed phrase, and how many of any 12 words in a row must be on the BIP-39 list: one may be mistyped. */
-const SEED_WORDS = 12;
-const SEED_HITS = 11;
-
-/**
- * An English BIP-39 seed phrase (12 to 24 words) anywhere in the text, in any case, with any spaces, numbers, line breaks
- * or punctuation between the words. Ordinary sentences pass: "the", "a", "to", "of", "is" and the like are not on the
- * list. Not caught: phrases in other languages, words cut to four letters, a phrase sent in pieces of under 11 words.
- */
-export function looksLikeSeedPhrase(text: string): boolean {
-  const words = text.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
-  let hits = 0;
-  for (let i = 0; i < words.length; i++) {
-    if (BIP39_EN.has(words[i]!)) hits++;
-    if (i >= SEED_WORDS && BIP39_EN.has(words[i - SEED_WORDS]!)) hits--;
-    if (i >= SEED_WORDS - 1 && hits >= SEED_HITS) return true;
-  }
-  return false;
 }
 
 // ---------------------------------------------------------------- tools that read
