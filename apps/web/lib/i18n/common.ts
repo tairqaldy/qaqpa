@@ -237,7 +237,7 @@ export const common = defineDict({
     },
     loading: "Загрузка…",
     dashboard: {
-      nav: { overview: "Обзор", ledger: "Учёт", deals: "Сделки", esep: "Esep", plans: "Тарифы" },
+      nav: { overview: "Обзор", ledger: "Журнал", deals: "Сделки", esep: "Esep", plans: "Тарифы" },
       testnet: "Тестовая сеть",
       mainnet: "Основная сеть",
       sampleData: "примерные данные",

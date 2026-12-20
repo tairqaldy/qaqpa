@@ -315,8 +315,15 @@ export function getEsepPayload(params: { from: string; to: string; regime: strin
   p.period = { ...p.period, from: params.from, to: params.to };
   p.lang = params.lang as EsepPayload["lang"];
   const rate = params.regime === "general" ? 0 : 0.04;
+  // Labels as packages/core/src/tax-kz.ts writes them, in the report language.
+  const labels: Record<string, Record<string, string>> = {
+    self_employed: { ru: "Самозанятый (4%)", en: "Self-employed (4%)", kk: "Өзін-өзі жұмыспен қамтыған (4%)" },
+    simplified: { ru: "ИП, упрощённая декларация 910 (4%)", en: "Sole proprietor, simplified declaration 910 (4%)", kk: "ЖК, оңайлатылған декларация 910 (4%)" },
+    general: { ru: "Только учёт, без налога", en: "Ledger only, no tax", kk: "Тек есеп, салықсыз" },
+  };
   p.regime = {
     id: params.regime as EsepPayload["regime"]["id"],
+    label: labels[params.regime]?.[params.lang] ?? labels[params.regime]?.ru ?? params.regime,
     rate,
     ...(params.regime === "self_employed" ? { monthly_limit_kzt: 1297500 } : {}),
     filing: params.regime === "simplified" ? "ФНО 910.00" : params.regime === "self_employed" ? "self-employed regime" : "none",

@@ -13,7 +13,8 @@ export interface EsepPayload {
   period: { from: string; to: string; timezone: string };
   network: "testnet" | "mainnet";
   valuation: string;
-  regime: { id: EsepRegimeId; rate: number; monthly_limit_kzt?: number; filing: string };
+  /** label is in the report language; monthly_limit_kzt is null outside the self-employed regime. */
+  regime: { id: EsepRegimeId; label: string; rate: number; monthly_limit_kzt?: number | null; filing: string };
   computed: {
     income_kzt: number;
     income_zec: string;
@@ -23,11 +24,15 @@ export interface EsepPayload {
     renewals: number;
     active_members_end: number;
     other_income_kzt: number;
+    deal_fees_kzt: number;
     flags: string[];
   };
-  by_plan: { plan: string; price_kzt: number; payments: number; income_kzt: number }[];
+  /** price_kzt is null for "Kepil fees" and "Other income". */
+  by_plan: { plan: string; price_kzt: number | null; payments: number; income_kzt: number }[];
   by_week: { week: string; income_kzt: number }[];
-  payments: { date: string; plan: string; zec: string; kzt: number; renewal: boolean }[];
+  /** No renewal flag (computed.renewals counts them); plan is "deal_fee" or "other" for non-pass rows; absent beyond 200 rows. */
+  payments?: { date: string; plan: string; zec: string; kzt: number }[];
+  notes: string[];
 }
 
 export interface EsepReport {

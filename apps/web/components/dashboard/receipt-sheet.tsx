@@ -87,7 +87,7 @@ function Receipt({ row: r, now }: { row: LedgerRowView; now: number }) {
   return (
     <ReceiptCard
       title={ledgerRowTitle(t, r)}
-      amount={{ zec: r.zec, confirmed: r.confirmations > 0 && !r.simulated }}
+      amount={{ zec: r.zec, confirmed: r.confirmations > 0 && !r.simulated, exact: true }}
       rows={receiptRows(t, r, unit, now)}
       className="p-5 sm:p-6"
       footer={

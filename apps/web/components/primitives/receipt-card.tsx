@@ -52,6 +52,7 @@ export interface ReceiptRow {
  * <ReceiptCard title="Receipt" amount={{ zec: "0.0198", confirmed: true }} rows={[…]} footer="Made from …" />
  * - `amount.confirmed`: gold digits. Only for money confirmed for the viewer (D3: at most one gold text per
  *   viewport), so a receipt under a gold final card passes `confirmed: false`.
+ * - `amount.exact`: all 8 decimals instead of at most 4 (a ledger receipt shows the exact amount).
  * - `amount.label`: an optional label over the amount ("Paid to the seller"); the title sits above it either way.
  * - `onPrint` replaces window.print() (the card still marks itself as the one to print).
  */
@@ -67,7 +68,7 @@ export function ReceiptCard({
 }: {
   title: string;
   titleAs?: "h2" | "h3" | "h4";
-  amount: { zec: string; confirmed?: boolean; label?: string };
+  amount: { zec: string; confirmed?: boolean; label?: string; exact?: boolean };
   rows: ReceiptRow[];
   footer?: ReactNode;
   onPrint?: () => void;
@@ -112,6 +113,7 @@ export function ReceiptCard({
         </Title>
         <AmountHero
           zec={amount.zec}
+          exact={amount.exact ?? false}
           label={amount.label ?? ""}
           confirmed={amount.confirmed ?? false}
           copyable={false}

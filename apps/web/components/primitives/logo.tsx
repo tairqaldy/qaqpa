@@ -98,7 +98,8 @@ export function Logo({
       {suffix && <span className="min-w-0 shrink truncate">{suffix}</span>}
     </>
   );
-  const cls = cn("inline-flex min-w-0 max-w-full items-center gap-2 rounded-control text-ink", className);
+  // As a link it is a 44 px target (contract §10); as plain text it keeps its own height.
+  const cls = cn("inline-flex min-w-0 max-w-full items-center gap-2 rounded-control text-ink", href && "min-h-11", className);
   return href ? (
     <Link href={href} onClick={onClick} className={cls} aria-label={label === "Qaqpa" ? t("nav.home") : undefined}>
       {inner}

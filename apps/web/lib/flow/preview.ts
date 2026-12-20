@@ -405,7 +405,7 @@ const en = {
     dash: {
       signin: "Sign-in, with the sample data button",
       "signin-refused": "Sign-in refused: the token is wrong",
-      overview: "Six months of income, rising; setup 3 of 5",
+      overview: "Six months of income, rising; setup 4 of 5",
       "overview-empty": "No income yet",
       "overview-complete": "Setup complete: the service health card takes its place",
       plans: "Plans with their Telegram and web links",
@@ -545,7 +545,7 @@ const ru: Strings<Copy> = {
       deal: "Страница сделки во время загрузки",
       join: "Страница тарифа во время загрузки",
       overview: "Обзор кабинета во время загрузки",
-      ledger: "Учёт во время загрузки",
+      ledger: "Журнал во время загрузки",
       deals: "Список сделок во время загрузки",
       esep: "Esep во время загрузки",
     },
@@ -569,7 +569,7 @@ const ru: Strings<Copy> = {
     dash: {
       signin: "Вход и кнопка примера",
       "signin-refused": "Вход отклонён: токен неверный",
-      overview: "Доход за шесть месяцев растёт, настройка 3 из 5",
+      overview: "Доход за шесть месяцев растёт, настройка 4 из 5",
       "overview-empty": "Дохода пока нет",
       "overview-complete": "Настройка завершена: на её месте состояние сервиса",
       plans: "Тарифы со ссылками для Telegram и сайта",
@@ -731,7 +731,7 @@ const kk: Strings<Copy> = {
     dash: {
       signin: "Кіру және үлгі деректер батырмасы",
       "signin-refused": "Кіру қабылданбады: токен қате",
-      overview: "Алты айлық табыс өсуде, баптау: 3/5",
+      overview: "Алты айлық табыс өсуде, баптау: 4/5",
       "overview-empty": "Әзірге табыс жоқ",
       "overview-complete": "Баптау аяқталды: орнында қызмет күйі",
       plans: "Telegram және сайт сілтемелері бар тарифтер",

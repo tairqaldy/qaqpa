@@ -83,7 +83,7 @@ export function LedgerExportMenu({ from, to, name = "qaqpa-ledger" }: { from: st
       </DropdownMenu>
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader className="place-items-start text-left">
             <AlertDialogTitle>{t("export.auditorTitle")}</AlertDialogTitle>
             <AlertDialogDescription>{t("export.auditorBody")}</AlertDialogDescription>
           </AlertDialogHeader>
