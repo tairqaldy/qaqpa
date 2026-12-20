@@ -40,7 +40,7 @@ function useFallbackLang() {
 /** One inline button under a bubble, as Telegram draws it. */
 function TgButton({ children }: { children: React.ReactNode }) {
   return (
-    <span className="flex h-8 items-center justify-center truncate rounded-control border border-stroke px-3 text-small text-ink-2">
+    <span className="flex h-8 items-center justify-center truncate rounded-control border border-stroke px-3 text-small text-ink-2 lg:h-7 lg:text-[13px]">
       {children}
     </span>
   );
@@ -49,8 +49,8 @@ function TgButton({ children }: { children: React.ReactNode }) {
 /** A bot bubble: the first line bold when `head` is set, "edited" floated to the end of the last line. */
 function Bubble({ head, body, edited }: { head?: string; body: string; edited?: string }) {
   return (
-    <div className="rounded-control rounded-bl-sm border border-stroke bg-surface-2 p-3 light:border-stroke-strong light:bg-surface-1">
-      <p className="flow-root text-small whitespace-pre-wrap">
+    <div className="rounded-control rounded-bl-sm border border-stroke bg-surface-2 p-3 light:border-stroke-strong light:bg-surface-1 lg:px-3 lg:py-2.5">
+      <p className="flow-root text-small whitespace-pre-wrap lg:text-[13px] lg:leading-[1.4]">
         {head && <span className="font-semibold text-ink">{head}</span>}
         {head ? `\n${body}` : body}
         {edited && <span className="float-right mt-1 ml-3 text-label">{edited}</span>}
@@ -62,7 +62,8 @@ function Bubble({ head, body, edited }: { head?: string; body: string; edited?: 
 /**
  * A sample Telegram chat: the bot's one message in its two states, the pay message (a little dimmed, it is the past) with its
  * two buttons, a pill, then the same message edited into "Paid · You're in" with its two buttons, and a Sample chip.
- * 600 × 280 (580 × 300 from 1024): room for the longest language, Kazakh, with the chat's 12 px inset kept.
+ * 600 × 280 below 1024. From 1024 it is 340 wide and as tall as the screen allows (420 to 540), so the whole section fits
+ * one laptop screen; the chat's top fades out, as a scrolled Telegram chat does, when the older message does not fit.
  */
 function Phone() {
   const t = useT(bot);
@@ -74,21 +75,21 @@ function Phone() {
       className={cn(
         "mx-auto flex h-[600px] w-[280px] flex-col gap-3 rounded-hero border border-stroke-strong bg-surface-1 p-3",
         "shadow-(--glass-shadow)",
-        "lg:h-[580px] lg:w-[300px]",
+        "lg:h-[clamp(420px,calc(100svh-22rem),540px)] lg:w-[340px]",
       )}
     >
       <div aria-hidden className="flex h-8 shrink-0 items-center justify-center border-b border-stroke">
         <p className="truncate text-label">{t("phoneBar")}</p>
       </div>
-      <div aria-hidden className="flex min-h-0 flex-1 flex-col items-start justify-end gap-2 overflow-hidden rounded-card bg-background p-3">
+      <div aria-hidden className="flex min-h-0 flex-1 flex-col items-start justify-end gap-2 overflow-hidden rounded-card bg-background p-3 lg:mask-[linear-gradient(to_bottom,transparent,black_2.5rem)] lg:p-2.5">
         {/* 85%, not less: the buttons' text-2 stays at 4.5:1 or more on the light page (4.99:1; 80% gave 4.42). */}
-        <div className="grid w-full max-w-[248px] gap-1 opacity-85 lg:max-w-[264px]">
+        <div className="grid w-full max-w-[248px] gap-1 opacity-85 lg:max-w-[312px]">
           <Bubble body={t("payMsg")} />
           <TgButton>{t("btnPay")}</TgButton>
           <TgButton>{t("btnPayInChat")}</TgButton>
         </div>
         <p className="self-center rounded-full border border-stroke bg-surface-1 px-3 py-0.5 text-label">{t("editedPill")}</p>
-        <div className="grid w-full max-w-[248px] gap-1 lg:max-w-[264px]">
+        <div className="grid w-full max-w-[248px] gap-1 lg:max-w-[312px]">
           <Bubble head={head} body={body.join("\n")} edited={t("edited")} />
           <TgButton>{t("btnOpen")}</TgButton>
           <TgButton>{t("btnPage")}</TgButton>
@@ -125,7 +126,7 @@ function Side({
         {t(title)}
       </h3>
       {/* role="list": Safari and VoiceOver drop list semantics when list-style is none, as preflight sets it. */}
-      <ol role="list" aria-labelledby={id} className="mt-4 grid gap-4">
+      <ol role="list" aria-labelledby={id} className="mt-4 grid gap-4 lg:gap-3">
         {steps.map((key, i) => (
           <li key={key} className="flex items-start gap-3">
             <span
@@ -165,6 +166,8 @@ export function Bot() {
   return (
     <Section
       id="bot"
+      className="lg:py-10! [&>div]:lg:gap-8"
+      headClassName="lg:max-w-none [&>p:last-child]:lg:max-w-[56rem]"
       label={t("label")}
       title={t("h2")}
       lead={<span lang={fallback("lead")}>{t("lead")}</span>}
