@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { checkAddress, type AddressProblem, type Receiver } from "@/lib/zaddr";
 import { CheckRow, Note } from "./step";
 
-const ERR: Record<Exclude<AddressProblem, "empty">, Path<typeof start.en>> = {
+export const ERR: Record<Exclude<AddressProblem, "empty">, Path<typeof start.en>> = {
   "wrong-network": "coins.err.wrongNetwork",
   transparent: "coins.err.transparent",
   sapling: "coins.err.sapling",

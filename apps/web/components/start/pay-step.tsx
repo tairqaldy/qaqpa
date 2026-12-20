@@ -70,12 +70,9 @@ type PassState =
 export function PayStep({
   progress,
   update,
-  onCreated,
 }: {
   progress: StartProgress;
   update: (patch: Partial<StartProgress>) => void;
-  /** The Mini App: open the new pass's page through Telegram and stay here, instead of navigating to it. */
-  onCreated?: (token: string) => void;
 }) {
   const t = useT(start);
   const td = useT(demoCopy);
@@ -164,11 +161,6 @@ export function PayStep({
     try {
       const res = await api.createPass(PLAN);
       update({ pass: { token: res.token } });
-      if (onCreated) {
-        setBusy(false);
-        onCreated(res.token);
-        return;
-      }
       router.push(`/p/${encodeURIComponent(res.token)}?from=start`, { transitionTypes: NAV_TO_PASS });
     } catch {
       setError(true);

@@ -10,7 +10,7 @@ import { CheckRow, Note } from "./step";
  * `net` says where each one picks testnet (lib/i18n/start.ts header lists the sources). Platforms are
  * what each project's own page says. No logos: names only, so nothing is fetched from them.
  */
-const WALLETS = [
+export const WALLETS = [
   {
     name: "Zingo",
     href: "https://zingolabs.org/zingo/",

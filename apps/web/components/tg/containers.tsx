@@ -185,7 +185,7 @@ export function HomeContainer() {
 export function StartContainer() {
   const s = useShell();
   const { openWeb, openTelegram } = useTelegram();
-  useChrome("start", NO_CHROME);
+  // The wizard declares its own bottom button per step (screens/start.tsx).
   return (
     <StartScreen
       onOpenLink={(url) => (/^https:\/\/t\.me\//.test(url) ? openTelegram(url) : openWeb(url))}
