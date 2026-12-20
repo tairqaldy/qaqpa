@@ -1,8 +1,5 @@
 // The "landing/esep" namespace: section 07, Esep, the tax draft and what the AI is sent (.loop/web/landing-spec.md §8.1).
-// EN and RU are complete. KK has the label, the heading, the draft title and chip, the caption, the regime names, the
-// row labels, the no-tax line, the card titles, the column headers, the totals, the never-sent chips, the link and the
-// screen-reader words; the lead, the notes, the sample explanations, the disclaimer, seesLead and totalsMore fall back
-// to RU (open item O6: Amina writes them, and a native proofread of the KK here).
+// EN and RU are complete. KK is complete; its body text is a draft until Amina proofreads it (open item O6).
 //
 // The section fills the numbers: {n} payments, {more} rows, {income}, {tax}, {limit} (tenge through formatKzt), {rate}
 // ("4%"), {min} and {max} (the 910 range). RU and KK plural forms are written for the sample's numbers (196, 193).
@@ -182,6 +179,7 @@ export const esep = defineDict({
   kk: {
     label: "Esep, ЖИ-бухгалтер",
     h2: "Айыңыз теңгемен және салық жобасы",
+    lead: "Esep әр төлемді сол күнгі бағаммен есептеп, ай қорытындысы мен салықты код арқылы шығарады. Содан кейін Overpay арқылы шақырылған ЖИ моделі нәтижені қарапайым тілмен түсіндіреді, ал сервер түсіндірмедегі теңге сомалары мен салықты сізге көрсетпес бұрын код есебімен салыстырады.",
     draftH: "Салық жобасы · 2026 ж. желтоқсан",
     draftChip: "Жоба",
     caption: "{n} төлем, әрқайсысы өз күнінің бағамымен",
@@ -196,8 +194,20 @@ export const esep = defineDict({
     tax: "Салық",
     rate910: "{rate} ({min}–{max}%, мәслихат белгілейді)",
     noTaxRows: "Мөлшерлеме мен салық жоқ: тек табыс есебі.",
+    note: {
+      simplified: "910.00 нысаны бойынша жылына екі рет тапсырылады. Тапсырар алдында мәслихатыңыз белгілеген мөлшерлемені тексеріңіз.",
+      self_employed: "Айлық шек: {limit}. Бұл режим криптовалютадан түскен табысқа қолданыла ма, әзірге расталмаған: бухгалтеріңізден сұраңыз.",
+      general: "Esep бәрібір есепті жүргізіп, айлық есепті жазады.",
+    },
+    disclaimer: "Бұл салық кеңесі емес, сізге және бухгалтеріңізге арналған жоба. ЖК криптовалютадан түскен табысты қалай есепке алуы керегі туралы ресми түсіндірме әзірге жоқ.",
     aiH: "Түсіндірме үлгісі",
+    ai: {
+      simplified: "Желтоқсанда {n} төлем түсті, әр күннің бағамымен барлығы {income}. 910 нысаны бойынша базалық мөлшерлеме {rate}, яғни {tax}, бірақ мәслихат оны {min}% бен {max}% аралығында белгілей алады.",
+      self_employed: "Желтоқсанда {n} төлем түсті, әр күннің бағамымен барлығы {income}. Өзін-өзі жұмыспен қамтыған адам ретінде {rate} төлейсіз: {tax}. Айлық шектен ({limit}) асқан жоқсыз.",
+      general: "Желтоқсанда {n} төлем түсті, әр күннің бағамымен барлығы {income}. Сіз тек есеп жүргізуді таңдадыңыз, сондықтан салық сомасы жоқ.",
+    },
     seesH: "ЖИ-ге не жіберіледі",
+    seesLead: "Кабинет ештеңе жіберілмей тұрып нақты деректерді көрсетеді.",
     tableAria: "ЖИ-ге жіберілетін жол үлгілері",
     col: {
       date: "Күні",
@@ -211,6 +221,7 @@ export const esep = defineDict({
     planWeekly: "Апталық",
     more: "тағы {more} жол",
     totalsH: "Және ай қорытындылары",
+    totalsMore: "және тарифтер мен апталар бойынша табыс",
     payments: "Төлемдер",
     neverH: "Ешқашан жіберілмейді",
     never: {
@@ -223,6 +234,9 @@ export const esep = defineDict({
     realLink: "19 желтоқсандағы 14 нақты Esep есебі (JSON)",
     hireLabel: "Сұраныс бойынша Esep",
     hireH: "ZEC-пен төлем алатын кез келген адамға салық жобасы",
+    hireBody: "Алған ZEC төлемдеріңіздің CSV файлын жүктеп, тапсырыстың өз экрандалған мекенжайына {price} төлеңіз. Жеке сілтеме арқылы теңгедегі есеп пен салық жобасын аласыз, ЖИ-ге не жіберілетіні де сол жерде көрінеді. Жолдар мен есеп дайын болғаннан кейін 7 күннен соң жойылады.",
+    hireCost: "19 желтоқсандағы нақты №{order} тапсырысымыз: ЖИ шақыруы {cost} ¢ тұрды, Overpay кредиттерінен төленді. Әр шақырудың шығыны шектелген, әдепкіде 5 ¢.",
+    hireMainnet: "Негізгі желіде 0.001 ZEC 19 желтоқсанда шамамен 68 ¢ тұрды, яғни бір есептің ақысы өз ЖИ шақыруын бірнеше есе өтер еді. Қазір бәрі тестілік желіде жұмыс істейді, онда TAZ-тың құны жоқ.",
     hireCta: "Esep-ті байқап көру",
     liveTax: "{regime}. Салық: {tax}.",
     liveNoTax: "{regime}. Салық сомасы жоқ.",
