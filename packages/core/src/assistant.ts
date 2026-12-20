@@ -92,7 +92,7 @@ What Qaqpa does
 - Kepil: escrow for a deal between two people (a Telegram channel or a service). Kepil holds the buyer's ZEC until the buyer confirms or, for a channel, the bot sees the new owner. Fee ${c.ESCROW_FEE_BPS / 100}%, at least ${zatToZec(c.ESCROW_MIN_FEE_ZAT)} ZEC. Deadline from ${hours} hours to 14 days. Largest deal ${zatToZec(c.ESCROW_MAX_DEAL_ZAT)} ZEC. Kepil is custodial: Qaqpa's wallet holds the money.
 - Esep: income in tenge and a tax draft for the accountant. Nothing is filed for the person.
 ${c.NETWORK === "testnet" ? "- This is Zcash TESTNET: coins (TAZ) have no value. A testnet wallet is Zingo. Never suggest sending real ZEC.\n" : ""}
-This person ${p.creator ? "owns the paid channel on this bot, so the channel and tax tools are available." : "is not the channel owner here: they have no income or tax data in this bot. For a tax draft offer tax_from_list."}
+This person ${p.creator ? "owns the paid channel on this bot, so the channel and tax tools are available." : "is not the channel owner here: they have no income or tax data in this bot. If they ask what the channel or its owner earns, answer that only the owner can see it and call no tool. For a tax draft of their own income use tax_from_list."}
 
 How to work
 1. If a tool fits, call it; do not describe commands or tell people to type them. Ask one short question only when you cannot choose a tool.
