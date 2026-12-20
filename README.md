@@ -21,10 +21,11 @@ VIDEO_LINK
 | --- | --- | --- |
 | 1 | [qaqpa.vercel.app](https://qaqpa.vercel.app) and [/start](https://qaqpa.vercel.app/start) | The product, in three languages (EN, RU, KK), and a first testnet payment walked step by step |
 | 2 | [/d/sample](https://qaqpa.vercel.app/d/sample) | Our real Kepil deal №1: 0.02 TAZ in, 0.0198 TAZ paid out, with explorer links |
-| 3 | [/tg?mock=creator](https://qaqpa.vercel.app/tg?mock=creator) | The Telegram Mini App on sample data; the bot's menu button opens the live one |
-| 4 | [/dashboard](https://qaqpa.vercel.app/dashboard), then "Look around with sample data" | The creator's ledger, deals and Esep ("What the AI sees"), with no token |
-| 5 | `pnpm demo:all`, then `pnpm demo:deal` | The whole stack locally in demo mode: pass, deal, Esep, every simulated payment labelled |
-| 6 | `pnpm verify` | Re-checks our live testnet transactions on two public explorers ([docs/verify.md](docs/verify.md)) |
+| 3 | [/creators](https://qaqpa.vercel.app/creators#setup) | Creator onboarding in 5 guided steps: the bot's real setup messages, then the real Mini App screen as a sample payment lands |
+| 4 | [/tg?mock=creator](https://qaqpa.vercel.app/tg?mock=creator) and [/tg?mock=newcreator&screen=home](https://qaqpa.vercel.app/tg?mock=newcreator&screen=home) | The Telegram Mini App on sample data, including a new creator's setup checklist; the bot's menu button opens the live one |
+| 5 | [/dashboard](https://qaqpa.vercel.app/dashboard), then "Look around with sample data" | The creator's ledger, deals and Esep ("What the AI sees"), with no token |
+| 6 | `pnpm demo:all`, then `pnpm demo:deal` | The whole stack locally in demo mode: pass, deal, Esep, every simulated payment labelled |
+| 7 | `pnpm verify` | Re-checks our live testnet transactions on two public explorers ([docs/verify.md](docs/verify.md)) |
 
 ## What it is
 
@@ -32,7 +33,7 @@ VIDEO_LINK
 - **Kepil.** Escrow for a channel sale or a service. The buyer pays the deal's own address; money is released to the seller or refunded. Custodial, so testnet only.
 - **Esep.** Income in ZEC becomes a tenge report and a tax draft. Code computes the numbers; an AI model (through Overpay) only writes the explanation, and the server checks its figures. Esep for hire (`/esep`) does the same for anyone's CSV.
 - **Mini App.** `/tg`: a Telegram account's passes and deals, and the creator's month.
-- **Creator setup.** Three steps in the bot: make it admin of a private channel, set a price in whole tenge, choose monthly or one payment forever. It replies with the join link. The live demo bot already has its creator (one creator per server), so a visitor cannot connect their own channel to it; to sell your own, run your own copy ([docs/deploy.md](docs/deploy.md)). Walkthrough: [docs/guide.md](docs/guide.md).
+- **Creator setup.** In the bot it is three questions: make it admin of a private channel, set a price in whole tenge, choose monthly or one payment forever. It replies with the join link. [/creators](https://qaqpa.vercel.app/creators#setup) walks a visitor through it in five steps, from opening the bot to the first payment. The live demo bot already has its creator (one creator per server), so a visitor cannot connect their own channel to it; to sell your own, run your own copy ([docs/deploy.md](docs/deploy.md)). Walkthrough: [docs/guide.md](docs/guide.md).
 
 Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.md), [who sees what](docs/privacy.md), [security model](docs/security.md), [run and self-host](docs/deploy.md), [check our claims](docs/verify.md), [research](docs/research.md).
 
@@ -48,11 +49,14 @@ Details and every txid are in [What works now](#what-works-now). In short:
 | Overpay AI calls and cost | Live, 16 calls | [overpay-live-runs.json](docs/api-examples/overpay-live-runs.json) |
 | Wallet reconciliation | Live | [reconcile-live.json](docs/api-examples/reconcile-live.json) |
 | Renewals, channel sale, refund, dispute | Demo mode and tests, not live | `pnpm demo:deal` |
-| Mini App | Live: the bot's menu button opens it; sample data at `/tg?mock=creator`; tests | [docs/miniapp.md](docs/miniapp.md) |
+| Mini App | Registered as the bot's menu button; checked on sample data and in tests; real-device checks not recorded | [docs/miniapp.md](docs/miniapp.md) |
 
-Tests and CI at the submitted commit:
+Tests and checks, measured on 20 December before submission:
 
-TEST_COUNTS
+- `pnpm test`: 1365 tests in 82 files pass.
+- `pnpm typecheck` and `pnpm lint:web`: no errors.
+- `pnpm verify`: 8 of 8 live testnet transactions pass on two public explorers.
+- CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
 
 ## Submitted version
 
@@ -97,7 +101,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | --- | --- | --- |
 | Tair Kaldybayev | [tairqaldy](https://github.com/tairqaldy) | Product, backend, bot and Zcash integration, submission |
 | Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app |
-| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Team member |
+| Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note, personal @username deals, channel-ownership tests |
 
 ## 2. Project Description
 
