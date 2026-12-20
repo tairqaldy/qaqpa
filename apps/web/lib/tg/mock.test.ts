@@ -33,3 +33,16 @@ describe("the sample in the reader's language", () => {
     expect(mockApi("subscriber", "en").deal(9).terms.what).toMatch(/^Channel @demo_channel/);
   });
 });
+
+describe("the busy sample account (?mock=busy)", () => {
+  it("has more passes and deals than one page, each with its own number", () => {
+    const api = mockApi("busy", "en");
+    const deals = api.deals();
+    const passes = api.passes();
+    expect(deals.length).toBeGreaterThan(8);
+    expect(passes.length).toBeGreaterThan(4);
+    expect(new Set(deals.map((d) => d.id)).size).toBe(deals.length);
+    expect(new Set(passes.map((p) => p.number)).size).toBe(passes.length);
+    expect(api.deal(deals[deals.length - 1]!.id).id).toBe(deals[deals.length - 1]!.id);
+  });
+});

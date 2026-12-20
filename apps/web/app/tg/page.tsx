@@ -17,7 +17,7 @@ import { parseMockPlan } from "@/lib/tg/setup";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-const PERSONAS: readonly MockPersona[] = ["creator", "subscriber", "empty", "newcreator"];
+const PERSONAS: readonly MockPersona[] = ["creator", "subscriber", "empty", "newcreator", "busy"];
 
 function one(v: string | string[] | undefined, max = 40): string | null {
   const s = Array.isArray(v) ? v[0] : v;
