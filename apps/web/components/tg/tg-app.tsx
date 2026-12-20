@@ -15,6 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, Database, WifiOff } from "lucide-react";
 import { BOT_URL } from "@/components/content/links";
+import { TraySheetOnly } from "@/components/primitives/tray";
 import { Button } from "@/components/ui/button";
 import { useLang, useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
@@ -46,7 +47,7 @@ import {
 } from "@/lib/tg/nav";
 import { mainButtonColors, secondaryButtonColors } from "@/lib/tg/theme";
 import type { TgMeDTO } from "@/lib/tg/types";
-import { TgProvider, useTelegram } from "@/lib/tg/use-telegram";
+import { DEMO_BOT_USERNAME, TgProvider, useTelegram } from "@/lib/tg/use-telegram";
 import { cn } from "@/lib/utils";
 import { CreatorContainer, DealContainer, HomeContainer, IntroContainer, PassContainer } from "./containers";
 import { FakeBottomBar, FakeConfirm, FakeHeader } from "./parts/fake-chrome";
@@ -76,7 +77,10 @@ export function TgApp({ mock, screen, theme, frame, open }: TgAppProps) {
   const mockConfig = useMemo(() => (mock ? { persona: mock, force } : null), [mock, force]);
   return (
     <TgProvider mock={mockConfig} theme={theme} frame={frame}>
-      <Shell initial={parsed?.nav ?? null} open={open} />
+      {/* Every tray is a bottom sheet at any width: its action is Telegram's MainButton at the bottom of the window. */}
+      <TraySheetOnly.Provider value={true}>
+        <Shell initial={parsed?.nav ?? null} open={open} />
+      </TraySheetOnly.Provider>
     </TgProvider>
   );
 }
@@ -119,24 +123,27 @@ function botOf(url: string): { username: string; url: string } {
 /**
  * Outside Telegram: the bot's link from GET /api/tg/bot (no sign-in), or the built-in one. Inside Telegram with no
  * launch data (a reply-keyboard button, Telegram's in-app browser) the SDK is there: the link goes through
- * Telegram (openTelegramLink) instead of navigating the webview.
+ * Telegram (openTelegramLink) instead of navigating the webview. The demo version of the page (no bot on Telegram)
+ * only while the server is in demo mode and its bot is the stand-in: a demo server with a bot token links its real bot.
  */
 function OutsideContainer() {
-  const { mock, app } = useTelegram();
-  const [bot, setBot] = useState(() => botOf(BOT_URL));
+  const { mock, app, demo } = useTelegram();
+  const [bot, setBot] = useState(() => ({ ...botOf(BOT_URL), fetched: false }));
   useEffect(() => {
     if (mock) return;
     let off = false;
     fetchBot()
       .then((b) => {
-        if (!off && b?.url && /^https:\/\/t\.me\//.test(b.url)) setBot({ username: b.username || botOf(b.url).username, url: b.url });
+        if (!off && b?.url && /^https:\/\/t\.me\//.test(b.url)) setBot({ username: b.username || botOf(b.url).username, url: b.url, fetched: true });
       })
       .catch(() => undefined);
     return () => {
       off = true;
     };
   }, [mock]);
-  return <OutsideScreen bot={bot} onBot={app && !mock ? () => openTgLink(app, bot.url) : undefined} />;
+  // Until the server names its bot, demo mode alone decides (no flash of the real bot's link on the demo stack).
+  const demoBot = demo && (!bot.fetched || bot.username.toLowerCase() === DEMO_BOT_USERNAME);
+  return <OutsideScreen bot={bot} demo={demoBot} onBot={app && !mock ? () => openTgLink(app, bot.url) : undefined} />;
 }
 
 function readIntroSeen(): boolean {
@@ -156,7 +163,7 @@ function Skeleton({ screen }: { screen: TgScreen }) {
 function Main({ initial, open }: { initial: NavState | null; open: string | null }) {
   const t = useT(tg);
   const tgc = useTelegram();
-  const { app, fake, api, haptics, mock, browser, scheme, online, openWeb, openTelegram } = tgc;
+  const { app, fake, api, haptics, mock, browser, scheme, online, openWeb, openTelegram, noteDemo } = tgc;
   const { setLang } = useLang();
   const reduce = useReducedMotion();
 
@@ -191,6 +198,7 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
         if (off) return;
         setMe(m);
         setMeError(null);
+        noteDemo(m.demo === true);
       },
       (e) => {
         if (off || fail(e)) return;
@@ -200,7 +208,7 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
     return () => {
       off = true;
     };
-  }, [api, fail, meAttempt]);
+  }, [api, fail, meAttempt, noteDemo]);
 
   // ---- back to the front (after paying in the browser): reload what is on screen
   const [beat, setBeat] = useState(0);
@@ -283,8 +291,10 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
           },
         };
   const mainSpec = withTap(active?.main, colors);
-  // A plain browser has no Telegram to draw MainButton: the page draws it (below, and in a sheet's footer).
-  useMainButton(browser ? null : app, mainSpec);
+  // A plain browser has no Telegram to draw MainButton: the page draws it (below, and in a sheet's footer). The mock
+  // puts a sheet's action in the sheet's footer too, so the keyboard reaches it inside the sheet (focus stays in an
+  // open sheet, and the fake bottom bar is outside it): its MainButton hides while a sheet is open.
+  useMainButton(browser ? null : app, fake && sheetOpen ? null : mainSpec);
   useSecondaryButton(app, withTap(active?.secondary, quiet));
 
   const onBack = useCallback(() => {

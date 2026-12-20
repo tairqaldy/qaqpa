@@ -18,6 +18,7 @@ import type {
   TgDealAction,
   TgDealDetailDTO,
   TgDealItem,
+  TgLang,
   TgMeDTO,
   TgPassDetailDTO,
   TgPassItem,
@@ -109,7 +110,68 @@ type Side = TgDealDetailDTO;
 
 const SERVICE_LOGO = "Logo for @demo_channel: 3 options, SVG and PNG, one round of edits";
 const CHANNEL_DEMO = "Channel @demo_channel with its username; ownership moves to the buyer";
+const SPONSORED = "Two sponsored posts in @almaty_eats, 18 and 21 Dec";
+const FILES_NOTE = "Files sent in the bot chat";
 const DEMO_ASSET = { ref: "@demo_channel", title: "Demo Channel", members: 1240, ownerIsSeller: true, botIsAdmin: true };
+
+/**
+ * The sample's own words in RU and KK: deal titles, the seller's note, the channel's and a plan's title. The store
+ * keeps English; every answer is translated on the way out (sampleText), so text typed into the sample stays as typed.
+ */
+const SAMPLE_TEXT: Record<string, Record<Exclude<TgLang, "en">, string>> = {
+  [SERVICE_LOGO]: {
+    ru: "Логотип для @demo_channel: 3 варианта, SVG и PNG, один раунд правок",
+    // KK: proofread
+    kk: "Логотип: @demo_channel үшін, 3 нұсқа, SVG және PNG, бір рет түзету",
+  },
+  [CHANNEL_DEMO]: {
+    ru: "Канал @demo_channel вместе с юзернеймом; владение переходит к покупателю",
+    // KK: proofread
+    kk: "Арна: @demo_channel, пайдаланушы атымен бірге; иелік сатып алушыға өтеді",
+  },
+  [SPONSORED]: {
+    ru: "Два рекламных поста в @almaty_eats, 18 и 21 декабря",
+    // KK: proofread
+    kk: "@almaty_eats арнасында екі жарнамалық жазба, 18 және 21 желтоқсан",
+  },
+  [FILES_NOTE]: {
+    ru: "Файлы отправлены в чат с ботом",
+    // KK: proofread
+    kk: "Файлдар бот чатына жіберілді",
+  },
+  "Demo Channel": {
+    ru: "Демо-канал",
+    // KK: proofread
+    kk: "Демо арна",
+  },
+  Forever: {
+    ru: "Навсегда",
+    // KK: proofread
+    kk: "Мәңгілік",
+  },
+};
+
+/** A sample string in `lang`; anything else (a name, text typed into the sample) as it is. */
+export function sampleText(text: string, lang: TgLang): string;
+export function sampleText(text: string | null, lang: TgLang): string | null;
+export function sampleText(text: string | null, lang: TgLang): string | null {
+  if (text === null || lang === "en") return text;
+  return SAMPLE_TEXT[text]?.[lang] ?? text;
+}
+
+function localPass(p: TgPassDetailDTO, lang: TgLang): TgPassDetailDTO {
+  return { ...p, planTitle: sampleText(p.planTitle, lang), plan: { ...p.plan, title: sampleText(p.plan.title, lang) } };
+}
+
+function localDeal(d: TgDealDetailDTO, lang: TgLang): TgDealDetailDTO {
+  if (lang === "en") return d;
+  return {
+    ...d,
+    terms: { ...d.terms, what: sampleText(d.terms.what, lang) },
+    asset: d.asset ? { ...d.asset, title: sampleText(d.asset.title, lang) } : d.asset,
+    timeline: d.timeline.map((e) => (e.note ? { ...e, note: sampleText(e.note, lang) } : e)),
+  };
+}
 
 function base(id: number, role: "buyer" | "seller", status: Side["status"], kind: "service" | "tg_channel"): Side {
   const channel = kind === "tg_channel";
@@ -157,7 +219,7 @@ function subscriberDeals(): Side[] {
       { at: at(-1, 4.1), type: "accepted" },
       { at: at(-1, 4.2), type: "payment_seen" },
       { at: at(-1, 4.4), type: "funded" },
-      { at: at(0, -3.3), type: "delivered", note: "Files sent in the bot chat" },
+      { at: at(0, -3.3), type: "delivered", note: FILES_NOTE },
     ],
     actions: [
       { id: "received", via: "api" },
@@ -184,7 +246,7 @@ function subscriberDeals(): Side[] {
     terms: {
       kind: "service",
       assetRef: null,
-      what: "Two sponsored posts in @almaty_eats, 18 and 21 Dec",
+      what: SPONSORED,
       deliverBy: at(2),
       acceptance: "buyer_confirms",
       lang: "en",
@@ -323,7 +385,7 @@ function dealItem(d: Side): TgDealItem {
 
 const OPEN: ReadonlySet<Side["status"]> = new Set(["offered", "awaiting_payment", "funded", "awaiting_transfer", "in_progress", "delivered", "disputed", "releasing", "refunding"]);
 
-export function mockApi(persona: MockPersona) {
+export function mockApi(persona: MockPersona, lang: TgLang = "en") {
   const s = store(persona);
   const deal = (id: number) => s.deals.find((d) => d.id === id) ?? null;
   const act = (id: number, action: TgDealAction["id"], change: (d: Side) => void): TgDealDetailDTO => {
@@ -331,7 +393,7 @@ export function mockApi(persona: MockPersona) {
     if (!d) throw notFound();
     if (!d.actions.some((a) => a.id === action && a.via === "api")) throw notYours();
     change(d);
-    return clone(d);
+    return localDeal(clone(d), lang);
   };
   const now = () => iso(Math.max(Date.now(), MOCK_NOW));
   // A sample payment turns "seen" into "active" (or lifetime access) once SAMPLE_CONFIRM_MS has passed.
@@ -368,13 +430,13 @@ export function mockApi(persona: MockPersona) {
     },
     passes: (): TgPassItem[] => {
       advance();
-      return s.passes.map(passItem);
+      return s.passes.map((p) => passItem(localPass(p, lang)));
     },
     pass(n: number): TgPassDetailDTO {
       advance();
       const p = s.passes.find((x) => x.number === n);
       if (!p) throw notFound();
-      return clone(p);
+      return localPass(clone(p), lang);
     },
     forget(n: number): void {
       const i = s.passes.findIndex((x) => x.number === n);
@@ -383,11 +445,12 @@ export function mockApi(persona: MockPersona) {
       if (!p.forget.allowed) throw new TgFailure("conflict", "This pass still gives access", 409);
       s.passes.splice(i, 1);
     },
-    deals: (): TgDealItem[] => [...s.deals].sort((a, b) => b.id - a.id).map(dealItem),
+    deals: (): TgDealItem[] =>
+      [...s.deals].sort((a, b) => b.id - a.id).map((d) => ({ ...dealItem(d), what: sampleText(d.terms.what, lang) })),
     deal(id: number): TgDealDetailDTO {
       const d = deal(id);
       if (!d) throw notFound();
-      return clone(d);
+      return localDeal(clone(d), lang);
     },
     delivered: (id: number, note?: string) =>
       act(id, "delivered", (d) => {
@@ -426,7 +489,12 @@ export function mockApi(persona: MockPersona) {
     },
     creator(): TgCreatorDTO {
       if (persona !== "creator") throw new TgFailure("forbidden", "Only the creator of this Qaqpa sees this", 403);
-      return creatorView();
+      const v = creatorView();
+      return {
+        ...v,
+        recent: v.recent.map((r) => ({ ...r, plan: sampleText(r.plan, lang) })),
+        plans: v.plans.map((p) => ({ ...p, title: sampleText(p.title, lang) })),
+      };
     },
   };
 }

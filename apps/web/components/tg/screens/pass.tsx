@@ -189,13 +189,15 @@ export function PassScreen({ pass, now, justIn, onInvite, onRenew, onForget, onF
 
       <PaymentsList payments={pass.payments} now={now} />
 
-      {/* "Still confirming" alone reads like an error on a pass that is fine: the button comes back once it confirms. */}
+      {/* "Still confirming" alone reads like an error on a pass that is fine: the button comes back once it confirms.
+          `telegram`: every pass here belongs to this Telegram account, so the tray says Qaqpa unlinks it. */}
       <DeleteMyData
         number={pass.number}
         canForget={pass.forget.allowed}
         reason={pass.forget.reason === "confirming" ? null : pass.forget.reason}
         paidZec={paidZec(pass.payments)}
         partial={pass.status === "partial"}
+        telegram
         forget={onForget}
         onDeleted={onForgotten}
         className="pt-2"

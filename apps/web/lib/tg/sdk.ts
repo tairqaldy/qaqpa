@@ -1,8 +1,8 @@
 // Loading Telegram's WebApp script (.loop/web/miniapp-spec.md §2.1).
-// app/tg/page.tsx renders it as a plain parser-blocking <script> (the docs ask for it before other scripts);
-// loadTelegramSdk() only injects it when that tag is missing or failed. The launch data Telegram puts in the
-// URL fragment is copied to sessionStorage at module load, so a fragment lost later still leaves initData
-// readable. initData is a credential: it is never written to localStorage, a URL, a log line or a body.
+// app/tg/page.tsx renders it as an async <script> (React 19 hoists it into <head>); loadTelegramSdk() waits for
+// that tag and only injects one when it is missing. The launch data Telegram puts in the URL fragment is copied to
+// sessionStorage at module load, so a fragment lost later still leaves initData readable. initData is a credential:
+// it is never written to localStorage, a URL, a log line or a body.
 
 import type { TgWebApp } from "./bridge";
 

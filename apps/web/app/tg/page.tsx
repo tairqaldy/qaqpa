@@ -3,8 +3,10 @@
 //   ?mock=creator|subscriber|empty   sample data and a fake Telegram (any build, no server calls)
 //   &screen=…  &theme=light|dark  &frame=1   (mock only; see lib/tg/nav.ts parseMockScreen)
 //   ?open=p_<n>|d_<id>|creator       a screen to open, like the bot's start parameter
-// Telegram's script loads only outside mock mode, as a plain parser-blocking script (§2.1: the docs ask for
-// it before other scripts; without `async` React 19 leaves it in place). lib/tg/sdk.ts adds it if it's missing.
+// Telegram's script loads only outside mock mode, as an async script: React 19 hoists it into <head> and loads it
+// once, in the first HTML and on a client navigation too (a plain <script> in a component logs "Encountered a script
+// tag while rendering React component" and never runs on the client). lib/tg/sdk.ts loadTelegramSdk() waits for this
+// tag's load (or injects one if it's missing) before anything reads the launch data.
 
 import { Suspense } from "react";
 import { TgApp } from "@/components/tg/tg-app";
@@ -31,8 +33,7 @@ async function Entry({ searchParams }: { searchParams: Promise<SearchParams> }) 
   const theme: TgScheme | null = mock && (th === "light" || th === "dark") ? th : null;
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-sync-scripts -- Telegram's SDK must run before the app reads launch data */}
-      {!mock && <script src={TG_SDK_URL} />}
+      {!mock && <script async src={TG_SDK_URL} />}
       <TgApp mock={mock} screen={mock ? one(q.screen) : null} theme={theme} frame={Boolean(mock) && one(q.frame) === "1"} open={one(q.open)} />
     </>
   );

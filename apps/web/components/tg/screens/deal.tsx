@@ -19,6 +19,7 @@ import { shortAddress } from "@/lib/format";
 import { plural, useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
 import type { TgDealDetailDTO } from "@/lib/tg/types";
+import { spendConfsOf } from "@/lib/flow/deal-view";
 import { clockDateTime } from "@/lib/flow/time";
 import { blocksToMinutes, dealPaidViewer, hasAction, nextStep, tgDealKey, type NextIcon, type NextStep } from "@/lib/tg/view";
 import { cn } from "@/lib/utils";
@@ -78,7 +79,7 @@ export function DealScreen({ deal, now, network, onDecline, onOpenBot, onCopyAdd
   const next: NextStep | null = nextStep(deal);
   const NextIconC = next ? NEXT_ICON[next.icon] : Info;
   const nextText = next
-    ? next.parts.map((p) => t(`deal.next.${p.key}`, { date: p.date ? date(p.date) : "", note: p.note ?? "" })).join(" ")
+    ? next.parts.map((p) => t(`deal.next.${p.key}`, { date: p.date ? date(p.date) : "", note: p.note ?? "", confs: spendConfsOf(deal) })).join(" ")
     : null;
 
   const minutes = deal.spendableInBlocks !== null && deal.spendableInBlocks > 0 ? blocksToMinutes(deal.spendableInBlocks) : null;
@@ -97,9 +98,9 @@ export function DealScreen({ deal, now, network, onDecline, onOpenBot, onCopyAdd
           <span className="min-w-0 truncate font-mono text-mono text-ink-2">{shortAddress(deal.myAddress, 14, 8)}</span>
         </p>
       ) : (
+        // The name starts with the visible address (WCAG 2.5.3), then says what the address is and that a tap copies it.
         <button
           type="button"
-          aria-label={`${addressLabel}: ${t("a11y.copy")}`}
           onClick={() => {
             onCopyAddress(deal.myAddress!);
             setCopied(true);
@@ -108,6 +109,10 @@ export function DealScreen({ deal, now, network, onDecline, onOpenBot, onCopyAdd
           className="surface flex min-h-13 w-full min-w-0 items-center justify-between gap-3 rounded-card px-4 text-left transition-colors duration-(--dur-press) ease-q active:bg-glass-strong"
         >
           <span className="min-w-0 truncate font-mono text-mono text-ink">{shortAddress(deal.myAddress, 14, 8)}</span>
+          <span className="sr-only">
+            {", "}
+            {addressLabel}. {t("a11y.copy")}
+          </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-small text-ink-2">
             {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
             {copied ? t("toasts.copied") : null}

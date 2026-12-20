@@ -9,12 +9,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// Pinch zoom stays on (WCAG 1.4.4): Telegram's Mini App docs don't ask to turn it off, and the one text field
+// (components/tg/sheets/note-field.tsx) is 16 px, so iOS doesn't zoom on focus anyway.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  // No pinch zoom inside Telegram's webview: the chrome and the layout are made for 1:1 (text still scales
-  // with the system font size).
-  maximumScale: 1,
   viewportFit: "cover",
 };
 

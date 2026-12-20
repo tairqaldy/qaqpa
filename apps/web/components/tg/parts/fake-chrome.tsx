@@ -4,9 +4,10 @@
 // the bottom bar (SecondaryButton above MainButton), drawn from the fake WebApp's state so the bridge is tested
 // for real. Both sit outside the app's viewport, as in Telegram: the header above it, the bar below it.
 // Sheets (Radix) treat a press outside them as "close". Telegram's real buttons are not in the page, so the
-// fake ones stop their pointerdown from reaching the document: tapping MainButton while a sheet is open runs the
-// sheet's action instead of closing it, exactly as on a phone. FakeConfirm draws showConfirm's OK / Cancel window
-// (Telegram's own popup on a phone).
+// fake ones stop their pointerdown from reaching the document: tapping Back while a sheet is open closes it the way
+// Telegram's Back does. A sheet's own action is not on this bar: the app puts it in the sheet's footer, where the
+// keyboard reaches it (components/tg/tg-app.tsx), and hides MainButton meanwhile. FakeConfirm draws showConfirm's
+// OK / Cancel window (Telegram's own popup on a phone).
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -41,9 +42,10 @@ html[data-tg-mock] [data-slot="sheet-overlay"]{top:${FAKE_HEADER_PX}px;bottom:va
 export function FakeHeader({ fake }: { fake: FakeWebApp }) {
   const t = useT(tg);
   const s = useFakeState(fake);
-  const ref = useOutsideOfPage<HTMLDivElement>();
+  const ref = useOutsideOfPage<HTMLElement>();
+  // <header> and <footer>: Telegram's bars are the page's banner and its bottom bar, landmarks next to <main>.
   return (
-    <div
+    <header
       ref={ref}
       data-fake-chrome="header"
       style={{ backgroundColor: s.headerColor ?? undefined, height: FAKE_HEADER_PX, pointerEvents: "auto" }}
@@ -75,7 +77,7 @@ export function FakeHeader({ fake }: { fake: FakeWebApp }) {
           <MoreHorizontal aria-hidden className="size-6" />
         </ChromeButton>
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -165,7 +167,7 @@ function BarButton({ state, onPress, secondary }: { state: FakeButtonState; onPr
 
 export function FakeBottomBar({ fake }: { fake: FakeWebApp }) {
   const s = useFakeState(fake);
-  const ref = useOutsideOfPage<HTMLDivElement>();
+  const ref = useOutsideOfPage<HTMLElement>();
   const show = s.main.visible || s.secondary.visible;
 
   useEffect(() => {
@@ -183,7 +185,7 @@ export function FakeBottomBar({ fake }: { fake: FakeWebApp }) {
   }, [ref, show]);
 
   return (
-    <div
+    <footer
       ref={ref}
       data-fake-chrome="bottom-bar"
       hidden={!show}
@@ -192,7 +194,7 @@ export function FakeBottomBar({ fake }: { fake: FakeWebApp }) {
     >
       {s.secondary.visible && <BarButton secondary state={s.secondary} onPress={() => fake.press("secondary")} />}
       {s.main.visible && <BarButton state={s.main} onPress={() => fake.press("main")} />}
-    </div>
+    </footer>
   );
 }
 

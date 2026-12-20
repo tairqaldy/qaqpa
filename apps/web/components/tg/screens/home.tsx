@@ -54,6 +54,13 @@ function EmptyLine({ children }: { children: React.ReactNode }) {
   return <li className="px-4 py-4 text-small text-pretty text-ink-2">{children}</li>;
 }
 
+/**
+ * A deal row's status chip on a narrow row (320 px): it may shrink to the row, and its words end in "…" instead of
+ * being cut mid-letter (the words sit in the chip's one aria-hidden span; the screen reader copy stays whole).
+ */
+const ROW_CHIP =
+  "h-5 min-w-0 max-w-full shrink px-1.5 text-[0.6875rem] [&_svg]:size-3 [&>span[aria-hidden]]:block [&>span[aria-hidden]]:min-w-0 [&>span[aria-hidden]]:truncate [&>span[aria-hidden]>*]:mr-1 [&>span[aria-hidden]>*]:inline-block [&>span[aria-hidden]>*]:align-middle";
+
 /** Esep for hire's price per report (the server's DEFAULT_REPORT_PRICE_ZAT), in the network's unit. */
 const ESEP_PRICE_ZEC = "0.001";
 
@@ -137,11 +144,12 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                         <span className="font-normal text-ink-2"> · {p.planTitle}</span>
                       </>
                     }
+                    // The date never truncates ("until 19 Jan 20…"): on a narrow row it wraps under the chip.
                     subtitle={
-                      <>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                         <StatusChip kind="pass" status={p.status} className="h-6 px-2" />
-                        {passSub(p) && <span className="min-w-0 truncate">{passSub(p)}</span>}
-                      </>
+                        {passSub(p) && <span className="whitespace-nowrap">{passSub(p)}</span>}
+                      </span>
                     }
                   />
                 ))
@@ -170,8 +178,9 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                     </span>
                   }
                   title={
-                    // its own nowrap: text-body's text-wrap: pretty would undo the row's truncate
-                    <span className="block truncate">
+                    // its own nowrap: text-body's text-wrap: pretty would undo the row's truncate. `relative` keeps the
+                    // sr-only "Needs you" inside the clipped title (else it sits past the long text and widens the page).
+                    <span className="relative block truncate">
                       {d.what}
                       {d.needsYou && <span className="sr-only">. {t("home.needsYou")}</span>}
                     </span>
@@ -187,7 +196,7 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                   // at all (never "Y…"); the deal screen says it again.
                   subtitle={
                     <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-2 overflow-hidden">
-                      <StatusChip kind="deal" status={d.status} role={d.role} className="h-5 shrink-0 px-1.5 text-[0.6875rem] [&_svg]:size-3" />
+                      <StatusChip kind="deal" status={d.status} role={d.role} className={ROW_CHIP} />
                       <span className="whitespace-nowrap">{t(d.role === "seller" ? "deal.sell" : "deal.buy")}</span>
                     </span>
                   }

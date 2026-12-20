@@ -119,7 +119,7 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy }: CreatorSc
         </h2>
         <ul className="grid gap-3">
           {view.plans.map((p) => {
-            const price = formatKzt(p.price.kzt);
+            const price = formatKzt(p.price.kzt, { lang: t.lang });
             return (
               <li key={p.slug} className="surface grid gap-3 rounded-card p-4">
                 <div className="flex min-w-0 items-start justify-between gap-3">

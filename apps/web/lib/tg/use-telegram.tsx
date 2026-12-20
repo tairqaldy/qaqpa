@@ -10,6 +10,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useNetwork } from "@/components/primitives/network";
 import { LANG_COOKIE, normalizeLang, useLang, useT } from "@/lib/i18n";
 import { tg as tgDict } from "@/lib/i18n/tg";
 import { createLiveApi, createMockApi, type MockPersona, type TgApi } from "./api";
@@ -50,6 +51,15 @@ export interface TgContextValue {
    * buttons, so the app skips the intro and draws Back, the gear and the main button in the page.
    */
   browser: boolean;
+  /**
+   * The API runs in demo mode (pnpm demo:all: GET /api/health `demo`, or /api/tg/me `demo`). Without a bot token its
+   * bot is the server's in-process fake, with no account on Telegram: in a plain browser (`browser`) openTelegram
+   * says so in a toast instead of opening an empty Telegram page. Not proof of a fake bot on its own: a demo server
+   * with a token polls the real one.
+   */
+  demo: boolean;
+  /** The app reports /api/tg/me's `demo` here (the health read may have missed). */
+  noteDemo(demo: boolean): void;
   scheme: TgScheme;
   api: TgApi;
   startParam: string | null;
@@ -104,6 +114,19 @@ export function withLang(url: string, lang: string): string {
   }
 }
 
+/** "https://t.me/qaqpa_demo_bot?start=…" → "t.me/qaqpa_demo_bot": the start parameter carries a pass or deal key. */
+export function tgLinkLabel(url: string): string {
+  return url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "");
+}
+
+/** A t.me link other than Telegram's share page (t.me/share/url?…): a bot, a channel or an invite. */
+export function isBotLink(url: string): boolean {
+  return /^https:\/\/t\.me\//.test(url) && !/^https:\/\/t\.me\/share(?:[/?#]|$)/.test(url);
+}
+
+/** The demo server's stand-in bot (packages/core/src/fake-telegram.ts botUsername()); it has no account on Telegram. */
+export const DEMO_BOT_USERNAME = "qaqpa_demo_bot";
+
 /**
  * The sample's pass and deal pages (/p/demo-…, /d/demo-…) exist only on the web's own mock server
  * (NEXT_PUBLIC_USE_MOCKS=1). Against the API (pnpm demo:all) they are dead links: say where they lead instead.
@@ -124,6 +147,7 @@ export function TgProvider({
 }) {
   const t = useT(tgDict);
   const { lang, setLang } = useLang();
+  const net = useNetwork();
   const [phase, setPhase] = useState<TgPhase>("loading");
   const [app, setApp] = useState<TgWebApp | null>(null);
   const [scheme, setScheme] = useState<TgScheme>(theme ?? "dark");
@@ -136,6 +160,10 @@ export function TgProvider({
 
   const persona = mock?.persona ?? null;
   const force = mock?.force ?? null;
+  const [meDemo, setMeDemo] = useState(false);
+  const demo = !persona && (net.demo || meDemo);
+  // The sample answers in the reader's language (lib/tg/mock.ts): a new mock client when the language changes.
+  const mockLang = persona ? lang : null;
 
   // The mock's links: a toast in a preview frame, for Telegram's own links and for sample pages this site doesn't
   // serve; a new tab otherwise (Esep, How it works, the dashboard exist on this site).
@@ -275,12 +303,27 @@ export function TgProvider({
   }, []);
 
   // initData is read from the SDK on every call, never kept here.
-  const api = useMemo<TgApi>(() => (persona ? createMockApi(persona, force) : createLiveApi(() => readInitData(app))), [persona, force, app]);
+  const api = useMemo<TgApi>(
+    () => (persona ? createMockApi(persona, force, mockLang ?? "en") : createLiveApi(() => readInitData(app))),
+    [persona, force, mockLang, app],
+  );
 
   // Stable per client, so effects that fire a haptic once don't fire again when other context values change.
   const hap = useMemo(() => makeHaptics(app, !frame), [app, frame]);
   const openWeb = useCallback((url: string) => openWebLink(app, withLang(url, lang)), [app, lang]);
-  const openTelegram = useCallback((url: string) => openTgLink(app, url), [app]);
+  const openTelegram = useCallback(
+    (url: string) => {
+      // The demo server's bot is not on Telegram (docs/miniapp.md §5.2): say where the link leads, as the mock does.
+      // Only in a plain browser: a launch from a real Telegram client is signed with a real bot token, so the server
+      // runs that bot even in demo mode. Telegram's share page (t.me/share/…) is not the bot and opens as usual.
+      if (demo && browser && isBotLink(url)) {
+        toast(tRef.current("toasts.demoTelegram", { url: tgLinkLabel(url) }));
+        return;
+      }
+      openTgLink(app, url);
+    },
+    [app, demo, browser],
+  );
 
   const value = useMemo<TgContextValue>(
     () => ({
@@ -290,6 +333,8 @@ export function TgProvider({
       mock: persona ? { persona, force } : null,
       frame,
       browser,
+      demo,
+      noteDemo: setMeDemo,
       scheme,
       api,
       startParam: app?.initDataUnsafe?.start_param ?? null,
@@ -298,7 +343,7 @@ export function TgProvider({
       openTelegram,
       online,
     }),
-    [phase, app, persona, force, frame, browser, scheme, api, online, hap, openWeb, openTelegram],
+    [phase, app, persona, force, frame, browser, demo, scheme, api, online, hap, openWeb, openTelegram],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

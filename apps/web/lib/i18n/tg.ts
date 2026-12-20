@@ -134,8 +134,9 @@ const en = {
       deliveredSeller: "The buyer checks what you sent.",
       autoAccept: "No answer by {date} counts as received.",
       disputed: "The operator reads the problem and decides. The money stays held until then.",
-      verifiedBuyer: "Kepil pays the seller after 10 confirmations.",
-      verifiedSeller: "Kepil pays you after 10 confirmations.",
+      /** {confs}: the deposit confirmations a payout waits for, 10 (3 on the demo server: lib/flow/deal-view.ts spendConfsOf). */
+      verifiedBuyer: "Kepil pays the seller after {confs} confirmations.",
+      verifiedSeller: "Kepil pays you after {confs} confirmations.",
       releasingBuyer: "Kepil is sending the payout to the seller.",
       releasingSeller: "Kepil is sending your payout.",
       refundingBuyer: "Kepil is sending your refund.",
@@ -244,11 +245,15 @@ const en = {
     outsideBody: "This is Qaqpa's Mini App. It opens inside Telegram, from the bot's menu.",
     outsideCta: "Open @{bot}",
     outsideWeb: "Or go to the Qaqpa website",
+    /** The demo server (pnpm demo:all): its bot is not on Telegram, so the page offers the sample instead. */
+    outsideDemo: "The demo server's bot isn't on Telegram. Try the Mini App on sample data instead.",
+    outsideDemoCta: "Try it on sample data",
     sample: "Sample data",
   },
   toasts: {
     delivered: "Marked as delivered. The buyer was told.",
-    received: "Thanks. Kepil pays the seller after 10 confirmations.",
+    /** {confs} as deal.next.verifiedBuyer. */
+    received: "Thanks. Kepil pays the seller after {confs} confirmations.",
     problem: "Sent. The operator will look at it.",
     declined: "Deal declined.",
     already: "This step is already done.",
@@ -258,6 +263,8 @@ const en = {
     mockWeb: "Sample: this opens {url} in the browser.",
     mockTelegram: "Sample: Telegram opens {url}.",
     mockClose: "Sample: Telegram closes Qaqpa.",
+    /** Demo server: its bot is the server's in-process fake. {url} = "t.me/<bot>" without the start key. */
+    demoTelegram: "Demo: Telegram would open {url}. The demo bot runs inside the server, so nothing opens.",
   },
   /** The mock's Telegram header: the line under "Qaqpa". */
   fake: {
@@ -441,8 +448,8 @@ const ru: Strings<typeof en> = {
       deliveredSeller: "Покупатель проверяет, что вы отправили.",
       autoAccept: "Если ответа не будет до {date}, сделка считается принятой.",
       disputed: "Оператор прочитает о проблеме и решит. До этого деньги остаются у Kepil.",
-      verifiedBuyer: "Kepil выплатит продавцу после 10 подтверждений.",
-      verifiedSeller: "Kepil выплатит вам после 10 подтверждений.",
+      verifiedBuyer: "Kepil выплатит продавцу после {confs} подтверждений.",
+      verifiedSeller: "Kepil выплатит вам после {confs} подтверждений.",
       releasingBuyer: "Kepil отправляет выплату продавцу.",
       releasingSeller: "Kepil отправляет вам выплату.",
       refundingBuyer: "Kepil отправляет вам возврат.",
@@ -550,11 +557,13 @@ const ru: Strings<typeof en> = {
     outsideBody: "Это мини-приложение Qaqpa. Оно открывается внутри Telegram, из меню бота.",
     outsideCta: "Открыть @{bot}",
     outsideWeb: "Или перейдите на сайт Qaqpa",
+    outsideDemo: "Бота демо-сервера нет в Telegram. Посмотрите мини-приложение на примере данных.",
+    outsideDemoCta: "Попробовать на примере",
     sample: "Пример данных",
   },
   toasts: {
     delivered: "Отмечено как переданное. Покупатель получил сообщение.",
-    received: "Спасибо. Kepil выплатит продавцу после 10 подтверждений.",
+    received: "Спасибо. Kepil выплатит продавцу после {confs} подтверждений.",
     problem: "Отправлено. Оператор посмотрит.",
     declined: "Сделка отклонена.",
     already: "Этот шаг уже сделан.",
@@ -564,6 +573,7 @@ const ru: Strings<typeof en> = {
     mockWeb: "Пример: откроется {url} в браузере.",
     mockTelegram: "Пример: Telegram откроет {url}.",
     mockClose: "Пример: Telegram закроет Qaqpa.",
+    demoTelegram: "Демо: Telegram открыл бы {url}. Демо-бот работает внутри сервера, поэтому ничего не откроется.",
   },
   fake: {
     subtitle: "мини-приложение",
@@ -747,8 +757,8 @@ const kk: Strings<typeof en> = {
       deliveredSeller: "Сатып алушы жібергеніңізді тексеруде.",
       autoAccept: "{date} дейін жауап болмаса, қабылданды деп есептеледі.",
       disputed: "Оператор мәселені оқып, шешім шығарады. Оған дейін ақша Kepil-де қалады.",
-      verifiedBuyer: "Kepil 10 растаудан кейін сатушыға төлейді.",
-      verifiedSeller: "Kepil 10 растаудан кейін сізге төлейді.",
+      verifiedBuyer: "Kepil {confs} растаудан кейін сатушыға төлейді.",
+      verifiedSeller: "Kepil {confs} растаудан кейін сізге төлейді.",
       releasingBuyer: "Kepil сатушыға төлем жіберуде.",
       releasingSeller: "Kepil сізге төлем жіберуде.",
       refundingBuyer: "Kepil сізге қайтарым жіберуде.",
@@ -856,11 +866,15 @@ const kk: Strings<typeof en> = {
     outsideBody: "Бұл — Qaqpa мини-қосымшасы. Ол Telegram ішінде, боттың мәзірінен ашылады.",
     outsideCta: "@{bot} ашу",
     outsideWeb: "Немесе Qaqpa сайтына өтіңіз",
+    // KK: proofread
+    outsideDemo: "Демо-сервердің боты Telegram-да жоқ. Мини-қосымшаны үлгі деректермен қараңыз.",
+    // KK: proofread
+    outsideDemoCta: "Үлгі деректермен көру",
     sample: "Үлгі деректер",
   },
   toasts: {
     delivered: "Тапсырылды деп белгіленді. Сатып алушыға хабар берілді.",
-    received: "Рақмет. Kepil 10 растаудан кейін сатушыға төлейді.",
+    received: "Рақмет. Kepil {confs} растаудан кейін сатушыға төлейді.",
     problem: "Жіберілді. Оператор қарайды.",
     declined: "Мәміледен бас тартылды.",
     already: "Бұл қадам орындалып қойған.",
@@ -870,6 +884,8 @@ const kk: Strings<typeof en> = {
     mockWeb: "Үлгі: браузерде {url} ашылады.",
     mockTelegram: "Үлгі: Telegram {url} ашады.",
     mockClose: "Үлгі: Telegram Qaqpa-ны жабады.",
+    // KK: proofread
+    demoTelegram: "Демо: Telegram {url} ашар еді. Демо-бот сервердің ішінде жұмыс істейді, сондықтан ештеңе ашылмайды.",
   },
   fake: {
     subtitle: "мини-қосымша",

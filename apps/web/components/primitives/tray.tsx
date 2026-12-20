@@ -4,13 +4,14 @@
 // sheet (components/ui/sheet.tsx: radius 28 on top, glass-strong, a 36×4 grabber, at most 88dvh, safe-area
 // padding); from 768 px it is a centred 480 px dialog (components/ui/dialog.tsx). Both are Radix dialogs, so
 // focus is trapped inside, Esc and a tap outside close it, and focus returns to the trigger. The close button
-// is a full 44×44 target in the top-right corner.
+// is a full 44×44 target in the top-right corner. Inside <TraySheetOnly.Provider value> (the Mini App) it is a
+// bottom sheet at every width.
 //
 // Motion `tray`: the sheet rises y 100% → 0 on the spring tokens of sheet.tsx and leaves in 180 ms; the dialog
 // scales .98 → 1 with a fade in 180 ms ease-q. The amounts are set as tw-animate variables in `style`, so the
 // reduced-motion rule in globals.css (`--tw-enter-translate-y: 0 !important` …) still wins: a fade only.
 
-import { useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -49,6 +50,17 @@ export function useIsDesktop(): boolean {
   );
 }
 
+/**
+ * True inside the Telegram Mini App (components/tg/tg-app.tsx provides it): every tray stays a bottom sheet at any
+ * width, because a sheet's action is Telegram's MainButton at the bottom of the window, far from a centred dialog.
+ * A footer there runs to the sheet's bottom edge on a solid fill (the sheet's safe-area padding moves into it), so
+ * no page text shows through the glass under the action. Without the provider nothing changes.
+ */
+export const TraySheetOnly = createContext(false);
+
+/** The sheet-only footer: the safe-area padding, on the opaque colour of glass-strong (light: the page colour). */
+const SHEET_ONLY_FOOT = "pb-[max(1rem,env(safe-area-inset-bottom))] bg-(--glass-strong-fallback) light:bg-(--bg)";
+
 /** y 100% → 0 for the sheet (sheet.tsx alone slides 2.5rem). */
 const SHEET_MOTION = { "--tw-enter-translate-y": "100%", "--tw-exit-translate-y": "100%" } as CSSProperties;
 /** scale .98 → 1 + fade, 180 ms ease-q for the dialog (dialog.tsx alone uses .97 on the 520 ms spring). */
@@ -66,7 +78,8 @@ const DIALOG_MOTION = {
 const READ_FILL = "light:bg-[color-mix(in_srgb,var(--bg)_90%,transparent)]";
 
 export function Tray({ open, onOpenChange, title, children, footer, description, className }: TrayProps) {
-  const desktop = useIsDesktop();
+  const sheetOnly = useContext(TraySheetOnly);
+  const desktop = useIsDesktop() && !sheetOnly;
   const t = useT(common);
 
   // On open, focus goes to the tray itself (tabIndex -1, no ring), so a screen reader starts at the title and
@@ -108,11 +121,12 @@ export function Tray({ open, onOpenChange, title, children, footer, description,
       {children}
     </div>
   );
-  // The sheet's own bottom padding already covers the safe area; the dialog needs its own.
+  // The sheet's own bottom padding already covers the safe area; the dialog needs its own. Sheet-only (the Mini
+  // App): the footer takes the sheet's bottom padding, on a solid fill.
   const foot = footer ? (
     <div
       data-slot="tray-footer"
-      className={cn("flex flex-col gap-3 border-t border-stroke px-5 pt-4", desktop && "flex-row justify-end px-6 pb-5")}
+      className={cn("flex flex-col gap-3 border-t border-stroke px-5 pt-4", desktop && "flex-row justify-end px-6 pb-5", sheetOnly && SHEET_ONLY_FOOT)}
     >
       {footer}
     </div>
@@ -154,7 +168,11 @@ export function Tray({ open, onOpenChange, title, children, footer, description,
         onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         style={SHEET_MOTION}
-        className={cn("gap-0 overflow-hidden outline-none data-[side=bottom]:max-h-[88dvh] data-[side=bottom]:pt-0", READ_FILL)}
+        className={cn(
+          "gap-0 overflow-hidden outline-none data-[side=bottom]:max-h-[88dvh] data-[side=bottom]:pt-0",
+          READ_FILL,
+          sheetOnly && foot && "data-[side=bottom]:pb-0",
+        )}
       >
         <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-stroke-strong" />
         <div className="flex items-start justify-between gap-3 px-5 pt-2 pb-3">

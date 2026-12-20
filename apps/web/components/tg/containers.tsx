@@ -5,14 +5,15 @@
 // screens in ./screens. Polling follows .loop/web/miniapp-spec.md §1.3: a pass while it waits for money, a
 // deal while it can still change, every 3 s, never while Telegram is in the background.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useCoinUnit } from "@/components/primitives/network";
+import { spendConfsOf } from "@/lib/flow/deal-view";
 import { formatZec } from "@/lib/format";
 import { usePoll } from "@/lib/use-poll";
 import { useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
-import { isBadSignIn, isForbidden, isNotFound, isSessionOld } from "@/lib/tg/api";
+import { isBadSignIn, isForbidden, isNotFound, isSessionOld, type TgApi } from "@/lib/tg/api";
 import { confirmNative, setClosingConfirmation, supports, type MainButtonSpec } from "@/lib/tg/bridge";
 import { INTRO_KEY, screenKey } from "@/lib/tg/nav";
 import { TG_DESTRUCTIVE } from "@/lib/tg/theme";
@@ -58,6 +59,16 @@ function useBeat(refresh: () => unknown) {
   useEffect(() => {
     if (beat > 0) void refresh();
   }, [beat, refresh]);
+}
+
+/** Reloads when the API client changes (the mock's, when the reader switches language: the sample answers in it). */
+function useReloadOnApi(api: TgApi, refresh: () => unknown) {
+  const seen = useRef(api);
+  useEffect(() => {
+    if (seen.current === api) return;
+    seen.current = api;
+    void refresh();
+  }, [api, refresh]);
 }
 
 // ---------- intro
@@ -153,6 +164,7 @@ export function PassContainer({ number }: { number: number }) {
   const owner = screenKey({ kind: "pass", number });
   const poll = usePoll(() => api.pass(number), passKeepsPolling);
   useBeat(poll.refresh);
+  useReloadOnApi(api, poll.refresh);
   useAuthFailure(poll.error);
 
   // "You're in": this screen saw the pass go from waiting for money to active (or grace).
@@ -218,11 +230,12 @@ type DealSheetKind = "problem" | "delivered" | "decline" | "received";
 export function DealContainer({ id }: { id: number }) {
   const t = useT(tg);
   const s = useShell();
-  const { api, app, frame, browser, openWeb, openTelegram, haptics } = useTelegram();
+  const { api, app, fake, frame, browser, openWeb, openTelegram, haptics } = useTelegram();
   const unit = useCoinUnit();
   const owner = screenKey({ kind: "deal", id });
   const poll = usePoll(() => api.deal(id), dealKeepsPolling);
   useBeat(poll.refresh);
+  useReloadOnApi(api, poll.refresh);
   useAuthFailure(poll.error);
   const [busy, setBusy] = useState<TgDealActionId | null>(null);
   const [note, setNote] = useState("");
@@ -274,6 +287,8 @@ export function DealContainer({ id }: { id: number }) {
   };
 
   const deal = poll.data;
+  // Deposit confirmations before Kepil pays out: 3 on the demo server, 10 otherwise (as the deal page says).
+  const confs = spendConfsOf(deal ?? {});
 
   // §2.5: success when this screen sees the deal end with money for the viewer (released to the seller,
   // refunded to the buyer).
@@ -294,7 +309,7 @@ export function DealContainer({ id }: { id: number }) {
   // "Received, all good" releases the escrow to the seller and can't be undone: it always asks first. Telegram
   // 6.2+ asks with its own OK / Cancel window; older clients and the preview frames get the "received" sheet.
   const releaseMessage = deal ? t("deal.confirmReceived", { amount: formatZec(deal.sellerGets.zec, { unit }) }) : "";
-  const release = () => void run("received", () => api.received(id), t("toasts.received"));
+  const release = () => void run("received", () => api.received(id), t("toasts.received", { confs }));
   const askRelease = () => {
     haptics.warning();
     const sheetInstead = () => s.openSheet({ kind: "received", dealId: id });
@@ -357,8 +372,9 @@ export function DealContainer({ id }: { id: number }) {
   const onSheet = (kind: DealSheetKind) => (open: boolean) => {
     if (!open && sheet === kind) s.closeSheet();
   };
-  // A plain browser has no Telegram MainButton under the sheet: its action sits in the sheet's footer.
-  const footer = browser && sheet && chrome.main ? <PageMainButton spec={chrome.main} /> : undefined;
+  // A plain browser has no Telegram MainButton under the sheet: its action sits in the sheet's footer. The mock too,
+  // so the keyboard reaches it (focus stays inside an open sheet; the fake bottom bar hides its button meanwhile).
+  const footer = (browser || fake) && sheet && chrome.main ? <PageMainButton spec={chrome.main} /> : undefined;
 
   return (
     <>

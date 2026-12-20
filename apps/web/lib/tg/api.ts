@@ -16,6 +16,7 @@ import type {
   TgErrorCode,
   TgMeDTO,
   TgPassDetailDTO,
+  TgLang,
   TgPassItem,
 } from "./types";
 
@@ -196,22 +197,25 @@ export function fetchBot(fetchImpl: Fetch = (...a) => fetch(...a)): Promise<TgBo
 
 export type MockPersona = "creator" | "subscriber" | "empty";
 
-/** The mock client: fixtures from lib/tg/mock.ts, loaded on demand so production bundles don't carry them. */
-export function createMockApi(persona: MockPersona, force: MockForce | null): TgApi {
-  const run = <T>(fn: (m: typeof import("./mock")) => T | Promise<T>): Promise<T> =>
-    import("./mock").then((m) => m.answer(persona, force, () => fn(m)));
+/**
+ * The mock client: fixtures from lib/tg/mock.ts, loaded on demand so production bundles don't carry them. `lang`:
+ * the sample's own words (deal titles, the seller's note, a plan title) come back in the reader's language.
+ */
+export function createMockApi(persona: MockPersona, force: MockForce | null, lang: TgLang = "en"): TgApi {
+  const run = <T>(fn: (m: ReturnType<typeof import("./mock").mockApi>) => T | Promise<T>): Promise<T> =>
+    import("./mock").then((m) => m.answer(persona, force, () => fn(m.mockApi(persona, lang))));
   return {
-    me: () => run((m) => m.mockApi(persona).me()),
-    passes: () => run((m) => m.mockApi(persona).passes()),
-    pass: (n) => run((m) => m.mockApi(persona).pass(n)),
-    forget: (n) => run((m) => m.mockApi(persona).forget(n)),
-    deals: () => run((m) => m.mockApi(persona).deals()),
-    deal: (d) => run((m) => m.mockApi(persona).deal(d)),
-    delivered: (d, note) => run((m) => m.mockApi(persona).delivered(d, note)),
-    received: (d) => run((m) => m.mockApi(persona).received(d)),
-    problem: (d, text) => run((m) => m.mockApi(persona).problem(d, text)),
-    decline: (d) => run((m) => m.mockApi(persona).decline(d)),
-    creator: () => run((m) => m.mockApi(persona).creator()),
-    simulatePay: (n) => import("./mock").then((m) => m.mockApi(persona).simulatePay(n)),
+    me: () => run((m) => m.me()),
+    passes: () => run((m) => m.passes()),
+    pass: (n) => run((m) => m.pass(n)),
+    forget: (n) => run((m) => m.forget(n)),
+    deals: () => run((m) => m.deals()),
+    deal: (d) => run((m) => m.deal(d)),
+    delivered: (d, note) => run((m) => m.delivered(d, note)),
+    received: (d) => run((m) => m.received(d)),
+    problem: (d, text) => run((m) => m.problem(d, text)),
+    decline: (d) => run((m) => m.decline(d)),
+    creator: () => run((m) => m.creator()),
+    simulatePay: (n) => import("./mock").then((m) => m.mockApi(persona, lang).simulatePay(n)),
   };
 }
