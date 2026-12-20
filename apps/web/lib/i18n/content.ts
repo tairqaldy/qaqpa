@@ -189,7 +189,7 @@ export const content = defineDict({
         },
         ai: {
           name: "The AI accountant",
-          summary: "Esep reports, Esep for hire and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data. For Esep our code sends only figures, dates and plan names. The text you type for a deal goes as you wrote it (up to 1,000 characters), with no filter: an address or a name in it goes too.",
+          summary: "Esep reports, Esep for hire and deal drafts. Overpay and the model behind it (openai/gpt-5-mini by default) both get this data. For Esep our code sends only figures, dates and plan names. The text you type for a deal goes as you wrote it (up to 1,000 characters), and nothing is cut out of it: an address or a name in it goes too. A text that looks like an English seed phrase is stopped whole, but not every phrase is recognised.",
           sees: { rows: "Payment rows, an uploaded list too: date, ZEC, tenge", plan: "Plan names (your channel's title)", totals: "Period totals", text: "The text you type for a deal" },
           never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", pass: "Pass numbers", records: "From our records: addresses, transaction IDs, memos, Telegram IDs, pass numbers" },
         },
@@ -674,7 +674,7 @@ export const content = defineDict({
         },
         ai: {
           name: "ИИ-бухгалтер",
-          summary: "Отчёты Esep, Esep по заказу и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini). Для Esep наш код отправляет только цифры, даты и названия планов. Текст сделки уходит так, как вы его написали (до 1000 символов), без фильтра: адрес или имя из него тоже уйдут.",
+          summary: "Отчёты Esep, Esep по заказу и черновики сделок. Эти данные получают и Overpay, и модель за ним (по умолчанию openai/gpt-5-mini). Для Esep наш код отправляет только цифры, даты и названия планов. Текст сделки уходит так, как вы его написали (до 1000 символов), и из него ничего не вырезается: адрес или имя тоже уйдут. Текст, похожий на английскую seed-фразу, мы останавливаем целиком, но узнаём не каждую фразу.",
           sees: { rows: "Строки платежей, в том числе загруженный список: дата, ZEC, тенге", plan: "Названия планов (название вашего канала)", totals: "Итоги периода", text: "Текст, который вы пишете для сделки" },
           never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", pass: "Номера пропусков", records: "Из наших записей: адреса, ID транзакций, мемо, Telegram ID, номера пропусков" },
         },
@@ -1092,7 +1092,7 @@ export const content = defineDict({
         server: { name: "Qaqpa сервері" },
         ai: { // KK: proofread
           name: "ЖИ-бухгалтер",
-          summary: "Esep есептері, Esep тапсырысы және мәміле жобалары. Бұл деректерді Overpay те, оның артындағы модель де (әдепкіде openai/gpt-5-mini) алады. Esep үшін біздің код тек сандарды, күндерді және тариф атауларын жібереді. Мәміле мәтіні сіз жазған күйінде (1000 таңбаға дейін), сүзгісіз жіберіледі: ондағы мекенжай не есім де кетеді.",
+          summary: "Esep есептері, Esep тапсырысы және мәміле жобалары. Бұл деректерді Overpay те, оның артындағы модель де (әдепкіде openai/gpt-5-mini) алады. Esep үшін біздің код тек сандарды, күндерді және тариф атауларын жібереді. Мәміле мәтіні сіз жазған күйінде (1000 таңбаға дейін), жіберіледі және одан ештеңе алынып тасталмайды: ондағы мекенжай не есім де кетеді. Ағылшынша seed-фразаға ұқсайтын мәтінді толығымен тоқтатамыз, бірақ әр фразаны тани бермейміз.",
           sees: {
             rows: "Төлем жолдары, жүктелген тізім де: күні, ZEC, теңге",
             plan: "Тариф атаулары (арнаңыздың атауы)",
