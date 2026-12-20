@@ -1,93 +1,174 @@
 "use client";
 
-import type { LedgerRowDTO } from "@/lib/dto";
-import { formatDateTime, formatKzt, formatZec } from "@/lib/format";
-import { useT } from "@/lib/i18n";
-import { ledger } from "@/lib/i18n/ledger";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+// The ledger's list (flow spec §6.5, R33; job B4). Newest first, grouped by day in Asia/Almaty:
+//   one solid card (radius 20). Each day is a section with a sticky header (text-label on the page's L0 colour, so
+//   it reads as a band across the card): "Today" / "Yesterday" / "18 Dec" on the left, the day's total in tenge on
+//   the right. Under it the day's rows (ledger-row.tsx), 56 px each, divided by hairlines.
+// The headers stick under the page header: top 0 from 1024 px (the dashboard has a sidebar there) and under the
+// sticky glass bar with the tabs below 1024 px (56 px bar + 52 px tab row + its hairline). The card clips with
+// `overflow: clip`, which keeps its corners round without making it a scroll box, so the headers stick to the page.
+// `compact` (the overview's Latest payments and the older overview): no headers and no card, rows only, each with
+// its day ("Yesterday, 16:31").
+// A tap on a row opens its receipt (receipt-sheet.tsx); while it is open the arrow keys walk the rows in the order
+// shown, and the open row keeps a fill so the reader sees where they are when the sheet closes. On close, focus goes
+// back to the row of the receipt last shown.
+// Exports kept for older importers: LedgerTable, LedgerRowView, rateKztPerZec.
 
-/**
- * A ledger row as the server sends it: LedgerRowDTO plus `pool` (G11c) and `transparentFunded` (G24), see
- * packages/core/src/ledger.ts LedgerRow. Optional here so older servers and the mocks still type-check.
- */
-export type LedgerRowView = LedgerRowDTO & { pool?: string | null; transparentFunded?: boolean | null };
+import { useCallback, useId, useMemo, useState } from "react";
+import type { LedgerRowDTO } from "@/lib/dto";
+import { useT } from "@/lib/i18n";
+import { dashLedger } from "@/lib/i18n/flow/dash-ledger";
+import { cn } from "@/lib/utils";
+import { LedgerRow, almatyDay, dayWord, ledgerKzt, ledgerRowKey, ledgerSums, newestFirst, type LedgerRowView } from "./ledger-row";
+import { ReceiptSheet } from "./receipt-sheet";
+
+export type { LedgerRowView } from "./ledger-row";
 
 /** ₸ per ZEC on the payment's day = ZEC/USD (CoinGecko) × USD/KZT (NBK). */
 export function rateKztPerZec(r: LedgerRowDTO["rate"]): number {
   return Number(r.zecUsd) * Number(r.usdKzt);
 }
 
-function source(r: LedgerRowDTO) {
-  if (r.source === "deal_fee") return `Kepil #${r.dealId} fee`;
-  if (r.source === "pass") return `Pass ${r.passNumber}${r.plan ? ` · ${r.plan}` : ""}`;
-  return r.plan ?? "Other income";
+export interface LedgerDay {
+  /** YYYY-MM-DD in Almaty. */
+  day: string;
+  rows: LedgerRowView[];
+  /** The day's exact total in tenge, as "12345.67". */
+  kzt: string;
 }
 
-/** F-DASH-3: date, source, ZEC, rate, ₸, pool, confirmations. Amounts and dates only: no Telegram ids, no addresses, no txids. */
-export function LedgerTable({ rows, compact = false, className }: { rows: LedgerRowView[]; compact?: boolean; className?: string }) {
-  const t = useT(ledger);
-  const anyStale = !compact && rows.some((r) => r.rate.stale);
-  const heads = compact ? ["When", "Source", "ZEC", "₸", "Conf."] : ["When", "Source", "ZEC", "₸", "Rate ₸/ZEC", t("table.pool"), "Conf."];
+/** Rows newest first, grouped by their Almaty day (newest day first). */
+export function groupLedgerByDay(rows: readonly LedgerRowView[]): LedgerDay[] {
+  const days: LedgerDay[] = [];
+  for (const r of newestFirst(rows)) {
+    const day = almatyDay(r.at);
+    const last = days[days.length - 1];
+    if (last && last.day === day) last.rows.push(r);
+    else days.push({ day, rows: [r], kzt: "0" });
+  }
+  for (const d of days) d.kzt = ledgerSums(d.rows).kzt;
+  return days;
+}
+
+/**
+ * Sticky offset of the day headers: the dashboard's glass bar below 1024 px is h-14 (56) + the tab row
+ * (h-11 + pb-2 = 52) + its 1 px hairline, under the safe area; from 1024 px there is no sticky bar.
+ */
+const STICKY_TOP = "top-[calc(env(safe-area-inset-top,0px)+6.8125rem)] lg:top-0";
+
+export interface LedgerTableProps {
+  rows: LedgerRowView[];
+  /** Rows only (no day headers, no card), each with its day: Latest payments. */
+  compact?: boolean;
+  /** The clock for "Today" / "Yesterday". Defaults to now. */
+  now?: number;
+  /** Open this payment's receipt on mount (its `at`): the ledger-sheet preview. */
+  openAt?: string | null;
+  className?: string;
+}
+
+export function LedgerTable({ rows, compact = false, now: nowProp, openAt = null, className }: LedgerTableProps) {
+  const t = useT(dashLedger);
+  const headId = useId();
+  // One clock per mount when none is given: day words don't need to tick while the page is open.
+  const [mountedAt] = useState(() => Date.now());
+  const now = nowProp ?? mountedAt;
+
+  const days = useMemo(() => groupLedgerByDay(rows), [rows]);
+  /** The rows in the order shown: what the arrow keys walk. */
+  const order = useMemo(() => (compact ? newestFirst(rows) : days.flatMap((d) => d.rows)), [compact, rows, days]);
+
+  const [openKey, setOpenKey] = useState<string | null>(() => {
+    if (!openAt) return null;
+    const r = rows.find((x) => x.at === openAt);
+    return r ? ledgerRowKey(r) : null;
+  });
+  const [open, setOpen] = useState(openKey !== null);
+  const index = openKey ? order.findIndex((r) => ledgerRowKey(r) === openKey) : -1;
+  const current = index >= 0 ? order[index] : null;
+
+  const onOpen = useCallback((r: LedgerRowView) => {
+    setOpenKey(ledgerRowKey(r));
+    setOpen(true);
+  }, []);
+
+  const step = useCallback(
+    (dir: 1 | -1) => {
+      if (index < 0) return;
+      const next = order[index + dir];
+      if (!next) return;
+      setOpenKey(ledgerRowKey(next));
+      // Keep the row in view behind the sheet, so closing lands where the reader is.
+      const el = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(ledgerRowKey(next))}"]`);
+      el?.scrollIntoView({ block: "nearest" });
+    },
+    [index, order],
+  );
+
+  const sheet = (
+    <ReceiptSheet
+      row={current}
+      open={open && current !== null}
+      onOpenChange={(v) => setOpen(v)}
+      onStep={step}
+      position={index >= 0 ? { index, count: order.length } : null}
+      now={now}
+    />
+  );
+
+  if (compact) {
+    return (
+      <>
+        <ul className={cn("grid min-w-0 divide-y divide-stroke", className)}>
+          {order.map((r) => {
+            const key = ledgerRowKey(r);
+            return (
+              <li key={key} className="min-w-0">
+                <LedgerRow row={r} now={now} onOpen={onOpen} active={open && key === openKey} withDay />
+              </li>
+            );
+          })}
+        </ul>
+        {sheet}
+      </>
+    );
+  }
+
   return (
-    <div className={cn("grid", className)}>
-      <div className="overflow-x-auto">
-        <Table className={cn(compact ? "min-w-[520px]" : "min-w-[680px]", "text-[13px] [&_td]:px-2.5 [&_th]:px-2.5 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4")}>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              {heads.map((h, i) => (
-                <TableHead key={h} className={cn("font-mono text-[11px] tracking-[0.08em] text-ink-3 uppercase", i >= 2 && "text-right")}>
-                  {h}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r, i) => (
-              <TableRow key={`${r.at}-${i}`}>
-                <TableCell className="whitespace-nowrap">{formatDateTime(r.at)}</TableCell>
-                <TableCell>
-                  <span className="inline-flex items-center gap-2">
-                    <span aria-hidden className={cn("size-[7px] rounded-[2px]", r.source === "deal_fee" ? "border border-ink-2" : "bg-ink-2")} />
-                    {source(r)}
-                    {r.simulated && <span className="rounded border border-warn/60 px-1 text-[10px] text-warn uppercase">sim</span>}
-                    {r.transparentFunded && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button type="button" className="rounded border border-danger/60 px-1 text-[10px] text-danger">{t("table.transparent")}</button>
-                        </TooltipTrigger>
-                        <TooltipContent>{t("table.transparentHint")}</TooltipContent>
-                      </Tooltip>
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell className="text-right font-mono num">{formatZec(r.zec)}</TableCell>
-                <TableCell className="text-right font-mono num whitespace-nowrap">{formatKzt(r.kzt).replace(/\s?₸$/, "")}</TableCell>
-                {!compact && <TableCell className="text-right font-mono num whitespace-nowrap">
-                  {formatKzt(rateKztPerZec(r.rate)).replace(/\s?₸$/, "")}
-                  {r.rate.stale && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button type="button" className="ml-1 text-warn" aria-label="Stale rate">*</button>
-                      </TooltipTrigger>
-                      <TooltipContent>The rate for {r.rate.date} didn&apos;t update; the cached value was used.</TooltipContent>
-                    </Tooltip>
-                  )}
-                </TableCell>}
-                {!compact && <TableCell className="text-right font-mono text-[12px] text-ink-2">{r.pool ?? "—"}</TableCell>}
-                <TableCell className="text-right font-mono num">{r.confirmations.toLocaleString("ru-KZ")}</TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={heads.length}className="py-8 text-center text-ink-3">No payments in this period.</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+    <>
+      <div data-slot="ledger-list" className={cn("surface min-w-0 overflow-clip p-0", className)}>
+        {days.map((d, i) => {
+          const id = `${headId}-${d.day}`;
+          return (
+            <section key={d.day} aria-labelledby={id} className={cn(i > 0 && "border-t border-stroke")}>
+              <h2
+                id={id}
+                className={cn(
+                  "sticky z-10 flex h-10 items-center justify-between gap-4 border-b border-stroke bg-[var(--bg)] px-4 text-label sm:px-5",
+                  STICKY_TOP,
+                )}
+              >
+                <span className="truncate">{dayWord(t, d.day, now)}</span>
+                <span className="shrink-0 tabular-nums">
+                  <span className="sr-only">{t("day.total")}: </span>
+                  <span className="whitespace-nowrap tabular-nums">{ledgerKzt(d.kzt, t.lang)}</span>
+                </span>
+              </h2>
+              <ul className="grid min-w-0 divide-y divide-stroke">
+                {d.rows.map((r) => {
+                  const key = ledgerRowKey(r);
+                  return (
+                    <li key={key} className="min-w-0">
+                      <LedgerRow row={r} now={now} onOpen={onOpen} active={open && key === openKey} />
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
       </div>
-      {anyStale && <p className="border-t border-stroke px-4 py-2.5 text-xs text-ink-3">* stale rate: the cached value was used and is flagged in the Esep report.</p>}
-    </div>
+      {sheet}
+    </>
   );
 }
