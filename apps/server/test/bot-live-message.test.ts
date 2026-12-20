@@ -451,7 +451,9 @@ describe("live deal messages", () => {
     expect(sends("2002")).toHaveLength(2);
     run(k.ctx.db, "INSERT INTO deal_payouts(deal_id, kind, to_ua, zat, memo, status, txid, created_at) VALUES (7, 'refund', 'utest1buyer', 4990000, 'Kepil 7 refund', 'confirmed', 'feed99', ?)", T0);
     await step("refunded", "deal_refunded");
-    expect(shownB().text).toMatch(/Refunded\nTransaction ID: feed99$/);
+    expect(shownB().text).toMatch(/Your money is back: 0\.0499 TAZ sent to your refund address \(utest1buyer\)/);
+    expect(shownB().text).toMatch(/Nothing else to do\.\nTransaction ID: feed99$/);
+    expect(shownS().text).toMatch(/Refunded to the buyer: 0\.0499 TAZ\nTransaction ID: feed99$/);
     expect(sends("2002")).toHaveLength(3);
     expect(sends("1001")).toHaveLength(3);
   });

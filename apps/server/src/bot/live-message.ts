@@ -225,6 +225,15 @@ export function deliveryNote(ctx: Ctx, dealId: number, lang: Lang): string {
   return note ? `\n\n${t(lang, "deal.seller_note", { note })}` : "";
 }
 
+/** The deal's refund payout (amount and address), the sent one when `sent`; null before it exists. */
+function refundRow(ctx: Ctx, dealId: number, sent: boolean): { zat: number; to_ua: string } | null {
+  return one<{ zat: number; to_ua: string }>(ctx.db,
+    `SELECT zat, to_ua FROM deal_payouts WHERE deal_id = ? AND kind = 'refund'${sent ? " AND txid IS NOT NULL" : ""} ORDER BY rowid DESC LIMIT 1`, dealId) ?? null;
+}
+
+/** "utest1fyx9…v0vxfn7": enough of the address for a person to recognise their own wallet. */
+const uaTail = (ua: string): string => (ua.length > 20 ? `${ua.slice(0, 10)}…${ua.slice(-7)}` : ua);
+
 function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: Lang): Rendered | null {
   const d = one<DealLive>(ctx.db, `SELECT ${DEAL_COLS} FROM deals WHERE id = ?`, dealId);
   if (!d || (role === "seller" ? d.seller_tg_id : d.buyer_tg_id) == null) return null;
@@ -278,14 +287,21 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
     }
     case "refunding": {
       // MONEY-1: news for both sides (a new message, not a silent edit); the seller is told to hand nothing over.
-      const r = show("deal.refunding", { notify: true });
-      return role === "seller" ? { ...r, text: `${r.text}\n${t(lang, "deal.refund_seller_note")}` } : r;
+      // Both are told how much goes back and when, the buyer also where, so nobody has to open the page to find out.
+      const p = refundRow(ctx, d.id, false);
+      const vars = { refund: p ? money(p.zat) : v.amount, ua: p ? uaTail(p.to_ua) : "", n: ctx.cfg.ESCROW_SPEND_CONFS };
+      if (role === "buyer") return show("deal.refunding_buyer", { vars, notify: true });
+      const r = show("deal.refunding", { vars, notify: true });
+      return { ...r, text: `${r.text}\n${t(lang, "deal.refund_seller_note")}` };
     }
     case "released":
     case "refunded": {
       const txid = one<{ txid: string | null }>(ctx.db, "SELECT txid FROM deal_payouts WHERE deal_id = ? AND txid IS NOT NULL ORDER BY rowid DESC LIMIT 1", d.id)?.txid ?? "";
       if (d.status === "released") return show("deal.released", { vars: { txid: txid || "—" }, ...final });
-      return txid ? show("deal.refunded", { vars: { txid }, ...final }) : show("deal.refunded_dust", final);
+      if (!txid) return show("deal.refunded_dust", final);
+      const p = refundRow(ctx, d.id, true);
+      const vars = { txid, refund: p ? money(p.zat) : "—", ua: p ? uaTail(p.to_ua) : "" };
+      return show(role === "buyer" ? "deal.refunded_buyer" : "deal.refunded", { vars, ...final });
     }
     case "expired":
       return show("deal.expired", final);

@@ -195,7 +195,7 @@ export const content = defineDict({
         },
         assistant: {
           name: "The bot's assistant",
-          summary: "When you write to the bot in your own words, OpenAI's model (gpt-4.1-mini) answers. Addresses, links and keys are cut out automatically first; the rest of your text reaches it. We keep the conversation in memory for 30 minutes only.",
+          summary: "When the assistant is on and you write to the bot in your own words, OpenAI's model (gpt-4.1-mini) answers. Addresses, links and keys are cut out automatically first; the rest of your text reaches it. We keep the conversation in memory for 30 minutes only.",
           sees: { text: "What you write to the bot", pass: "Your pass numbers, channels and dates", deal: "Your deals: role, price, deadline, description", totals: "For the channel's owner: the month's income" },
           never: { address: "Addresses", txid: "Transaction IDs", memo: "Memos", tg: "Telegram IDs", others: "Other people's passes and deals" },
         },
@@ -670,7 +670,7 @@ export const content = defineDict({
         },
         assistant: {
           name: "Ассистент в боте",
-          summary: "Когда вы пишете боту своими словами, отвечает модель OpenAI (gpt-4.1-mini). Адреса, ссылки и ключи сначала вырезаются автоматически, остальной текст модель видит. Разговор мы держим только в памяти, 30 минут.",
+          summary: "Если ассистент включён и вы пишете боту своими словами, отвечает модель OpenAI (gpt-4.1-mini). Адреса, ссылки и ключи сначала вырезаются автоматически, остальной текст модель видит. Разговор мы держим только в памяти, 30 минут.",
           sees: { text: "То, что вы пишете боту", pass: "Номера ваших пропусков, каналы и даты", deal: "Ваши сделки: роль, цена, срок, описание", totals: "Для владельца канала: доход за месяц" },
           never: { address: "Адреса", txid: "ID транзакций", memo: "Мемо", tg: "Telegram ID", others: "Чужие пропуска и сделки" },
         },
@@ -1073,7 +1073,7 @@ export const content = defineDict({
         ai: { name: "ЖИ-бухгалтер" },
         assistant: { // KK: proofread
           name: "Боттағы ассистент",
-          summary: "Ботқа өз сөзіңізбен жазсаңыз, OpenAI моделі (gpt-4.1-mini) жауап береді. Мекенжайлар, сілтемелер мен кілттер алдымен автоматты түрде алынып тасталады, қалған мәтінді модель көреді. Әңгімені тек жадта, 30 минут сақтаймыз.",
+          summary: "Ассистент қосулы болып, ботқа өз сөзіңізбен жазсаңыз, OpenAI моделі (gpt-4.1-mini) жауап береді. Мекенжайлар, сілтемелер мен кілттер алдымен автоматты түрде алынып тасталады, қалған мәтінді модель көреді. Әңгімені тек жадта, 30 минут сақтаймыз.",
           sees: { text: "Ботқа жазғаныңыз", pass: "Рұқсатнамаларыңыздың нөмірлері, арналар және күндер", deal: "Мәмілелеріңіз: рөлі, бағасы, мерзімі, сипаттамасы", totals: "Арна иесіне: айлық табыс" },
           never: { address: "Мекенжайлар", txid: "Транзакция ID-лері", memo: "Мемо", tg: "Telegram ID", others: "Басқалардың рұқсатнамалары мен мәмілелері" },
         },
