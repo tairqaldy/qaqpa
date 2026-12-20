@@ -28,6 +28,7 @@ In a second terminal:
 
 ```bash
 pnpm demo:deal                  # a Kepil channel sale from payment to "released"; prints the seller's and the buyer's page
+pnpm demo:deal username         # a sale of a personal @username
 pnpm demo:deal service --open   # a service deal that waits for payment: walk it yourself from the two pages
 curl -s -X POST 127.0.0.1:3101/api/passes -H 'content-type: application/json' -d '{"planSlug":"insider"}'   # a new pass and its page link
 ```
@@ -92,7 +93,8 @@ Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.m
 | Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
 | Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | 68 tests cover the signature check, each route and other accounts' data; not yet registered with BotFather or opened in a real Telegram client ([docs/miniapp.md](docs/miniapp.md)) |
-| AI dispute summary, username deals, "Ask the channel", a job that tops up Overpay credits, mainnet | Not built | Section 7 |
+| Kepil sale of a personal @username | Demo mode (`pnpm demo:deal username`) and tests | Not run live; how soon Telegram's `getChat` shows a changed username is UNVERIFIED |
+| AI dispute summary, "Ask the channel", a job that tops up Overpay credits, mainnet | Not built | Section 7 |
 
 Notes on the live runs:
 
@@ -146,7 +148,7 @@ cp .env.example .env   # read by pnpm demo and pnpm start; pnpm demo:all ignores
 
 ```bash
 pnpm demo:all                       # demo API and web app together (Judge quick start); WEB_PORT and API_PORT change the ports
-pnpm demo:deal [service] [--open]   # walk a Kepil deal to "released" (a channel sale, or a service deal); --open stops at payment for the pages' Demo controls
+pnpm demo:deal [username|service] [--open]   # walk a Kepil deal to "released" (a channel sale, a username sale or a service deal); --open stops at payment for the pages' Demo controls
 pnpm demo                           # the API alone in demo mode on 127.0.0.1:3101
 pnpm --filter web dev               # the web app alone on http://127.0.0.1:3100, on sample data (pages show a banner)
 pnpm start                          # the real testnet server, after the wallet setup in docs/deploy.md
@@ -184,8 +186,8 @@ pnpm verify       # re-check the live testnet transactions on two explorers (nee
 
 **Incomplete features:**
 
-- **Not run live:** a channel sale, a refund, a deal with both sides in Telegram, renewals and expiry, and a payment from a transparent address. No live run through the web pages and no live Telegram join approval are recorded.
-- **Not built:** the AI summary of a dispute (the operator resolves disputes by hand), username deals, "Ask the channel", a switch that turns off the bot's in-chat payment message, and mainnet. Topping up Overpay credits from a capped mainnet wallet is written and tested in `packages/core/src/credits.ts`, but no job calls it.
+- **Not run live:** a channel sale, a username sale, a refund, a deal with both sides in Telegram, renewals and expiry, and a payment from a transparent address. No live run through the web pages and no live Telegram join approval are recorded.
+- **Not built:** the AI summary of a dispute (the operator resolves disputes by hand), "Ask the channel", a switch that turns off the bot's in-chat payment message, and mainnet. Topping up Overpay credits from a capped mainnet wallet is written and tested in `packages/core/src/credits.ts`, but no job calls it.
 
 **Known issues:**
 
