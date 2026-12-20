@@ -102,8 +102,8 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
 
   // Private chats only below.
   const priv = bot.chatType("private");
-  const who = (c: { from?: { id: number; language_code?: string }; chat?: { id: number } }) =>
-    c.from && c.chat ? { userId: String(c.from.id), chatId: String(c.chat.id), langCode: c.from.language_code } : null;
+  const who = (c: { from?: { id: number; language_code?: string; username?: string }; chat?: { id: number } }) =>
+    c.from && c.chat ? { userId: String(c.from.id), chatId: String(c.chat.id), langCode: c.from.language_code, username: c.from.username } : null;
 
   // Commands, text and buttons: on the user's own lane, in the order they came.
   const onLane = (i: { userId: string } | null, fn: () => Promise<void>) => { if (i) queue(`u:${i.userId}`, fn); };
