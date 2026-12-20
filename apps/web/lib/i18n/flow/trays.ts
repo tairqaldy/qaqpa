@@ -239,7 +239,8 @@ export interface WhoSeesCopy {
 
 /** Every party text but the name, and the "Links are keys" body: the part content.ts has no Kazakh for. */
 type KkPrivacy = {
-  parties: { [K in PartyId]: Omit<PrivacyParties[K], "name"> };
+  // The assistant is on /privacy only, and content.ts has its Kazakh.
+  parties: { [K in Exclude<PartyId, "assistant">]: Omit<PrivacyParties[K], "name"> };
   sides: string;
   links: Omit<Privacy["links"], "title">;
 };
