@@ -8,6 +8,12 @@
     "deliverBy": "2026-12-19T16:00:12Z",
     "createdAt": "2026-12-19T10:00:12Z",
     "lateZat": "0",
+    "payout": {
+      "kind": "release",
+      "status": "confirmed",
+      "txid": "sim-85abed8e8612ad0479ee51cc11febfcb",
+      "abandonable": false
+    },
     "acceptedWithoutTelegram": false,
     "ai": {
       "dealId": 1,

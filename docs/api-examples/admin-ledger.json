@@ -15,6 +15,7 @@
     },
     "confirmations": 3,
     "simulated": true,
+    "renewal": false,
     "pool": null,
     "transparentFunded": null
   },
@@ -34,6 +35,7 @@
     },
     "confirmations": 3,
     "simulated": true,
+    "renewal": false,
     "pool": null,
     "transparentFunded": null
   },
@@ -53,6 +55,7 @@
     },
     "confirmations": 1,
     "simulated": true,
+    "renewal": null,
     "pool": null,
     "transparentFunded": null
   }

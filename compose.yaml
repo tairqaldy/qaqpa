@@ -5,8 +5,9 @@
 #   server (API, bot, jobs, SQLite) -> zecd-watch (network wallet-watch), zecd-escrow (wallet-escrow) :18232
 #     -> testnet.zec.rocks
 # Only the edge is published, on 127.0.0.1. Port 3101, both zecd RPCs and /api/admin are never published; the edge
-# answers 404 for /dashboard, /api/admin and /api/demo on Funnel requests (infra/homeserver/Caddyfile). An uptime
-# monitor joins the network "monitor", where only the edge is, and checks http://edge:8080/api/health.
+# answers 404 for /api/admin and /api/demo on Funnel requests (infra/homeserver/Caddyfile). The /dashboard page is
+# public: it holds none of the creator's data, and every call for that data goes to /api/admin. An uptime monitor
+# joins the network "monitor", where only the edge is, and checks http://edge:8080/api/health.
 #
 # .env at the repo root (project.sh `env` writes it; template: infra/production.env.example). Keys, names only:
 #   PORT, PUBLIC_BASE_URL                              compose and the web build (the URL is baked in: rebuild web)

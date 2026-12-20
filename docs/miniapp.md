@@ -70,7 +70,7 @@ There are no accounts, sessions or sign-in cookies. When Telegram opens the Mini
 
 ### 4.1 In the page
 
-- Telegram's script (`https://telegram.org/js/telegram-web-app.js`) loads before the app. The raw launch data is `Telegram.WebApp.initData`. The fragment Telegram opened the page with is also copied to `sessionStorage` (`qaqpa:tg:launch`), so a reload inside the same Mini App still signs in.
+- Telegram's script (`https://telegram.org/js/telegram-web-app.js`) loads as an async tag in the page's head, and the app waits for it (up to 5 seconds) before it reads anything. The raw launch data is `Telegram.WebApp.initData`. The fragment Telegram opened the page with is also copied to `sessionStorage` (`qaqpa:tg:launch`), so a reload inside the same Mini App still signs in.
 - Every call to `/api/tg/*` except `GET /api/tg/bot` carries it in the `X-Telegram-Init-Data` header and nowhere else: never in a URL, a body, `localStorage` or a log. Without launch data the page sends no request.
 
 ### 4.2 On the server
@@ -164,7 +164,7 @@ Mock mode never calls the server. A fake Telegram draws the header and bottom ba
 
    `pnpm demo:deal` (in a second terminal) also gives 100001 and 100002 a deal each.
 
-In a plain browser (no Telegram client around the page) the Mini App opens at home with no intro and draws Telegram's controls in the page: Back at the top of a screen, the settings gear on home, the main button pinned to the bottom of the screen (and in a sheet's footer), and "Report a problem" as a page button. Links open in a new tab; there is no "Close Qaqpa". Mock mode (5.1) draws Telegram's own header and bottom bar instead. With the demo key the bot is the demo API's fake, @qaqpa_demo_bot, which is not on Telegram, so the buttons that hand over to the bot ("Get an invite link", "Open in the bot", "Open the bot") cannot finish there.
+In a plain browser (no Telegram client around the page) the Mini App opens at home with no intro and draws Telegram's controls in the page: Back at the top of a screen, the settings gear on home, the main button pinned to the bottom of the screen (and in a sheet's footer), and "Report a problem" as a page button. Links open in a new tab; there is no "Close Qaqpa". Mock mode (5.1) draws Telegram's own header and bottom bar instead; there too a sheet's action sits in the sheet's footer, and the main button hides while the sheet is open. With the demo key the bot is the demo API's fake, @qaqpa_demo_bot, which is not on Telegram, so the buttons that hand over to the bot ("Get an invite link", "Open in the bot", "Open the bot") show a short note saying where Telegram would go instead of opening it. Share opens Telegram's share page as usual.
 
 `node --env-file=.env --import tsx scripts/tg-initdata.ts sign --user <your Telegram id>` signs with the real bot token instead. That string works as your account on that instance for a day, like the token itself: keep it local and never paste it anywhere.
 

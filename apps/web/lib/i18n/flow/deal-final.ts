@@ -63,8 +63,8 @@ const en = {
   failed: {
     titleRelease: "The payout didn't go through",
     titleRefund: "The refund didn't go through",
-    bodyRelease: "The money is still held by Kepil. The operator sees this and will retry.",
-    bodyRefund: "The money is still held by Kepil. The operator sees this and will retry the refund.",
+    bodyRelease: "The operator sees this and checks Kepil's escrow wallet. If nothing was sent, the payout goes out again.",
+    bodyRefund: "The operator sees this and checks Kepil's escrow wallet. If nothing was sent, the refund goes out again.",
     nothing: "There is nothing for you to do here.",
   },
   /** §4.10 final cards. */
@@ -143,7 +143,7 @@ const en = {
     },
     failed: {
       title: "A payout that didn't go through",
-      note: "The danger chip, what happened and who acts next. No buttons for either side: the operator retries.",
+      note: "The danger chip, what happened and who acts next. No buttons for either side: the operator checks and sends again.",
     },
     final: {
       title: "Final cards",
@@ -225,8 +225,8 @@ const ru: Strings<typeof en> = {
   failed: {
     titleRelease: "Выплата не прошла",
     titleRefund: "Возврат не прошёл",
-    bodyRelease: "Деньги по-прежнему у Kepil. Оператор видит это и повторит выплату.",
-    bodyRefund: "Деньги по-прежнему у Kepil. Оператор видит это и повторит возврат.",
+    bodyRelease: "Оператор видит это и проверит эскроу-кошелёк Kepil. Если ничего не отправлено, выплата уйдёт снова.",
+    bodyRefund: "Оператор видит это и проверит эскроу-кошелёк Kepil. Если ничего не отправлено, возврат уйдёт снова.",
     nothing: "Вам здесь ничего делать не нужно.",
   },
   released: {
@@ -296,7 +296,7 @@ const ru: Strings<typeof en> = {
     },
     failed: {
       title: "Выплата не прошла",
-      note: "Красная плашка, что случилось и кто действует дальше. Кнопок нет ни у одной стороны: выплату повторяет оператор.",
+      note: "Красная плашка, что случилось и кто действует дальше. Кнопок нет ни у одной стороны: оператор проверяет и отправляет снова.",
     },
     final: {
       title: "Итоговые карточки",
@@ -376,8 +376,8 @@ const kk: Strings<typeof en> = {
   failed: {
     titleRelease: "Төлем өтпеді",
     titleRefund: "Қайтару өтпеді",
-    bodyRelease: "Ақша әлі Kepil-де. Оператор мұны көріп тұр және төлемді қайта жібереді.",
-    bodyRefund: "Ақша әлі Kepil-де. Оператор мұны көріп тұр және қайтаруды қайта жібереді.",
+    bodyRelease: "Оператор мұны көріп тұр және Kepil эскроу әмиянын тексереді. Ештеңе жіберілмесе, төлем қайта жіберіледі.", // KK: proofread
+    bodyRefund: "Оператор мұны көріп тұр және Kepil эскроу әмиянын тексереді. Ештеңе жіберілмесе, қайтару қайта жіберіледі.", // KK: proofread
     nothing: "Мұнда сізге ештеңе істеудің қажеті жоқ.",
   },
   released: {
@@ -447,7 +447,7 @@ const kk: Strings<typeof en> = {
     },
     failed: {
       title: "Өтпей қалған төлем",
-      note: "Қызыл белгі, не болғаны және келесі қадамды кім жасайтыны. Екі тарапта да батырма жоқ: төлемді оператор қайталайды.",
+      note: "Қызыл белгі, не болғаны және келесі қадамды кім жасайтыны. Екі тарапта да батырма жоқ: оператор тексеріп, қайта жібереді.", // KK: proofread
     },
     final: {
       title: "Қорытынды карталар",
