@@ -111,7 +111,7 @@ const COIN_BOX = "size-[88px] md:size-[112px]";
  */
 const COIN_MASK = "[mask-image:radial-gradient(closest-side,#000_88%,transparent)]";
 
-/** Words only this screen uses: the head label and the three questions (§3.3 "help"). EN, RU and KK complete. */
+/** Words only this screen uses: the head label and the five questions (§3.3 "help"). EN, RU and KK complete. */
 const screenCopy = defineDict({
   en: {
     head: { label: "Pass #{number}" },
@@ -126,6 +126,10 @@ const screenCopy = defineDict({
       holdA: "Nothing is lost. The page shows a fresh amount for the next 30 minutes. A payment that arrives after the hold is valued at that day's rate; if it falls short, the page shows what's left to pay.",
       amountQ: "What if I send too little or too much?",
       amountA: "A short payment is kept as credit in tenge: pay the rest to the same address and the pass starts. Anything above the price is kept as credit in tenge for your next period.",
+      accountQ: "Why is there no account?",
+      accountA: "This page's link is your pass: no sign-up, email or card. Telegram already knows which account asked to join, and the bot lets that account in once the payment arrives. Keep the link to check or renew the pass.",
+      seesQ: "What does the channel's owner see?",
+      seesA: "The pass number, the amount, when it was paid and your Telegram account, because it asked to join. Not your wallet, its balance or your other payments: a shielded payment does not show who sent it.",
     },
   },
   ru: {
@@ -141,6 +145,10 @@ const screenCopy = defineDict({
       holdA: "Ничего не пропадёт. Страница покажет новую сумму на следующие 30 минут. Платёж после окончания фиксированной цены считается по курсу своего дня; если его не хватит, страница покажет, сколько осталось доплатить.",
       amountQ: "Что, если я отправлю меньше или больше?",
       amountA: "Неполная оплата хранится как кредит в тенге: доплатите на тот же адрес, и пропуск начнёт действовать. Всё сверх цены хранится как кредит в тенге на следующий период.",
+      accountQ: "Почему нет аккаунта?",
+      accountA: "Ссылка на\u00A0эту страницу и\u00A0есть ваш пропуск: без регистрации, почты и\u00A0карты. Telegram уже знает, какой аккаунт попросился в\u00A0канал, и\u00A0бот впустит его, когда придёт оплата. Сохраните ссылку, чтобы проверить или продлить пропуск.",
+      seesQ: "Что видит владелец канала?",
+      seesA: "Номер пропуска, сумму, время оплаты и\u00A0ваш аккаунт Telegram, потому что он попросился в\u00A0канал. Ваш кошелёк, его баланс и\u00A0другие платежи он не\u00A0видит: экранированный платёж не\u00A0показывает, кто его отправил.",
     },
   },
   kk: {
@@ -156,6 +164,10 @@ const screenCopy = defineDict({
       holdA: "Ештеңе жоғалмайды. Бет келесі 30 минутқа жаңа соманы көрсетеді. Бекітілген баға уақыты өткен соң келген төлем сол күнгі бағам бойынша есептеледі; жетпей қалса, бет қанша төлеу керегін көрсетеді.",
       amountQ: "Аз немесе артық жіберсем ше?",
       amountA: "Жетпей қалған төлем теңгемен кредит ретінде сақталады: қалғанын сол мекенжайға төлесеңіз, рұқсатнама іске қосылады. Бағадан артық сома келесі кезеңге теңгемен кредит ретінде сақталады.",
+      accountQ: "Неге аккаунт жоқ?",
+      accountA: "Осы беттің сілтемесі — сіздің рұқсатнамаңыз: тіркелусіз, поштасыз және картасыз. Telegram арнаға қай аккаунт сұранғанын біледі, төлем келгенде бот сол аккаунтты кіргізеді. Рұқсатнаманы тексеру немесе ұзарту үшін сілтемені сақтаңыз.",
+      seesQ: "Арна иесі не көреді?",
+      seesA: "Рұқсатнама нөмірін, соманы, төлем уақытын және Telegram аккаунтыңызды, өйткені ол арнаға сұранды. Әмияныңызды, оның балансын және басқа төлемдеріңізді көрмейді: экрандалған төлем кім жібергенін көрсетпейді.",
     },
   },
 });
@@ -863,6 +875,18 @@ function Help({ testnet, className }: { testnet: boolean; className?: string }) 
           <AccordionTrigger>{t("help.amountQ")}</AccordionTrigger>
           <AccordionContent>
             <p>{t("help.amountA")}</p>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="account">
+          <AccordionTrigger>{t("help.accountQ")}</AccordionTrigger>
+          <AccordionContent>
+            <p>{t("help.accountA")}</p>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="sees">
+          <AccordionTrigger>{t("help.seesQ")}</AccordionTrigger>
+          <AccordionContent>
+            <p>{t("help.seesA")}</p>
           </AccordionContent>
         </AccordionItem>
       </Accordion>
