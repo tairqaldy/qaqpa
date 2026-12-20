@@ -13,7 +13,18 @@ import { toast } from "sonner";
 import { LANG_COOKIE, normalizeLang, useLang, useT } from "@/lib/i18n";
 import { tg as tgDict } from "@/lib/i18n/tg";
 import { createLiveApi, createMockApi, type MockPersona, type TgApi } from "./api";
-import { disableVerticalSwipes, haptics as makeHaptics, openTgLink, openWebLink, type Haptics, type TgEventHandler, type TgScheme, type TgWebApp } from "./bridge";
+import {
+  browserView,
+  disableVerticalSwipes,
+  haptics as makeHaptics,
+  inTelegramClient,
+  openTgLink,
+  openWebLink,
+  type Haptics,
+  type TgEventHandler,
+  type TgScheme,
+  type TgWebApp,
+} from "./bridge";
 import type { FakeWebApp } from "./mock";
 import type { MockForce } from "./nav";
 import { loadTelegramSdk, readInitData } from "./sdk";
@@ -34,6 +45,11 @@ export interface TgContextValue {
   mock: TgMockConfig | null;
   /** Inside a /styleguide/tg preview frame: no intro write, no haptics, links become toasts. */
   frame: boolean;
+  /**
+   * Signed launch data in a plain browser (docs/miniapp.md §5.2): no Telegram client draws the header or the bottom
+   * buttons, so the app skips the intro and draws Back, the gear and the main button in the page.
+   */
+  browser: boolean;
   scheme: TgScheme;
   api: TgApi;
   startParam: string | null;
@@ -72,6 +88,28 @@ function absolute(url: string): string {
   }
 }
 
+/**
+ * A page of this site opened from the Mini App carries ?lang=, as the bot's links do: Telegram's openLink opens an
+ * outside browser that has no language cookie, so the page would open in another language. Other sites as given.
+ */
+export function withLang(url: string, lang: string): string {
+  if (typeof window === "undefined") return url;
+  try {
+    const u = new URL(url, window.location.origin);
+    if (u.origin !== window.location.origin) return url;
+    u.searchParams.set("lang", lang);
+    return /^https?:\/\//.test(url) ? u.toString() : `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The sample's pass and deal pages (/p/demo-…, /d/demo-…) exist only on the web's own mock server
+ * (NEXT_PUBLIC_USE_MOCKS=1). Against the API (pnpm demo:all) they are dead links: say where they lead instead.
+ */
+const SAMPLE_PAGES_LIVE = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
+
 export function TgProvider({
   mock,
   theme,
@@ -90,6 +128,7 @@ export function TgProvider({
   const [app, setApp] = useState<TgWebApp | null>(null);
   const [scheme, setScheme] = useState<TgScheme>(theme ?? "dark");
   const [online, setOnline] = useState(true);
+  const [browser, setBrowser] = useState(false);
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -98,11 +137,13 @@ export function TgProvider({
   const persona = mock?.persona ?? null;
   const force = mock?.force ?? null;
 
-  // The mock's links: a toast in a preview frame, a new tab otherwise (the sample pages exist on this site).
+  // The mock's links: a toast in a preview frame, for Telegram's own links and for sample pages this site doesn't
+  // serve; a new tab otherwise (Esep, How it works, the dashboard exist on this site).
   const onMockLink = useCallback(
     (kind: "web" | "telegram", url: string) => {
-      if (frame || kind === "telegram") {
-        toast(tRef.current(kind === "web" ? "toasts.mockWeb" : "toasts.mockTelegram", { url }));
+      const deadSample = !SAMPLE_PAGES_LIVE && /^\/[pd]\/demo-/.test(url);
+      if (frame || kind === "telegram" || deadSample) {
+        toast(tRef.current(kind === "web" ? "toasts.mockWeb" : "toasts.mockTelegram", { url: url.replace(/\?lang=[a-z]+$/, "") }));
         return;
       }
       window.open(absolute(url), "_blank", "noopener,noreferrer");
@@ -197,7 +238,11 @@ export function TgProvider({
         setPhase("outside");
         return;
       }
-      start(sdk);
+      // Launch data but no Telegram client around the page (a test URL opened in a browser): a view of the SDK
+      // without the client-only members, so the app draws its in-page fallbacks.
+      const plain = !inTelegramClient();
+      start(plain ? browserView(sdk) : sdk);
+      setBrowser(plain);
       setPhase("ready");
     })();
 
@@ -234,7 +279,7 @@ export function TgProvider({
 
   // Stable per client, so effects that fire a haptic once don't fire again when other context values change.
   const hap = useMemo(() => makeHaptics(app, !frame), [app, frame]);
-  const openWeb = useCallback((url: string) => openWebLink(app, url), [app]);
+  const openWeb = useCallback((url: string) => openWebLink(app, withLang(url, lang)), [app, lang]);
   const openTelegram = useCallback((url: string) => openTgLink(app, url), [app]);
 
   const value = useMemo<TgContextValue>(
@@ -244,6 +289,7 @@ export function TgProvider({
       fake: persona && app ? (app as FakeWebApp) : null,
       mock: persona ? { persona, force } : null,
       frame,
+      browser,
       scheme,
       api,
       startParam: app?.initDataUnsafe?.start_param ?? null,
@@ -252,7 +298,7 @@ export function TgProvider({
       openTelegram,
       online,
     }),
-    [phase, app, persona, force, frame, scheme, api, online, hap, openWeb, openTelegram],
+    [phase, app, persona, force, frame, browser, scheme, api, online, hap, openWeb, openTelegram],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

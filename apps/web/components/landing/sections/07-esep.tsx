@@ -466,7 +466,8 @@ function HireCard({ className }: { className?: string }) {
           {t("hireMainnet")}
         </p>
       </div>
-      <Button asChild size="xl" className="w-full lg:w-auto">
+      {/* The label may wrap below 1024: the RU one ("Попробовать Esep по запросу") is wider than a 320 screen's card. */}
+      <Button asChild size="xl" className="h-auto min-h-12 w-full py-2.5 text-center whitespace-normal lg:w-auto lg:whitespace-nowrap">
         <Link href="/esep">
           {t("hireCta")}
           <ArrowRight aria-hidden className="size-4" />

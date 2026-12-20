@@ -7,8 +7,8 @@
 //   12  title (h2)                                   buyer "The seller is working on it" · seller "Deliver by {date}"
 //   8   body                                         text-body text-2
 //   16  BotStep "deliver" (seller only)              the bot's "Delivered" button; the buyer has nothing to press
-//   ── under the card: "Payouts wait until the deposit has 10 confirmations: about {n} more blocks." (W43), only
-//      while spendableInBlocks > 0
+//   ── under the card: "Payouts wait until the deposit has 10 confirmations: about {n} more blocks." (W43; 3 on the
+//      demo server, spendConfsOf), only while spendableInBlocks > 0
 //
 // A channel or username sale in `held` (status `funded`, which the server moves on in the same step) renders the
 // hand-over card (./handover-card.tsx), as `awaiting_transfer` does.
@@ -26,7 +26,7 @@ import { HandoverCard } from "@/components/deal/parts/handover-card";
 import { Money } from "@/components/primitives/money";
 import { StatusChip } from "@/components/primitives/status-chip";
 import type { DealDTO } from "@/lib/dto";
-import type { DealCard, DealView } from "@/lib/flow/deal-view";
+import { spendConfsOf, type DealCard, type DealView } from "@/lib/flow/deal-view";
 import { clockDateTime } from "@/lib/flow/time";
 import { plural, useT } from "@/lib/i18n";
 import { dealHeld } from "@/lib/i18n/flow/deal-held";
@@ -65,7 +65,10 @@ export interface HeldPartProps {
 
 const RiseOn = createContext(false);
 
-/** One block of the card's entry: y 8 → 0 and opacity, 320 ms, at 180 + 40·i ms. Still when the card doesn't enter. */
+/**
+ * One block of the card's entry: y 8 → 0 and opacity, 320 ms, at 180 + 40·i ms. Still when the card doesn't enter.
+ * min-w-0: a grid item, so a long unbroken note (a link) can't widen the card's column.
+ */
 export function HeldRise({
   i,
   as = "div",
@@ -82,7 +85,7 @@ export function HeldRise({
   if (!on) {
     const Tag = as;
     return (
-      <Tag className={className} {...rest}>
+      <Tag className={cn("min-w-0", className)} {...rest}>
         {children}
       </Tag>
     );
@@ -90,7 +93,7 @@ export function HeldRise({
   const Tag = as === "li" ? motion.li : motion.div;
   return (
     <Tag
-      className={className}
+      className={cn("min-w-0", className)}
       data-rise-at={Math.round((RISE_FROM_S + RISE_STEP_S * Math.min(i, RISE_MAX)) * 1000)}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
@@ -113,18 +116,25 @@ export function Ref({ children }: { children: ReactNode }) {
   return <span className="font-medium [overflow-wrap:anywhere] text-ink">{children}</span>;
 }
 
-/** A note quoted from the deal's record: a 2 px rule, the note in text-body, its label under it. */
+/**
+ * A note quoted from the deal's record: a 2 px rule, the note in text-body, its label under it. The note is the
+ * side's own words, often a link to the work: `overflow-wrap: anywhere` lets it break at any character, so its
+ * min-content stays narrow and it never widens the card on a phone (break-word wraps but keeps the URL's min width).
+ */
 export function NoteQuote({ note, label, className }: { note: string; label: string; className?: string }) {
   return (
     <figure data-slot="deal-note" className={cn("grid min-w-0 gap-1.5", className)}>
-      <blockquote className="border-l-2 border-stroke-strong pl-3 text-body break-words text-ink">{note}</blockquote>
+      <blockquote className="border-l-2 border-stroke-strong pl-3 text-body [overflow-wrap:anywhere] text-ink">{note}</blockquote>
       <figcaption className="pl-3.5 text-small">{label}</figcaption>
     </figure>
   );
 }
 
-/** W43: "Payouts wait until the deposit has 10 confirmations: about {n} more blocks." Nothing unless n > 0. */
-export function DepositLine({ blocks, className }: { blocks: number | null; className?: string }) {
+/**
+ * W43: "Payouts wait until the deposit has 10 confirmations: about {n} more blocks." Nothing unless n > 0. `confs` is
+ * the deal's threshold (spendConfsOf: 10, or 3 on the demo server).
+ */
+export function DepositLine({ blocks, confs, className }: { blocks: number | null; confs: number; className?: string }) {
   const t = useT(dealHeld);
   if (typeof blocks !== "number" || !Number.isFinite(blocks) || blocks <= 0) return null;
   const n = Math.ceil(blocks);
@@ -136,7 +146,7 @@ export function DepositLine({ blocks, className }: { blocks: number | null; clas
   });
   return (
     <p data-slot="deposit-line" data-blocks={n} className={cn("text-small tabular-nums", className)}>
-      {t("deposit.line", { n, blocks: word })}
+      {t("deposit.line", { n, blocks: word, confs })}
     </p>
   );
 }
@@ -214,7 +224,7 @@ export function HeldFrame({
       >
         {body}
         <HeldRise i={RISE_MAX}>
-          <DepositLine blocks={deal.spendableInBlocks} className="px-6 sm:px-8" />
+          <DepositLine blocks={deal.spendableInBlocks} confs={spendConfsOf(deal)} className="px-6 sm:px-8" />
         </HeldRise>
       </motion.div>
     </RiseOn.Provider>

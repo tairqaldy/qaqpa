@@ -173,6 +173,61 @@ export function supports(app: TgWebApp | null | undefined, feature: TgFeature): 
   }
 }
 
+/**
+ * True inside a Telegram client: its webview injects TelegramWebviewProxy (iOS, Android, Desktop, macOS), Telegram
+ * Web runs the Mini App in an iframe, and old Windows Phone clients had window.external.notify. These are the
+ * channels Telegram's own script sends its events through. Signed launch data opened in a plain browser
+ * (docs/miniapp.md §5.2) has none of them: every call the SDK makes goes nowhere.
+ */
+export function inTelegramClient(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.parent !== window) return true;
+  } catch {
+    return true; // a cross-origin parent: a frame all the same
+  }
+  const w = window as unknown as { TelegramWebviewProxy?: unknown; external?: unknown };
+  if (w.TelegramWebviewProxy !== undefined) return true;
+  return typeof w.external === "object" && w.external !== null && "notify" in w.external;
+}
+
+/**
+ * The SDK as a plain browser sees it: the launch data, the version, the scheme and the events, without what only a
+ * Telegram client draws or does (Back, Settings, SecondaryButton, popups, haptics, openLink, close, the viewport
+ * and insets). So supports() is false for those, the app draws its in-page fallbacks (§2.4), links open with
+ * window.open, and the layout uses 100dvh.
+ */
+export function browserView(sdk: TgWebApp): TgWebApp {
+  return {
+    get initData() {
+      return sdk.initData;
+    },
+    get initDataUnsafe() {
+      return sdk.initDataUnsafe;
+    },
+    get version() {
+      return sdk.version;
+    },
+    get platform() {
+      return sdk.platform;
+    },
+    get colorScheme() {
+      return sdk.colorScheme;
+    },
+    get themeParams() {
+      return sdk.themeParams;
+    },
+    isVersionAtLeast: (v) => versionAtLeast(sdk, v),
+    ready: () => undefined,
+    expand: () => undefined,
+    onEvent: (e, cb) => sdk.onEvent(e, cb),
+    offEvent: (e, cb) => sdk.offEvent(e, cb),
+    get MainButton() {
+      return sdk.MainButton;
+    },
+  };
+}
+
 /** Run a call on the client, swallowing what an old or odd client throws. */
 function safe(fn: () => unknown) {
   try {

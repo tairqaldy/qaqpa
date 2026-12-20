@@ -13,7 +13,8 @@
 // radius 28, padding 24 / 32, view-transition name `pay-card`): tenge price (amount-xl) and its period words ·
 // three facts with Check · the period control (only when the plan offers more than one period and isn't
 // lifetime) · "Get a pass" (StatefulButton, full width, 48) · the inline error · "Next you'll see …". Under
-// the card: the Telegram invite line (hidden when the plan has no joinUrl) and, for the practice plan, the guide.
+// the card: the Telegram invite line (hidden when the plan has no joinUrl, and in demo mode, where the join link is
+// the in-process fake bot's and opens nothing on Telegram) and, for the practice plan, the guide.
 // Mobile 390 × 844: the button sits above 620 px (§5.4).
 //
 // Motion (§5.3): on load the coin fades in and label, title, card and the lines under it rise (y 8 → 0, 320 ms,
@@ -39,7 +40,7 @@ import { LoadError } from "@/components/flow/load-error";
 import { NAV_FORWARD } from "@/components/flow/page-transition";
 import { JoinSkeleton } from "@/components/flow/skeletons";
 import { Delayed } from "@/components/primitives/delayed";
-import { useCoinUnit } from "@/components/primitives/network";
+import { useCoinUnit, useNetwork } from "@/components/primitives/network";
 import { StatefulButton } from "@/components/primitives/stateful-button";
 import { PublicShell } from "@/components/shell/public-shell";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -113,10 +114,12 @@ export interface JoinScreenProps {
   onGet: (periods: number) => Promise<void>;
   /** An error shown from the first render (previews; ?error=). */
   initialError?: JoinError | null;
+  /** The server runs in demo mode: its fake bot's join link opens nothing on Telegram, so the invite line hides. */
+  demo?: boolean;
   className?: string;
 }
 
-export function JoinScreen({ plan, onGet, initialError = null, className }: JoinScreenProps) {
+export function JoinScreen({ plan, onGet, initialError = null, demo = false, className }: JoinScreenProps) {
   const t = useT(joinCopy);
   const tc = useT(common);
   const { lang } = useLang();
@@ -150,6 +153,8 @@ export function JoinScreen({ plan, onGet, initialError = null, className }: Join
   };
 
   const errorText = error === null ? null : error === "gone" ? t("errors.gone") : tc(COMMON_ERROR[error]);
+  const invite = demo ? null : plan.joinUrl;
+  const guide = plan.slug === PRACTICE_SLUG;
 
   return (
     <div data-screen="join" data-plan={plan.slug} className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}>
@@ -256,31 +261,33 @@ export function JoinScreen({ plan, onGet, initialError = null, className }: Join
         </ViewTransition>
       </Rise>
 
-      <Rise reduced={reduced} delay={3 * STAGGER_S} className="mt-6 grid min-w-0 justify-items-center gap-3 text-center">
-        {plan.joinUrl && (
-          <div className="grid justify-items-center">
-            <p className="max-w-[48ch] text-small text-ink-2">{t("telegram")}</p>
-            <a href={plan.joinUrl} target="_blank" rel="noopener noreferrer" className={LINK}>
-              <span>
-                {t("openInvite")}
-                <ArrowUpRight aria-hidden className={LINK_ICON} />
-                <span className="sr-only"> ({t("newTab")})</span>
-              </span>
-            </a>
-          </div>
-        )}
-        {plan.slug === PRACTICE_SLUG && (
-          <div className="grid justify-items-center">
-            <p className="text-small text-ink-2">{t("guide.lead")}</p>
-            <Link href="/start" transitionTypes={NAV_FORWARD} className={LINK}>
-              <span>
-                {t("guide.link")}
-                <ArrowRight aria-hidden className={LINK_ICON} />
-              </span>
-            </Link>
-          </div>
-        )}
-      </Rise>
+      {(invite || guide) && (
+        <Rise reduced={reduced} delay={3 * STAGGER_S} className="mt-6 grid min-w-0 justify-items-center gap-3 text-center">
+          {invite && (
+            <div className="grid justify-items-center">
+              <p className="max-w-[48ch] text-small text-ink-2">{t("telegram")}</p>
+              <a href={invite} target="_blank" rel="noopener noreferrer" className={LINK}>
+                <span>
+                  {t("openInvite")}
+                  <ArrowUpRight aria-hidden className={LINK_ICON} />
+                  <span className="sr-only"> ({t("newTab")})</span>
+                </span>
+              </a>
+            </div>
+          )}
+          {guide && (
+            <div className="grid justify-items-center">
+              <p className="text-small text-ink-2">{t("guide.lead")}</p>
+              <Link href="/start" transitionTypes={NAV_FORWARD} className={LINK}>
+                <span>
+                  {t("guide.link")}
+                  <ArrowRight aria-hidden className={LINK_ICON} />
+                </span>
+              </Link>
+            </div>
+          )}
+        </Rise>
+      )}
     </div>
   );
 }
@@ -322,6 +329,7 @@ export function JoinPage({ missing = false, ...props }: JoinPageProps) {
 
 function JoinShell({ slug, initial = null }: Omit<JoinPageProps, "missing">) {
   const router = useRouter();
+  const { demo } = useNetwork();
   const [plan, setPlan] = useState<PlanDTO | null>(initial);
   const [gone, setGone] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -407,7 +415,7 @@ function JoinShell({ slug, initial = null }: Omit<JoinPageProps, "missing">) {
   return (
     <PublicShell>
       {plan ? (
-        <JoinScreen key={visit} plan={plan} onGet={onGet} />
+        <JoinScreen key={visit} plan={plan} onGet={onGet} demo={demo} />
       ) : (
         <LoadError error={error} retry={load}>
           {!error && (

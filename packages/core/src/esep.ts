@@ -4,7 +4,7 @@ import type { Ctx } from "./ports.ts";
 import { AppError, sha256 } from "./common.ts";
 import { all, one, run } from "./db.ts";
 import { almatyDate, tiynToKzt, zatToZec } from "./money.ts";
-import { computeTax, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
+import { computeTax, flagText, formatKztText, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
 import { incomeItems } from "./ledger.ts";
 import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
 
@@ -430,22 +430,21 @@ export function repairEsep(report: EsepReportT, payload: Record<string, unknown>
 }
 
 const L = {
-  headline: { ru: (k: number) => `Доход за период: ${k} ₸`, en: (k: number) => `Income for the period: ${k} KZT`, kk: (k: number) => `Кезең табысы: ${k} ₸` },
+  headline: { ru: (k: number) => `Доход за период: ${formatKztText(k)}`, en: (k: number) => `Income for the period: ${formatKztText(k)}`, kk: (k: number) => `Кезең табысы: ${formatKztText(k)}` },
   label: { ru: "ИИ-пояснение недоступно (AI explanation unavailable)", en: "AI explanation unavailable", kk: "ЖИ түсіндірмесі қолжетімсіз (AI explanation unavailable)" },
-  taxExp: { ru: (t: number) => `Налог по выбранному режиму: ${t} ₸ (расчёт программы).`, en: (t: number) => `Tax under the chosen regime: ${t} KZT (computed by the program).`, kk: (t: number) => `Таңдалған режим бойынша салық: ${t} ₸ (бағдарлама есептеген).` },
+  taxExp: { ru: (t: number) => `Налог по выбранному режиму: ${formatKztText(t)} (расчёт программы).`, en: (t: number) => `Tax under the chosen regime: ${formatKztText(t)} (computed by the program).`, kk: (t: number) => `Таңдалған режим бойынша салық: ${formatKztText(t)} (бағдарлама есептеген).` },
   disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
-  testnet: { ru: "Тестовая сеть: суммы в тенге условные.", en: "Testnet: tenge values are illustrative.", kk: "Тест желісі: теңге сомалары шартты." },
 };
 
 function fallbackReport(payload: Record<string, unknown>, lang: Lang): EsepReportT {
   const c = payload.computed as { income_kzt: number; tax_kzt: number; payments: number; new_passes?: number; renewals?: number; flags: string[] };
-  const regime = payload.regime as { label: string };
+  const regime = payload.regime as { label: string; monthly_limit_kzt?: number | null };
   return {
     headline: L.headline[lang](c.income_kzt),
     summary: `${L.label[lang]}. ${[c.payments, c.new_passes, c.renewals].filter((x) => x !== undefined).join(" / ")}`,
-    highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${r.plan}: ${r.income_kzt}`),
+    highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${r.plan}: ${formatKztText(r.income_kzt)}`),
     tax: { base_kzt: c.income_kzt, tax_kzt: c.tax_kzt, regime_label: regime.label, explanation: L.taxExp[lang](c.tax_kzt) },
-    flags: c.flags.slice(0, 6).map((f) => ({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" as const : "warn" as const, text: f === "testnet_valuation" ? L.testnet[lang] : f })),
+    flags: c.flags.slice(0, 6).map((f) => ({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" as const : "warn" as const, text: flagText(f, lang, regime.monthly_limit_kzt ?? null) })),
     next_steps: [],
     disclaimer: `${L.label[lang]}. ${L.disclaimer[lang]}`,
   };

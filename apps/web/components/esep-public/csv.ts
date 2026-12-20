@@ -4,7 +4,7 @@
 // The server checks the normalized lines again with the same rules (packages/core/src/reports.ts parseReportCsv).
 
 export type CsvProblem =
-  | "empty" | "too_long" | "too_many_rows" | "columns" | "formula" | "date" | "future_date" | "old_date"
+  | "empty" | "too_long" | "too_many_rows" | "columns" | "no_columns" | "formula" | "date" | "future_date" | "old_date"
   | "amount" | "negative" | "zero" | "too_large" | "outside_period" | "period" | "period_too_long";
 
 export const MAX_ROWS = 500;
@@ -140,7 +140,8 @@ export function parsePayments(text: string, today: string): ParseResult {
       amount = cells.findIndex((c, i) => i !== date && looksLikeAmount(c));
     }
   }
-  if (date < 0 || amount < 0) return { rows: [], problems: [{ line: dataStart + 1, problem: "columns" }], columns: null };
+  // No column reads as a date or an amount: a problem with the whole file, not with one line's cell count.
+  if (date < 0 || amount < 0) return { rows: [], problems: [{ line: 0, problem: "no_columns" }], columns: null };
   const total = header ? head.length : splitLine(lines[dataStart] ?? "", sep).length;
 
   const rows: PaymentRow[] = [];

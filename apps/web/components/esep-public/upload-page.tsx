@@ -23,6 +23,7 @@ const REGIMES: ReportRegime[] = ["self_employed", "simplified", "general"];
 const LANGS: { id: ReportLang; label: string }[] = [{ id: "kk", label: "Қаз" }, { id: "ru", label: "Рус" }, { id: "en", label: "Eng" }];
 const SHOW_ROWS = 8;
 const SHOW_PROBLEMS = 6;
+type MonthKey = "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08" | "09" | "10" | "11" | "12";
 
 function example(today: string): string {
   const ym = today.slice(0, 7), d = Number(today.slice(8, 10));
@@ -67,12 +68,19 @@ export function UploadPage() {
   const price = info ? formatZec(info.price.zec, { unit }) : "—";
   const canSubmit = !!parsed && problems.length === 0 && rows.length > 0 && !!chosen && !busy;
 
-  const onFile = async (f: File | undefined) => {
+  const onFile = async (input: HTMLInputElement) => {
+    const f = input.files?.[0];
     setFileError(null);
     if (!f) return;
-    if (f.size > MAX_FILE_BYTES) { setFileError(t("upload.input.fileTooBig")); return; }
-    try { setText(await f.text()); setMonth(null); } catch { setFileError(t("upload.input.fileUnreadable")); }
+    // A refused file also clears the list read before it, so nobody pays for the previous file by mistake.
+    if (f.size > MAX_FILE_BYTES) { setText(""); setMonth(null); setFileError(t("upload.input.fileTooBig")); input.value = ""; return; }
+    try { setText(await f.text()); } catch { setText(""); setFileError(t("upload.input.fileUnreadable")); }
+    setMonth(null);
+    input.value = ""; // so choosing the same file again (after Clear, or after editing) reads it again
   };
+
+  /** "2026-12" → "December 2026" (the dictionary's month names: Chrome has no Kazakh ones in Intl). */
+  const monthLabel = (ym: string) => `${t(`months.${ym.slice(5, 7) as MonthKey}`)} ${ym.slice(0, 4)}`;
 
   const submit = async () => {
     if (!canSubmit || !chosen) return;
@@ -117,7 +125,7 @@ export function UploadPage() {
           <div className="grid gap-1.5">
             <label htmlFor={fileId} className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-chip border border-(--glass-border) bg-glass-strong px-3 py-2 text-sm shadow-(--glass-rim) hover:border-stroke-strong focus-within:outline-2">
               <FileUp className="size-4" aria-hidden /> {t("upload.input.file")}
-              <input id={fileId} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" className="sr-only" onChange={(e) => void onFile(e.target.files?.[0])} />
+              <input id={fileId} type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" className="sr-only" onChange={(e) => void onFile(e.currentTarget)} />
             </label>
             <p className="text-xs text-ink-3">{t("upload.input.fileHint", { rows: MAX_ROWS })}</p>
             {fileError && <p className="text-xs text-danger" role="alert">{fileError}</p>}
@@ -132,7 +140,7 @@ export function UploadPage() {
               rows={7}
               spellCheck={false}
               autoComplete="off"
-              className="min-h-36 w-full rounded-xl border border-stroke bg-glass px-3 py-2 font-mono text-[13px] leading-relaxed outline-none focus-visible:border-stroke-strong"
+              className="min-h-36 w-full rounded-xl border border-stroke bg-glass px-3 py-2 font-mono text-[13px] leading-relaxed focus-visible:border-stroke-strong"
             />
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={() => { setText(example(today)); setMonth(null); }}>{t("upload.input.example")}</Button>
@@ -182,15 +190,16 @@ export function UploadPage() {
               <div className="grid gap-1.5">
                 <Label htmlFor="esep-month">{t("upload.preview.month")}</Label>
                 <Select value={chosen} onValueChange={setMonth}>
-                  <SelectTrigger id="esep-month" className="w-40"><SelectValue /></SelectTrigger>
-                  <SelectContent>{months.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                  <SelectTrigger id="esep-month" className="w-44"><SelectValue /></SelectTrigger>
+                  <SelectContent>{months.map((m) => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             )}
             <div className="grid w-full gap-1.5 sm:w-auto">
               <Label htmlFor="esep-regime">{t("upload.options.regime")}</Label>
               <Select value={regime} onValueChange={(v) => setRegime(v as ReportRegime)}>
-                <SelectTrigger id="esep-regime" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
+                {/* Wraps under 640: "Өзін-өзі жұмыспен қамтыған (4%)" on one line is wider than a 320 screen. */}
+                <SelectTrigger id="esep-regime" className="w-full py-2 text-left whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-11 sm:w-72 sm:whitespace-nowrap sm:data-[size=default]:h-10 sm:data-[size=default]:min-h-10"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {REGIMES.map((r) => <SelectItem key={r} value={r}>{t(`upload.regimes.${r}`)}</SelectItem>)}
                 </SelectContent>

@@ -27,10 +27,38 @@ export const content = defineDict({
       terms: { title: "Terms", body: "Testnet, custody and the law" },
       status: { title: "Live status", body: "Network, block height and wallet checks" },
     },
+    /** Tab title, link preview title and meta description of each content page (components/content/metadata.ts). */
+    meta: {
+      how: {
+        title: "How it works",
+        ogTitle: "How Qaqpa works",
+        description: "How passes, Kepil deals and Esep work: who holds the money at each step, what each party sees, and how long it takes on Zcash testnet.",
+      },
+      privacy: {
+        title: "Who sees what",
+        ogTitle: "Who sees what · Qaqpa",
+        description: "Privacy labels for Qaqpa: what the blockchain, Telegram, the creator, the Qaqpa server, the AI and Kepil can see, and how long data is kept.",
+      },
+      creators: {
+        title: "For creators",
+        ogTitle: "Qaqpa for creators",
+        description: "Sell access to your private Telegram channel for shielded ZEC: passes, renewals, an Esep tax draft and Kepil deals for selling a channel. Testnet.",
+      },
+      terms: {
+        title: "Terms",
+        ogTitle: "Qaqpa terms",
+        description: "Qaqpa runs on Zcash testnet: test coins have no value, Kepil is custodial and testnet only, and nothing here is financial or tax advice.",
+      },
+      status: {
+        title: "Status",
+        ogTitle: "Qaqpa status",
+        description: "Live status of this Qaqpa server: network, block height, wallet checks and demo mode. Refreshes every 15 seconds.",
+      },
+    },
     how: {
       label: "How it works",
       title: "Three jobs, one gate",
-      lead: "Qaqpa sells passes to private Telegram channels, holds money for safe deals (Kepil) and explains a creator's income (Esep). Payments go to shielded ZEC addresses on Zcash testnet; the chain hides who paid and how much when you pay from a shielded balance.",
+      lead: "Qaqpa sells passes to private Telegram channels, holds the money in custodial escrow deals (Kepil) and explains a creator's income (Esep). Payments go to shielded ZEC addresses on Zcash testnet; the chain hides who paid and how much when you pay from a shielded balance.",
       jump: { pass: "Passes", deal: "Kepil deals", esep: "Esep", timing: "Timings" },
       holder: "Who holds the money",
       lanesLabel: "Where the money is at each step",
@@ -58,13 +86,13 @@ export const content = defineDict({
       },
       deal: {
         label: "Kepil deals",
-        title: "A safe deal between two people",
+        title: "An escrow deal between two people",
         lead: "Kepil is custodial: while a deal is open, the operator's escrow wallet holds the buyer's money. It runs on testnet only, with a cap per deal.",
         lanes: { buyer: "Buyer's wallet", kepil: "Kepil escrow", seller: "Seller's wallet" },
         steps: {
           terms: { title: "Write the deal", body: "One side sends /deal to the bot and describes it in plain words. The AI drafts a terms card. A price counts only if you typed it, and you confirm the card.", time: "Deadline up to 14 days" },
           invite: { title: "Invite the other side", body: "The bot gives you a one-time invite. The first Telegram account that opens it takes the other side, accepts and gives its address.", time: "One account, once" },
-          pay: { title: "Buyer pays Kepil", body: "The buyer pays the deal's own address. At 1 confirmation the deal is funded and Kepil holds the money.", time: "Funded at 1 confirmation" },
+          pay: { title: "Buyer pays Kepil", body: "The buyer pays the deal's own address, and Kepil holds the money. A service counts as funded at 1 confirmation. A channel sale waits for 3 confirmations, a few minutes, before the bot tells the seller to hand the channel over.", time: "Service 1 confirmation, channel 3" },
           handover: { title: "Hand it over", body: "A channel: transfer ownership in Telegram, and the bot checks the new owner every 10 seconds. A service: the seller presses Delivered and the buyer confirms. 48 hours of silence counts as yes.", time: "Checked every 10 s" },
           payout: { title: "Seller gets paid", body: "Kepil pays the seller the price minus the 1% fee. The payout waits until the deposit has 10 confirmations, because the wallet won't spend it sooner.", time: "10 confirmations, a few minutes" },
         },
@@ -85,7 +113,7 @@ export const content = defineDict({
           period: { title: "Pick a period", body: "Choose the dates, your tax regime and the report language: Kazakh, Russian or English.", time: "Any period" },
           compute: { title: "Code does the maths", body: "Each payment was valued in tenge on its own day: ZEC/USD from CoinGecko times the National Bank's USD/KZT. The server adds up income and tax itself.", time: "Rate of each day" },
           payload: { title: "See what the AI sees", body: "Before anything is sent, you can read the exact data the AI will get.", time: "Before you send" },
-          write: { title: "AI writes, code checks", body: "The AI writes the explanation through Overpay. If a tax figure or a tenge amount doesn't match the server's numbers, the answer is rejected. One retry, then a plain report from the code's numbers.", time: "At most 5 US cents a call" },
+          write: { title: "AI writes, code checks", body: "The AI writes the explanation through Overpay, and code checks every number against the server's. A list item with a tenge amount that isn't in the data is dropped. Any other mismatch gets one retry, then stray sentences are dropped. If nothing usable is left, you get a labelled plain report from the code's numbers.", time: "At most 5 US cents a call" },
           export: { title: "Report and CSV", body: "You get the report and a CSV for your accountant. It is a draft, not tax advice.", time: "Print or CSV" },
         },
         sent: "Sent to the AI",
@@ -101,7 +129,8 @@ export const content = defineDict({
           poll: { what: "Server checks the wallets", value: "Every 10 s" },
           seen: { what: "Payment seen", value: "0 confirmations, about 10 s after the send" },
           pass: { what: "Pass active", value: "1 confirmation" },
-          funded: { what: "Deal funded", value: "1 confirmation" },
+          funded: { what: "Service deal funded", value: "1 confirmation" },
+          fundedChannel: { what: "Channel sale funded, handover starts", value: "3 confirmations, a few minutes" },
           payout: { what: "Kepil payout or refund", value: "10 confirmations, about 3 to 5 min on testnet" },
           quote: { what: "ZEC price fixed for you", value: "30 min" },
           grace: { what: "Grace after a monthly pass ends", value: "2 days" },
@@ -381,10 +410,37 @@ export const content = defineDict({
       terms: { title: "Условия", body: "Тестовая сеть, хранение денег и закон" },
       status: { title: "Статус", body: "Сеть, высота блока и проверки кошельков" },
     },
+    meta: {
+      how: {
+        title: "Как это работает",
+        ogTitle: "Как работает Qaqpa",
+        description: "Как работают пропуска, сделки Kepil и Esep: у кого деньги на каждом шаге, что видит каждая сторона и сколько всё занимает в тестовой сети Zcash.",
+      },
+      privacy: {
+        title: "Кто что видит",
+        ogTitle: "Кто что видит · Qaqpa",
+        description: "Метки приватности Qaqpa: что видят блокчейн, Telegram, автор, сервер Qaqpa, ИИ и Kepil, и сколько хранятся данные.",
+      },
+      creators: {
+        title: "Авторам",
+        ogTitle: "Qaqpa для авторов",
+        description: "Продавайте доступ к закрытому Telegram-каналу за экранированные ZEC: пропуска, продления, налоговый черновик Esep и сделки Kepil для продажи канала. Тестовая сеть.",
+      },
+      terms: {
+        title: "Условия",
+        ogTitle: "Условия Qaqpa",
+        description: "Qaqpa работает в тестовой сети Zcash: тестовые монеты ничего не стоят, Kepil кастодиальный и только для тестовой сети, и ничто здесь не финансовая и не налоговая консультация.",
+      },
+      status: {
+        title: "Статус",
+        ogTitle: "Статус Qaqpa",
+        description: "Статус этого сервера Qaqpa сейчас: сеть, высота блока, проверки кошельков и демо-режим. Обновляется каждые 15 секунд.",
+      },
+    },
     how: {
       label: "Как это работает",
       title: "Три задачи, один вход",
-      lead: "Qaqpa продаёт пропуска в закрытые Telegram-каналы, держит деньги в безопасных сделках (Kepil) и объясняет доход автора (Esep). Платежи идут на экранированные адреса ZEC в тестовой сети Zcash; если платить с экранированного баланса, блокчейн не показывает, кто заплатил и сколько.",
+      lead: "Qaqpa продаёт пропуска в закрытые Telegram-каналы, держит деньги в кастодиальных эскроу-сделках (Kepil) и объясняет доход автора (Esep). Платежи идут на экранированные адреса ZEC в тестовой сети Zcash; если платить с экранированного баланса, блокчейн не показывает, кто заплатил и сколько.",
       jump: { pass: "Пропуска", deal: "Сделки Kepil", esep: "Esep", timing: "Сроки" },
       holder: "У кого деньги",
       lanesLabel: "Где деньги на каждом шаге",
@@ -412,13 +468,13 @@ export const content = defineDict({
       },
       deal: {
         label: "Сделки Kepil",
-        title: "Безопасная сделка между двумя людьми",
+        title: "Эскроу-сделка между двумя людьми",
         lead: "Kepil кастодиальный: пока сделка открыта, деньги покупателя лежат на эскроу-кошельке оператора. Работает только в тестовой сети и с лимитом на сделку.",
         lanes: { buyer: "Кошелёк покупателя", kepil: "Эскроу Kepil", seller: "Кошелёк продавца" },
         steps: {
           terms: { title: "Описать сделку", body: "Одна сторона отправляет боту /deal и описывает сделку своими словами. ИИ составляет карточку условий. Цена учитывается, только если вы её написали, и карточку вы подтверждаете сами.", time: "Срок до 14 дней" },
           invite: { title: "Пригласить вторую сторону", body: "Бот выдаёт одноразовое приглашение. Первый Telegram-аккаунт, который его откроет, становится второй стороной, принимает условия и даёт свой адрес.", time: "Один аккаунт, один раз" },
-          pay: { title: "Покупатель платит Kepil", body: "Покупатель платит на адрес этой сделки. При 1 подтверждении сделка оплачена, и деньги держит Kepil.", time: "Оплачено при 1 подтверждении" },
+          pay: { title: "Покупатель платит Kepil", body: "Покупатель платит на адрес этой сделки, и деньги держит Kepil. Услуга считается оплаченной при 1 подтверждении. Продажа канала ждёт 3 подтверждения, это несколько минут, и только потом бот говорит продавцу передать канал.", time: "Услуга 1 подтверждение, канал 3" },
           handover: { title: "Передача", body: "Канал: передайте права владельца в Telegram, бот проверяет нового владельца каждые 10 секунд. Услуга: продавец жмёт «Передано», покупатель подтверждает. 48 часов молчания считаются согласием.", time: "Проверка каждые 10 с" },
           payout: { title: "Продавец получает деньги", body: "Kepil платит продавцу цену минус комиссию 1%. Выплата ждёт 10 подтверждений депозита: раньше кошелёк его не потратит.", time: "10 подтверждений, несколько минут" },
         },
@@ -438,7 +494,7 @@ export const content = defineDict({
           period: { title: "Выбрать период", body: "Укажите даты, налоговый режим и язык отчёта: казахский, русский или английский.", time: "Любой период" },
           compute: { title: "Код считает", body: "Каждый платёж оценён в тенге в свой день: ZEC/USD от CoinGecko умножить на курс USD/KZT Нацбанка. Доход и налог сервер считает сам.", time: "Курс каждого дня" },
           payload: { title: "Посмотреть, что получит ИИ", body: "До отправки вы можете прочитать ровно те данные, которые получит ИИ.", time: "До отправки" },
-          write: { title: "ИИ пишет, код проверяет", body: "ИИ пишет объяснение через Overpay. Если налоговая цифра или сумма в тенге не совпадает с расчётом сервера, ответ отклоняется. Одна повторная попытка, затем простой отчёт из цифр кода.", time: "Не больше 5 центов за вызов" },
+          write: { title: "ИИ пишет, код проверяет", body: "ИИ пишет объяснение через Overpay, а код сверяет каждую цифру с расчётом сервера. Пункт списка с суммой в тенге, которой нет в данных, убирается. При любом другом расхождении будет одна повторная попытка, после неё лишние предложения убираются. Если ничего пригодного не осталось, вы получаете помеченный простой отчёт из цифр кода.", time: "Не больше 5 центов за вызов" },
           export: { title: "Отчёт и CSV", body: "Вы получаете отчёт и CSV для бухгалтера. Это черновик, а не налоговая консультация.", time: "Печать или CSV" },
         },
         sent: "Отправляется ИИ",
@@ -454,7 +510,8 @@ export const content = defineDict({
           poll: { what: "Сервер проверяет кошельки", value: "Каждые 10 с" },
           seen: { what: "Платёж замечен", value: "0 подтверждений, примерно через 10 с после отправки" },
           pass: { what: "Пропуск активен", value: "1 подтверждение" },
-          funded: { what: "Сделка оплачена", value: "1 подтверждение" },
+          funded: { what: "Сделка за услугу оплачена", value: "1 подтверждение" },
+          fundedChannel: { what: "Продажа канала оплачена, начинается передача", value: "3 подтверждения, несколько минут" },
           payout: { what: "Выплата или возврат Kepil", value: "10 подтверждений, около 3–5 мин в тестовой сети" },
           quote: { what: "Сумма в ZEC зафиксирована", value: "30 мин" },
           grace: { what: "Льготный период после окончания месячного пропуска", value: "2 дня" },
@@ -731,6 +788,33 @@ export const content = defineDict({
       terms: { title: "Шарттар" },
       status: { title: "Күйі" },
     },
+    meta: {
+      how: {
+        title: "Қалай жұмыс істейді",
+        ogTitle: "Qaqpa қалай жұмыс істейді",
+        description: "Рұқсатнамалар, Kepil мәмілелері және Esep қалай жұмыс істейді: әр қадамда ақша кімде, әр тарап не көреді және Zcash тест желісінде қанша уақыт кетеді.",
+      },
+      privacy: {
+        title: "Кім не көреді",
+        ogTitle: "Кім не көреді · Qaqpa",
+        description: "Qaqpa құпиялық белгілері: блокчейн, Telegram, автор, Qaqpa сервері, ЖИ және Kepil не көреді, деректер қанша уақыт сақталады.",
+      },
+      creators: {
+        title: "Авторларға",
+        ogTitle: "Qaqpa авторларға",
+        description: "Жабық Telegram-арнаңызға кіруді экрандалған ZEC-ке сатыңыз: рұқсатнамалар, ұзартулар, Esep салық жобасы және арнаны сатуға арналған Kepil мәмілелері. Тест желісі.",
+      },
+      terms: {
+        title: "Шарттар",
+        ogTitle: "Qaqpa шарттары",
+        description: "Qaqpa Zcash тест желісінде жұмыс істейді: тест монеталарының құны жоқ, Kepil кастодиалды және тек тест желісінде, ал мұндағы ештеңе қаржылық не салықтық кеңес емес.",
+      },
+      status: {
+        title: "Күйі",
+        ogTitle: "Qaqpa күйі",
+        description: "Осы Qaqpa серверінің қазіргі күйі: желі, блок биіктігі, әмиян тексерулері және демо режимі. Әр 15 секунд сайын жаңарады.",
+      },
+    },
     how: {
       label: "Қалай жұмыс істейді",
       title: "Үш міндет, бір қақпа",
@@ -754,7 +838,7 @@ export const content = defineDict({
       },
       deal: {
         label: "Kepil мәмілелері",
-        title: "Екі адам арасындағы қауіпсіз мәміле",
+        title: "Екі адам арасындағы эскроу мәміле",
         sample: "Аяқталған мәміле үлгісін көру",
         lanes: { buyer: "Сатып алушының әмияны", kepil: "Kepil эскроу", seller: "Сатушының әмияны" },
         steps: {

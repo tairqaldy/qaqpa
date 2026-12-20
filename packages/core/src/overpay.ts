@@ -2,6 +2,7 @@
 import { Client, InsufficientCredits, SpendLimitReached } from "@overpay/sdk";
 import type { AiCompletion, OverpayPort } from "./ports.ts";
 import { AppError } from "./common.ts";
+import { flagText, formatKztText } from "./tax-kz.ts";
 
 /** The inference listing from architecture.md §8.4. */
 export const AI_INFERENCE_LISTING = "7d695e95-6c9c-5a26-a685-57fec7f8bfad";
@@ -204,31 +205,28 @@ export function createFakeOverpay(): OverpayPort {
 // ---------------------------------------------------------------- FakeOverpay answers
 
 type Lang = "ru" | "en" | "kk";
+// Amounts arrive formatted with their "₸" (formatKztText: "2 121 273,59 ₸", as the web shows them).
 const T = {
-  headline: { ru: (k: string) => `Доход за период: ${k} ₸`, en: (k: string) => `Income for the period: ${k} KZT`, kk: (k: string) => `Кезең табысы: ${k} ₸` },
+  headline: { ru: (k: string) => `Доход за период: ${k}`, en: (k: string) => `Income for the period: ${k}`, kk: (k: string) => `Кезең табысы: ${k}` },
   summary: {
-    ru: (k: string, n: number, a: number, r: number) => `За период получено ${k} ₸. Платежей: ${n}, из них новых подписок: ${a}, продлений: ${r}.`,
-    en: (k: string, n: number, a: number, r: number) => `You received ${k} KZT over the period (${n} payments: ${a} new, ${r} renewals).`,
-    kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} ₸ алынды (${n} төлем: ${a} жаңа, ${r} жаңарту).`,
+    ru: (k: string, n: number, a: number, r: number) => `За период получено ${k}. Платежей: ${n}, из них новых подписок: ${a}, продлений: ${r}.`,
+    en: (k: string, n: number, a: number, r: number) => `You received ${k} over the period (${n} payments: ${a} new, ${r} renewals).`,
+    kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} алынды (${n} төлем: ${a} жаңа, ${r} жаңарту).`,
   },
   // An uploaded list (reports.ts) has no pass data: no new members or renewals to count.
   summaryList: {
-    ru: (k: string, n: number) => `За период получено ${k} ₸. Платежей: ${n}.`,
-    en: (k: string, n: number) => `You received ${k} KZT over the period (${n} payments).`,
-    kk: (k: string, n: number) => `Кезеңде ${k} ₸ алынды (${n} төлем).`,
+    ru: (k: string, n: number) => `За период получено ${k}. Платежей: ${n}.`,
+    en: (k: string, n: number) => `You received ${k} over the period (${n} payments).`,
+    kk: (k: string, n: number) => `Кезеңде ${k} алынды (${n} төлем).`,
   },
   taxExp: {
-    ru: (t: string, l: string) => `Налог по режиму «${l}»: ${t} ₸. Это черновик для бухгалтера.`,
-    en: (t: string, l: string) => `Tax under "${l}": ${t} KZT. This is a draft for your accountant.`,
-    kk: (t: string, l: string) => `«${l}» режимі бойынша салық: ${t} ₸. Бұл бухгалтерге арналған жоба.`,
+    ru: (t: string, l: string) => `Налог по режиму «${l}»: ${t}. Это черновик для бухгалтера.`,
+    en: (t: string, l: string) => `Tax under "${l}": ${t}. This is a draft for your accountant.`,
+    kk: (t: string, l: string) => `«${l}» режимі бойынша салық: ${t}. Бұл бухгалтерге арналған жоба.`,
   },
-  testnet: { ru: "Тестовая сеть: суммы в тенге условные.", en: "Testnet: tenge values are illustrative.", kk: "Тест желісі: теңге сомалары шартты." },
-  flag: { ru: "Проверьте отмеченные ограничения с бухгалтером.", en: "Check the flagged limits with your accountant.", kk: "Белгіленген шектеулерді бухгалтермен тексеріңіз." },
   next: { ru: "Покажите отчёт бухгалтеру.", en: "Show this report to your accountant.", kk: "Есепті бухгалтерге көрсетіңіз." },
   disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
 };
-
-function fmtNum(n: number): string { return Number.isInteger(n) ? String(n) : n.toFixed(2); }
 
 /** Builds a valid Esep report from the payload in the user message, copying the numbers (so the code's check passes). */
 function fakeEsepAnswer(user: string): string {
@@ -239,15 +237,16 @@ function fakeEsepAnswer(user: string): string {
   const c = pl.computed ?? {};
   const income = Number(c.income_kzt ?? 0), tax = Number(c.tax_kzt ?? 0);
   const label = String(pl.regime?.label ?? pl.regime?.id ?? "");
+  const limit = typeof pl.regime?.monthly_limit_kzt === "number" ? pl.regime.monthly_limit_kzt : null;
   const flags: { level: "info" | "warn"; text: string }[] = [];
-  for (const f of (c.flags ?? []) as string[]) flags.push({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" : "warn", text: f === "testnet_valuation" ? T.testnet[lang] : `${f}: ${T.flag[lang]}` });
+  for (const f of (c.flags ?? []) as string[]) flags.push({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" : "warn", text: flagText(f, lang, limit) });
   return JSON.stringify({
-    headline: T.headline[lang](fmtNum(income)),
+    headline: T.headline[lang](formatKztText(income)),
     summary: c.new_passes === undefined
-      ? T.summaryList[lang](fmtNum(income), Number(c.payments ?? 0))
-      : T.summary[lang](fmtNum(income), Number(c.payments ?? 0), Number(c.new_passes ?? 0), Number(c.renewals ?? 0)),
-    highlights: ((pl.by_plan ?? []) as any[]).slice(0, 5).map((r) => `${r.plan}: ${fmtNum(Number(r.income_kzt))} ${lang === "en" ? "KZT" : "₸"}`),
-    tax: { base_kzt: income, tax_kzt: tax, regime_label: label, explanation: T.taxExp[lang](fmtNum(tax), label) },
+      ? T.summaryList[lang](formatKztText(income), Number(c.payments ?? 0))
+      : T.summary[lang](formatKztText(income), Number(c.payments ?? 0), Number(c.new_passes ?? 0), Number(c.renewals ?? 0)),
+    highlights: ((pl.by_plan ?? []) as any[]).slice(0, 5).map((r) => `${r.plan}: ${formatKztText(Number(r.income_kzt))}`),
+    tax: { base_kzt: income, tax_kzt: tax, regime_label: label, explanation: T.taxExp[lang](formatKztText(tax), label) },
     flags: flags.slice(0, 6),
     next_steps: [T.next[lang]],
     disclaimer: T.disclaimer[lang],

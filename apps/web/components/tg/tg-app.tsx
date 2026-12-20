@@ -50,6 +50,7 @@ import { TgProvider, useTelegram } from "@/lib/tg/use-telegram";
 import { cn } from "@/lib/utils";
 import { CreatorContainer, DealContainer, HomeContainer, IntroContainer, PassContainer } from "./containers";
 import { FakeBottomBar, FakeConfirm, FakeHeader } from "./parts/fake-chrome";
+import { PageMainBar } from "./parts/page-button";
 import { CreatorSkeleton, DetailSkeleton, HomeSkeleton } from "./parts/tg-skeletons";
 import { OutsideScreen } from "./screens/outside";
 import { SessionScreen, StateScreen } from "./screens/session";
@@ -82,9 +83,13 @@ export function TgApp({ mock, screen, theme, frame, open }: TgAppProps) {
 
 // Toasts below Telegram's own header (and the mock's), above the content.
 // Sonner reads --mobile-offset-top under 600 px and --offset-top above it.
+// A bottom sheet keeps to the content column (560 px) on a wide window, like the screens.
+// Delete my data's "don't send to this address" line: the Mini App never shows the pass's address.
 const SHELL_CSS = `html:has([data-tg]) [data-sonner-toaster][data-y-position="top"]{--offset-top:calc(var(--tg-inset-top,0px) + 12px)!important;--mobile-offset-top:calc(var(--tg-inset-top,0px) + 12px)!important}
 html[data-tg-mock] [data-sonner-toaster][data-y-position="top"]{--offset-top:68px!important;--mobile-offset-top:68px!important}
-html:has([data-tg]) body{overscroll-behavior:none}`;
+html:has([data-tg]) body{overscroll-behavior:none}
+html:has([data-tg]) [data-slot="sheet-content"][data-side="bottom"]{max-width:560px;margin-inline:auto}
+html:has([data-tg]) [data-forget-after]{display:none}`;
 
 function Shell({ initial, open }: { initial: NavState | null; open: string | null }) {
   const { phase } = useTelegram();
@@ -151,11 +156,12 @@ function Skeleton({ screen }: { screen: TgScreen }) {
 function Main({ initial, open }: { initial: NavState | null; open: string | null }) {
   const t = useT(tg);
   const tgc = useTelegram();
-  const { app, fake, api, haptics, mock, scheme, online, openWeb, openTelegram } = tgc;
+  const { app, fake, api, haptics, mock, browser, scheme, online, openWeb, openTelegram } = tgc;
   const { setLang } = useLang();
   const reduce = useReducedMotion();
 
-  const [nav, dispatch] = useReducer(navReducer, null, () => initial ?? initialNav({ startParam: tgc.startParam, open, introSeen: readIntroSeen() }));
+  // In a plain browser the intro's only way on is Telegram's MainButton: start at home.
+  const [nav, dispatch] = useReducer(navReducer, null, () => initial ?? initialNav({ startParam: tgc.startParam, open, introSeen: browser || readIntroSeen() }));
   const top = topScreen(nav);
   const topKey = screenKey(top);
 
@@ -276,7 +282,9 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
             b.onClick();
           },
         };
-  useMainButton(app, withTap(active?.main, colors));
+  const mainSpec = withTap(active?.main, colors);
+  // A plain browser has no Telegram to draw MainButton: the page draws it (below, and in a sheet's footer).
+  useMainButton(browser ? null : app, mainSpec);
   useSecondaryButton(app, withTap(active?.secondary, quiet));
 
   const onBack = useCallback(() => {
@@ -314,7 +322,7 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
   // ---- what the scroll area shows
   let body: React.ReactNode;
   if (auth) {
-    body = <SessionScreen reason={auth} onClose={() => closeApp(app)} onBot={() => openTelegram(me?.bot.url ?? BOT_URL)} />;
+    body = <SessionScreen reason={auth} onClose={browser ? undefined : () => closeApp(app)} onBot={() => openTelegram(me?.bot.url ?? BOT_URL)} />;
   } else if (top.kind === "intro") {
     body = <IntroContainer />;
   } else if (meError) {
@@ -342,7 +350,8 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
 
   return (
     <ShellContext.Provider value={shell}>
-      <div data-tg-root="" className={cn(fake && "flex h-dvh flex-col overflow-hidden")}>
+      {/* The mock on a wide window: Telegram's header and bottom bar keep to the content column, as in the app. */}
+      <div data-tg-root="" className={cn(fake && "flex h-dvh flex-col overflow-hidden md:mx-auto md:max-w-[560px] md:border-x md:border-stroke")}>
         {fake && <FakeHeader fake={fake} />}
         <div
           ref={scroller}
@@ -399,6 +408,7 @@ function Main({ initial, open }: { initial: NavState | null; open: string | null
                 </motion.div>
               </AnimatePresence>
             </div>
+            {browser && mainSpec && !sheetOpen && <PageMainBar spec={mainSpec} />}
           </main>
         </div>
         {fake && <FakeBottomBar fake={fake} />}

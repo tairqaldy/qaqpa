@@ -24,7 +24,10 @@
 // `status`, `code` and `message`).
 // The answer shows inline under the button that caused it (§4.15 table, attention tone: white text and AlertCircle).
 // A 401 means the side belongs to a Telegram account: the controls go away, that line stays, `onUnauthorized` fires
-// (the page may hide the card; the BotStep stays). A 409 asks the page to refetch, which it does in `onAction`.
+// (the page may hide the card; the BotStep stays). A 409 asks the page to refetch, which it does in `onAction`; then
+// `onStale` fires so the page keeps this card (`keep`) until its line has been read, even when the refreshed deal
+// leaves no action here. "Already paid" (Simulate payment a moment after the other page did) gets its own line, and
+// the button stays hidden: the payment shows up within seconds and the card moves on.
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ArrowRightLeft, Check, FlaskConical, X } from "lucide-react";
@@ -43,7 +46,11 @@ import { cn } from "@/lib/utils";
 export type { DemoAction } from "@/lib/flow/deal-view";
 
 /** The §4.15 rows, plus the common ones (rate limit, anything else). */
-export type DemoErrorKind = "unauthorized" | "deadline" | "already" | "limit" | "address" | "other" | "network" | "rateLimited" | "generic";
+export type DemoErrorKind =
+  | "unauthorized" | "deadline" | "already" | "limit" | "paid" | "address" | "other" | "network" | "rateLimited" | "generic";
+
+/** The 409 rows: the page refetched before the line shows. */
+const STALE_KINDS: ReadonlySet<DemoErrorKind> = new Set(["deadline", "already", "limit", "paid", "other"]);
 
 export interface DemoError {
   kind: DemoErrorKind;
@@ -62,6 +69,7 @@ export function demoErrorOf(error: unknown, action: DemoAction): DemoError {
     if (/deadline[^.]*has passed/i.test(message)) return { kind: "deadline", message };
     if (/already accepted/i.test(message)) return { kind: "already", message };
     if (/at its limit/i.test(message)) return { kind: "limit", message };
+    if (/already paid/i.test(message)) return { kind: "paid", message };
     return { kind: "other", message };
   }
   if ((status === 400 || code === "invalid") && action === "accept") return { kind: "address", message };
@@ -90,6 +98,15 @@ export interface DemoActionsProps {
   network?: Network;
   /** A 401: this side belongs to a Telegram account. */
   onUnauthorized?: () => void;
+  /** A 409: the page refetched; keep this card (`keep`) a moment so its line can be read. */
+  onStale?: () => void;
+  /** Render the card even when `actions` is empty (its last line is still showing). */
+  keep?: boolean;
+  /**
+   * The deal's status. A 409 line belongs to the state the page refreshed into: once the status moves on again and
+   * the card has buttons, the line goes (it would describe a step that is long gone). Left out: the line stays.
+   */
+  status?: string;
   /** The card's title level; the deal page's state card title is an h2. */
   headingAs?: "h2" | "h3";
   /** Preview routes only: start with an address typed in, the address check failed, or an answer already shown. */
@@ -97,15 +114,16 @@ export interface DemoActionsProps {
   className?: string;
 }
 
-export function DemoActions({ demo = true, actions, ...rest }: DemoActionsProps) {
-  if (!demo || actions.length === 0) return null;
+export function DemoActions({ demo = true, actions, keep = false, ...rest }: DemoActionsProps) {
+  if (!demo || (actions.length === 0 && !keep)) return null;
   return <DemoCard actions={actions} {...rest} />;
 }
 
 /** Thrown inside the accept action when the address check fails; never reaches the server. */
 const CLIENT_INVALID = Symbol("address-invalid");
 
-type Shown = DemoError & { action: DemoAction };
+/** `at`: the deal status the page refreshed into when a 409 line first showed (set on that render). */
+type Shown = DemoError & { action: DemoAction; at?: string };
 
 function DemoCard({
   actions,
@@ -113,10 +131,12 @@ function DemoCard({
   onAction,
   network: networkProp,
   onUnauthorized,
+  onStale,
+  status,
   headingAs: Heading = "h2",
   preview,
   className,
-}: Omit<DemoActionsProps, "demo">) {
+}: Omit<DemoActionsProps, "demo" | "keep">) {
   const t = useT(dealBot);
   const tc = useT(common);
   const net = useNetwork();
@@ -130,6 +150,12 @@ function DemoCard({
     preview?.error ? { action: preview.error.action, ...demoErrorOf(preview.error.error, preview.error.action) } : null,
   );
   const locked = shown?.kind === "unauthorized";
+  // A 409 line: note the status it showed in (the refetch is in by then), and drop it once the deal has moved on and
+  // this card offers buttons again. Until then (no buttons) the page's hold decides how long the card stays.
+  if (shown && status !== undefined && STALE_KINDS.has(shown.kind)) {
+    if (shown.at === undefined) setShown({ ...shown, at: status });
+    else if (shown.at !== status && actions.length > 0) setShown(null);
+  }
 
   const ids = {
     title: `${id}-title`,
@@ -144,6 +170,7 @@ function DemoCard({
       case "deadline":
       case "already":
       case "limit":
+      case "paid":
       case "other":
         return t(`demo.error.${e.kind}`);
       case "address":
@@ -166,6 +193,7 @@ function DemoCard({
     const e = demoErrorOf(error, action);
     setShown({ action, ...e });
     if (e.kind === "unauthorized") onUnauthorized?.();
+    else if (STALE_KINDS.has(e.kind)) onStale?.();
   };
 
   const run = (action: DemoAction) => async () => {
@@ -296,7 +324,8 @@ function DemoCard({
       ),
     );
 
-  if (has("simulatePayment"))
+  // "Already paid": the other page's simulated payment is on its way; a second press would only repeat the 409.
+  if (has("simulatePayment") && shown?.kind !== "paid")
     buttons.push(
       cell(
         "simulatePayment",
@@ -336,10 +365,14 @@ function DemoCard({
   // A simulated step stands in for the wallet or Telegram, not for a bot button: the card says nothing real moves.
   const simulates = actions.every((a) => a === "simulatePayment" || a === "simulateTransfer");
 
-  // An answer for an action this card no longer offers (the page refreshed after a 409) sits at the bottom.
-  const orphan = shown && !locked && !actions.includes(shown.action) ? <AnswerLine id={ids.error}>{message(shown)}</AnswerLine> : null;
+  // An answer for an action this card no longer offers or shows (the page refreshed after a 409) sits at the bottom.
+  const orphan =
+    shown && !locked && (!actions.includes(shown.action) || shown.kind === "paid") ? <AnswerLine id={ids.error}>{message(shown)}</AnswerLine> : null;
 
-  const row = <div className="flex min-w-0 flex-col gap-3 min-[480px]:flex-row min-[480px]:flex-wrap min-[480px]:items-center">{buttons}</div>;
+  const row =
+    buttons.length > 0 ? (
+      <div className="flex min-w-0 flex-col gap-3 min-[480px]:flex-row min-[480px]:flex-wrap min-[480px]:items-center">{buttons}</div>
+    ) : null;
 
   return (
     <section
@@ -351,7 +384,7 @@ function DemoCard({
         <Heading id={ids.title} className="text-label">
           {t("demo.title")}
         </Heading>
-        {!locked && <p className="text-small">{t(simulates ? "demo.simulate.note" : "demo.line")}</p>}
+        {!locked && buttons.length > 0 && <p className="text-small">{t(simulates ? "demo.simulate.note" : "demo.line")}</p>}
       </div>
 
       {locked && shown ? (

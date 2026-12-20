@@ -7,8 +7,9 @@
 //
 // Facts behind the words (packages/core/src/deals.ts, read only; see lib/flow/deal-steps.ts):
 // - "Accepted" is due 2 h 30 min before the deadline: an offer nearer than that closes ("deadline too close to accept").
-// - "Received" comes by itself 48 hours after delivery (ESCROW_ACCEPT_WINDOW_SEC). A payout waits for 10
-//   confirmations of the deposit; once sent it is final at 1 confirmation.
+// - "Received" comes by itself 48 hours after delivery (ESCROW_ACCEPT_WINDOW_SEC). A payout waits for {confs}
+//   confirmations of the deposit (10, or 3 on the demo server: lib/flow/deal-view.ts spendConfsOf); once sent it is
+//   final at 1 confirmation.
 // - Notes the server writes are mapped to sentences (`notes.*`); the seller's own delivery note is shown as written.
 //
 // {date} is "20 Dec, 21:00" (Almaty, lib/flow/time.ts). {bot} is @atd_zcash_bot. Product names stay Latin in every
@@ -55,7 +56,7 @@ const en = {
     by: "by {date}",
     auto48: `auto 48${NB}h after delivery`,
     autoOn: "auto on {date}",
-    confs10: "after 10 confirmations",
+    confs: "after {confs} confirmations",
     final1: "final at 1 confirmation",
     choice: "release or refund",
   },
@@ -204,7 +205,7 @@ const ru: Strings<typeof en> = {
     by: "до {date}",
     auto48: `автоматически через 48${NB}ч после передачи`,
     autoOn: "автоматически {date}",
-    confs10: "после 10 подтверждений",
+    confs: "после {confs} подтверждений",
     final1: "окончательно после 1 подтверждения",
     choice: "выплата или возврат",
   },
@@ -350,7 +351,7 @@ const kk: Strings<typeof en> = {
     by: "{date} дейін",
     auto48: `тапсырудан 48${NB}сағаттан кейін автоматты түрде`,
     autoOn: "{date} автоматты түрде",
-    confs10: "10 растаудан кейін",
+    confs: "{confs} растаудан кейін",
     final1: "1 растаудан кейін түпкілікті",
     choice: "төлеу немесе қайтару",
   },

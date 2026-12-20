@@ -9,7 +9,7 @@ import { RotateCcw, Wallet } from "lucide-react";
 import { useLang, useT } from "@/lib/i18n";
 import { esepPublic } from "@/lib/i18n/esep-public";
 import { usePoll } from "@/lib/use-poll";
-import { formatDateTime, formatZec } from "@/lib/format";
+import { formatZec } from "@/lib/format";
 import { PublicShell } from "@/components/shell/public-shell";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { QrCode } from "@/components/primitives/qr-code";
@@ -20,43 +20,83 @@ import { ErrorCard, PageSkeleton } from "@/components/primitives/page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { esepApi, type ReportOrderDTO, type ReportStatus } from "./api";
+import { esepDateTime } from "./dates";
 import { PayloadPanel, ReportView } from "./report-view";
 
 /** Statuses that can still change by themselves: the page polls every 3 s while one shows. */
 const LIVE: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial", "paid", "running"]);
 const PAYING: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial"]);
 
-export function OrderPage({ token }: { token: string }) {
+/**
+ * `missing`: the route already asked the API server-side and got its 404 (app/(public)/esep/r/[token]/page.tsx), so
+ * the browser never requests the token (no 404 in the console) and the dead-end card shows at once.
+ */
+export function OrderPage({ token, missing = false }: { token: string; missing?: boolean }) {
+  return missing ? <NotFoundCard /> : <LiveOrder token={token} />;
+}
+
+/** The loading state, in the report page's own shell and width, so the header doesn't jump when the order arrives. */
+export function OrderSkeleton() {
+  return (
+    <PublicShell width="read">
+      <PageSkeleton variant="read" className="pt-0" />
+    </PublicShell>
+  );
+}
+
+function NotFoundCard() {
+  const t = useT(esepPublic);
+  return <DeadEnd title={t("order.notFound.title")} body={t("order.notFound.body")} />;
+}
+
+/** A link that leads nowhere (or a server that doesn't answer) still has the site around it and a way on. */
+function DeadEnd({ title, body, retry }: { title: string; body: string; retry?: () => void }) {
+  const t = useT(esepPublic);
+  return (
+    <PublicShell width="read">
+      <ErrorCard
+        className="pt-6"
+        title={title}
+        body={body}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {retry && <Button variant="outline" onClick={retry}><RotateCcw aria-hidden /> {t("order.loadFailed.retry")}</Button>}
+            <Button asChild variant={retry ? "ghost" : "primary"}><Link href="/esep">{t("order.newReport")}</Link></Button>
+            <Button asChild variant="ghost"><Link href="/">{t("order.home")}</Link></Button>
+          </div>
+        }
+      />
+    </PublicShell>
+  );
+}
+
+function LiveOrder({ token }: { token: string }) {
   const t = useT(esepPublic);
   const { lang } = useLang();
   const load = useCallback(() => esepApi.getOrder(token), [token]);
   const { data: o, error, loading, refresh } = usePoll(load, (d) => LIVE.has(d.status));
 
-  if (loading && !o) return <PageSkeleton />;
+  if (loading && !o) return <OrderSkeleton />;
   if (!o) {
-    return error?.code === "not_found" ? (
-      <ErrorCard title={t("order.notFound.title")} body={t("order.notFound.body")} />
-    ) : (
-      <ErrorCard
-        title={t("order.loadFailed.title")}
-        body={error?.message ?? ""}
-        action={<Button variant="outline" onClick={() => void refresh()} className="justify-self-center"><RotateCcw aria-hidden /> {t("order.loadFailed.retry")}</Button>}
-      />
+    // The server's own message is English ("Something went wrong"): the body is the page's words.
+    return error?.code === "not_found" ? <NotFoundCard /> : (
+      <DeadEnd title={t("order.loadFailed.title")} body={t("order.loadFailed.body")} retry={() => void refresh()} />
     );
   }
 
   const unit = o.testnet ? "TAZ" : "ZEC";
   const step = PAYING.has(o.status) ? 0 : o.status === "paid" ? 1 : o.status === "running" ? 2 : 3;
   return (
-    <PublicShell flags={o} width="read" right={<Pill>{o.testnet ? "Testnet" : "Mainnet"}</Pill>}>
-      <div className="grid gap-4">
-        <header className="grid gap-1.5">
-          <p className="eyebrow">{t("upload.eyebrow")}</p>
+    <PublicShell flags={o} width="read" right={<Pill>{t(o.testnet ? "order.network.testnet" : "order.network.mainnet")}</Pill>}>
+      {/* grid-cols-1 is minmax(0, 1fr): without it the track grows to the payload's longest JSON line (wider than a phone). */}
+      <div className="grid grid-cols-1 gap-4">
+        <header className="grid gap-1.5 print:text-black">
+          <p className="eyebrow print:text-neutral-700">{t("upload.eyebrow")}</p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="font-serif text-[34px] leading-none">{t("order.title", { n: o.number })}</h1>
-            <Pill>{t(`order.status.${o.status}`)}</Pill>
+            <Pill className="print:border-neutral-400 print:text-neutral-700">{t(`order.status.${o.status}`)}</Pill>
           </div>
-          <p className="text-sm text-ink-2">
+          <p className="text-sm text-ink-2 print:text-neutral-700">
             {t("order.period", { from: o.period.from, to: o.period.to })} · {t(`upload.regimes.${o.regime}`)}
             {o.rowsZec !== null && <> · {t("order.rows", { n: o.rows, zec: formatZec(o.rowsZec, { unit }) })}</>}
           </p>
@@ -66,7 +106,8 @@ export function OrderPage({ token }: { token: string }) {
           <Stepper className="no-print" steps={[t("order.steps.pay"), t("order.steps.confirm"), t("order.steps.write"), t("order.steps.ready")]} current={step} done={o.status === "done"} />
         )}
 
-        {o.pay && <PayPanel order={o} unit={unit} />}
+        {/* Once the payment is in the mempool the pay details would only invite a second payment (as the pass page's SeenCard). */}
+        {o.pay && o.status !== "seen" && <PayPanel order={o} unit={unit} />}
         {PAYING.has(o.status) && <PaymentStatus order={o} unit={unit} />}
         {PAYING.has(o.status) && <DemoControls token={token} order={o} refresh={refresh} />}
 
@@ -80,7 +121,13 @@ export function OrderPage({ token }: { token: string }) {
             </p>
           </GlassCard>
         )}
-        {o.status === "failed" && <Notice title={t("order.failed.title")} body={t("order.failed.body", { n: o.number, date: formatDateTime(o.deleteAt, lang) })} />}
+        {/* Deleted: the rows are gone (not run within 24 h, REPORT_NOT_RUN), so no retry is possible, only the refund. */}
+        {o.status === "failed" && (
+          <Notice
+            title={t("order.failed.title")}
+            body={o.deleted ? t("order.failed.refund", { n: o.number }) : t("order.failed.body", { n: o.number, date: esepDateTime(o.deleteAt, lang) })}
+          />
+        )}
         {o.status === "expired" && (
           <Notice
             title={t("order.expired.title")}
@@ -90,7 +137,7 @@ export function OrderPage({ token }: { token: string }) {
         {o.status === "done" && o.deleted && <Notice title={t("order.deleted.title")} body={t("order.deleted.body", { days: o.keepDays })} />}
 
         {o.status === "done" && o.report && <ReportView order={o} report={o.report} />}
-        {!o.deleted && o.status !== "expired" && <PayloadPanel payload={o.payload} />}
+        {!o.deleted && o.status !== "expired" && <PayloadPanel payload={o.payload} status={o.status} />}
 
         <div className="no-print grid gap-1 text-xs text-ink-3">
           <p>{t("upload.draft")}</p>
@@ -149,7 +196,7 @@ function PaymentStatus({ order, unit }: { order: ReportOrderDTO; unit: "TAZ" | "
         <StatusDot tone={order.status === "partial" ? "warn" : "live"} />
         {text}
       </p>
-      <p className="text-xs text-ink-3">{t("order.pay.closes", { date: formatDateTime(order.deleteAt, lang) })}</p>
+      <p className="text-xs text-ink-3">{t("order.pay.closes", { date: esepDateTime(order.deleteAt, lang) })}</p>
     </GlassCard>
   );
 }

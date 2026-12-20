@@ -65,7 +65,7 @@ export interface DealView {
   payZec: string | null;
   /** price − payZec, exact in zatoshi, when payZec is below the price (partly paid). */
   paidZec: string | null;
-  /** 10 − spendableInBlocks, 0..10, while Kepil holds the deposit and the server gives the count. */
+  /** spendConfs − spendableInBlocks (spendConfsOf: 10, or 3 on the demo server), while Kepil holds the deposit and the server gives the count. */
   confs: number | null;
   /** Note of the latest "delivered" event. */
   deliveredNote: string | null;
@@ -87,6 +87,15 @@ export interface DealView {
 
 /** Deposit confirmations before Kepil can pay out (docs/how-it-works.md: a deal pays out after 10 confirmations). */
 export const SPEND_CONFS = 10;
+/**
+ * The demo server with its in-memory wallet waits 3 instead (apps/server/src/demo.ts tuneDemo: min(ESCROW_SPEND_CONFS,
+ * 3)), so a deal releases in about 15 s on camera. Demo mode never runs with a real wallet (its simulate routes need
+ * the in-memory one), so `deal.demo` tells the two apart.
+ */
+export const DEMO_SPEND_CONFS = 3;
+
+/** The deposit confirmations this deal's payout waits for: 3 on the demo server, 10 otherwise. The DTO doesn't carry it. */
+export const spendConfsOf = (deal: { demo?: boolean }): number => (deal.demo === true ? DEMO_SPEND_CONFS : SPEND_CONFS);
 /** §4.5: "Pay by" turns attention under 10 minutes. */
 export const PAY_BY_SOON_MS = 10 * 60_000;
 /** §4.7: the auto-release clock turns text-1 under 2 hours. */
@@ -248,7 +257,8 @@ export function deriveDeal(deal: DealDTO, prev: Pick<DealMemory, "last"> | null,
 
   // ---- deposit confirmations, only while Kepil holds it (the server sends the count only then).
   const n = deal.spendableInBlocks;
-  const confs = state === "held" && typeof n === "number" && Number.isFinite(n) ? Math.min(SPEND_CONFS, Math.max(0, SPEND_CONFS - n)) : null;
+  const need = spendConfsOf(deal);
+  const confs = state === "held" && typeof n === "number" && Number.isFinite(n) ? Math.min(need, Math.max(0, need - n)) : null;
 
   // ---- clocks
   const payLeft = status === "awaiting_payment" ? msUntil(deal.payBy, now) : null;

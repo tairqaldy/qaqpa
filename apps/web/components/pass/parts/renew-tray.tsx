@@ -17,6 +17,9 @@
 //            (onOpenChange(false)) with the `tray` motion. Latched until the next opening.
 //   paused   a quote answered 409 (PLAN_PAUSED, `paused`): the channel no longer sells passes. The pay body gives
 //            way to that one line (PausedNotice), with no period control, no skeleton and no retry.
+// Demo mode (`onSimulate`, the server's in-memory wallet): under the pay body, once a quote is on screen, the Demo
+// controls card ("Simulate payment", DemoPay `renewal`) pays the tray's quote, so a renewal can be shown without a
+// wallet; the seen and done phases follow from the page's polling as for a real payment.
 // Footer, in pay and seen: the WatchLine (waiting with the block height, seen with the ring, or offline), pinned
 // under the scrolling body (§3.12 item 3). The data shell keeps polling while the tray is open and for 15 min
 // after it closes; that, the page's date roll and the gate moment (§3.12 item 5) are the screen's, not the tray's.
@@ -41,6 +44,7 @@ import { useT } from "@/lib/i18n";
 import { passInfo } from "@/lib/i18n/flow/pass-info";
 import { passPay } from "@/lib/i18n/flow/pass-pay";
 import { cn } from "@/lib/utils";
+import { DemoPay } from "./demo-pay";
 import { PausedNotice } from "./notices";
 import { SeenCard } from "./seen-card";
 
@@ -78,6 +82,11 @@ export interface RenewTrayProps {
   accessOpen?: boolean;
   /** A quote answered 409 (PLAN_PAUSED): the pay body is the "no longer sells passes" line instead. */
   paused?: boolean;
+  /**
+   * Demo mode only: post a simulated payment of the current quote and read the pass again (the pass page's
+   * onSimulate). Shows the Demo controls under the pay body.
+   */
+  onSimulate?: (fraction: number) => Promise<void>;
 }
 
 type Phase = "pay" | "seen" | "done" | "paused";
@@ -113,6 +122,7 @@ export function RenewTray({
   now,
   accessOpen = false,
   paused = false,
+  onSimulate,
 }: RenewTrayProps) {
   const t = useT(passInfo);
   const tp = useT(passPay);
@@ -265,6 +275,7 @@ export function RenewTray({
               <Delayed show={quote === null} ready={payBody}>
                 <PaySkeleton label={t("renew.loading")} />
               </Delayed>
+              {onSimulate && quote && <DemoPay renewal disabled={quoting} onSimulate={onSimulate} className="mt-6" />}
             </motion.div>
           )}
           {phase === "paused" && (

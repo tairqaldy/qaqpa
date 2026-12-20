@@ -237,9 +237,9 @@ export async function health(ctx: Ctx): Promise<HealthDTO> {
     try {
       const spendable = await ctx.escrow.spendableZat();
       // ok: the wallet covers every deal it could pay out now. openDealsZec stays the total held for open deals.
-      escrow = { ok: spendable >= owed, spendableZec: zatToZec(spendable), openDealsZec: zatToZec(open) };
+      escrow = { ok: spendable >= owed, spendableZec: zatToZec(spendable), openDealsZec: zatToZec(open), simulated: ctx.escrow.simulated };
     } catch {
-      escrow = { ok: false, spendableZec: "0", openDealsZec: zatToZec(open) };
+      escrow = { ok: false, spendableZec: "0", openDealsZec: zatToZec(open), simulated: ctx.escrow.simulated };
     }
   }
 
@@ -250,8 +250,8 @@ export async function health(ctx: Ctx): Promise<HealthDTO> {
   return {
     testnet: ctx.cfg.NETWORK === "testnet", demo: ctx.cfg.DEMO_MODE,
     network: ctx.cfg.NETWORK,
-    zecd: { ok: height !== null, height, lag },
+    zecd: { ok: height !== null, height, lag, simulated: ctx.watch.simulated },
     escrow,
-    overpay: { ok: overpayOk, creditCents: credit },
+    overpay: { ok: overpayOk, creditCents: credit, simulated: ctx.ai.simulated },
   };
 }

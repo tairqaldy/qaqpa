@@ -35,6 +35,9 @@
 //             body, button (then focus) and facts at 200 / 320 / 520 / 640. When it ends, markGatePlayed().
 //             A renewal from grace or expired plays the coin's part only. Reduced: the open-gate still, one
 //             150 ms crossfade, focus still moves.
+//   in view  a pay or partial card that turns seen or You're in while the state card is off screen (a reader who
+//             scrolled down to "Simulate payment", or to the questions) scrolls the screen's top back into view
+//             (smooth; reduced motion: at once), so the fold, the coin and the moment play where they are seen.
 // One live canvas at most (D4): the chrome gate coin. Expired and the done face show the closed still.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, ViewTransition, type ReactNode } from "react";
@@ -70,6 +73,7 @@ import { PassFacts } from "./parts/pass-facts";
 import { PayCard } from "./parts/pay-card";
 import { LateRateNote, Payments } from "./parts/payments";
 import { RenewTray } from "./parts/renew-tray";
+import { headerBottom, scrollUnderHeader } from "./parts/scroll";
 import { SeenCard } from "./parts/seen-card";
 import { WhatHappened } from "./parts/what-happened";
 import { YoureIn } from "./parts/youre-in";
@@ -95,6 +99,8 @@ export const RENEW_WATCH_MS = 15 * 60_000;
  * line shows it so someone without a testnet wallet can still open a real shielded payment in the explorer.
  */
 const LIVE_PASS_TXID = "67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30";
+/** The state card counts as seen when its top shows with this much of the window under it (the "in view" motion). */
+const IN_VIEW_ROOM = 200;
 /** Coin box (§3.3): 88 px on phones, 112 from 768. */
 const COIN_BOX = "size-[88px] md:size-[112px]";
 /**
@@ -346,6 +352,26 @@ export function PassScreen({
   if (cards.current !== view.card) setCards({ ...cards, current: view.card, changed: true });
   const morphIn = from !== null && cards.first === "pay";
 
+  // A pay or partial card on a paused plan: the paused line in its place (see "paused" above).
+  const payPaused = paused && FOLDS.has(view.card);
+  const card: ScreenCard = payPaused ? "paused" : view.card;
+
+  // ---- the moment in view: money that lands while the state card is off screen brings the screen's top back
+  const rootRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const shownCard = useRef<ScreenCard>(card);
+  useEffect(() => {
+    const was = shownCard.current;
+    shownCard.current = card;
+    if (was === card || renewOpen || !(card === "seen" || card === "in") || !(FOLDS.has(was) || was === "seen")) return;
+    const box = cardRef.current?.getBoundingClientRect();
+    const root = rootRef.current?.getBoundingClientRect();
+    if (!box || !root) return;
+    // Its top under the sticky header with room below it: the reader is already looking at it.
+    if (box.top >= headerBottom() && box.top <= window.innerHeight - IN_VIEW_ROOM) return;
+    return scrollUnderHeader(root.top, reduced);
+  }, [card, renewOpen, reduced]);
+
   if (deleted) {
     return (
       <div data-screen="pass" data-deleted="" className={cn("grid min-w-0 pt-1 pb-10 md:px-2 md:pt-7", className)}>
@@ -357,9 +383,6 @@ export function PassScreen({
 
   const coinState: PassCoin = view.coin;
   const after = view.card === "in" || view.card === "member";
-  // A pay or partial card on a paused plan: the paused line in its place (see "paused" above).
-  const payPaused = paused && FOLDS.has(view.card);
-  const card: ScreenCard = payPaused ? "paused" : view.card;
   const moneyMoving = view.key === "seen" || view.pending0;
   const showWatch = view.poll && !renewOpen && (!payPaused || moneyMoving);
   // The seen card draws its own 0-of-1 ring, so under it the line keeps watching the chain (the block number rolls
@@ -368,7 +391,11 @@ export function PassScreen({
   // §3.5: while money is on the network the line says so ("Seen on the network · 0 of 1 block, about 1 min"), under
   // the seen card too; otherwise it watches the chain and rolls the block number.
   const watchState = offline ? "offline" : view.key === "seen" || view.pending0 ? "seen" : "waiting";
-  const demoPay = (demo ?? pass.demo === true) && onSimulate !== undefined && PAYABLE.has(pass.status) && !payPaused;
+  // Demo mode: the Telegram buttons can't open the in-process fake bot, and the page can pay from the demo wallet.
+  const demoServer = demo ?? pass.demo === true;
+  const simulate = demoServer ? onSimulate : undefined;
+  // Hidden while money is on the network too (a payment seen at 0 confirmations): another one would only overpay.
+  const demoPay = simulate !== undefined && PAYABLE.has(pass.status) && !payPaused && !moneyMoving;
   const accessOpen = pass.status === "active" || pass.status === "grace";
   const transparentPaid = accessOpen && pass.payments.some((p) => p.transparent === true);
   const noWallet = pass.testnet && card === "pay";
@@ -376,6 +403,7 @@ export function PassScreen({
   return (
     <LayoutGroup id="pass-screen">
       <div
+        ref={rootRef}
         data-screen="pass"
         data-key={view.key}
         data-card={card}
@@ -392,7 +420,7 @@ export function PassScreen({
           </Rise>
         )}
 
-        <Rise delay={STAGGER_S} reduced={reduced} skip={morphIn} className={cn("relative grid min-w-0", fromStart ? "mt-4" : "mt-6")}>
+        <Rise ref={cardRef} delay={STAGGER_S} reduced={reduced} skip={morphIn} className={cn("relative grid min-w-0", fromStart ? "mt-4" : "mt-6")}>
           <AnimatePresence mode="popLayout" initial={false}>
             <CardFrame key={card} card={card} reduced={reduced}>
               <StateCard
@@ -410,6 +438,7 @@ export function PassScreen({
                 renewPaused={paused && renewSettled ? (renewClosedAt !== null ? "focus" : "line") : null}
                 pausedFocus={pausedFocus}
                 onMomentEnd={endMoment}
+                demo={demoServer}
               />
             </CardFrame>
           </AnimatePresence>
@@ -425,7 +454,7 @@ export function PassScreen({
             <TransparentNotice />
           </Collapse>
           <Collapse show={demoPay} gap="pt-4" reduced={reduced} slot="demo">
-            <DemoPay pass={pass} onSimulate={onSimulate} underpay={demoUnderpay} />
+            <DemoPay pass={pass} onSimulate={simulate} underpay={demoUnderpay} />
           </Collapse>
           <Collapse show={showWatch} gap="pt-4" reduced={reduced} slot="watch">
             <WatchLine state={watchState} height={height} confirmations={watchState === "seen" ? { have: 0, need: 1 } : undefined} poll={pollHealth} />
@@ -478,6 +507,7 @@ export function PassScreen({
             now={now}
             accessOpen={accessOpen}
             paused={paused}
+            onSimulate={simulate}
           />
         )}
       </div>
@@ -669,6 +699,7 @@ function StateCard({
   renewPaused,
   pausedFocus,
   onMomentEnd,
+  demo,
 }: {
   card: ScreenCard;
   /** This card replaces another on this page view: it plays its entry (read at mount by the seen card). */
@@ -687,6 +718,8 @@ function StateCard({
   /** The keyboard was in this card when the paused answer came: the line in its place takes it. */
   pausedFocus: boolean;
   onMomentEnd: () => void;
+  /** Demo mode: the Telegram buttons open the Mini App on sample data (the bot is the in-process fake). */
+  demo: boolean;
 }) {
   switch (card) {
     case "paused":
@@ -722,12 +755,13 @@ function StateCard({
           play={playing}
           now={now}
           onMomentEnd={onMomentEnd}
+          demo={demo}
         />
       );
     case "member":
     case "grace":
     case "expired":
-      return <MemberCard card={card} pass={pass} onRenew={onRenew} paused={renewPaused} now={now} chip={false} bound={heldByTelegram(pass)} />;
+      return <MemberCard card={card} pass={pass} onRenew={onRenew} paused={renewPaused} now={now} chip={false} bound={heldByTelegram(pass)} demo={demo} />;
   }
 }
 
@@ -834,15 +868,18 @@ function Rise({
   skip = false,
   className,
   children,
+  ref,
 }: {
   delay?: number;
   reduced: boolean;
   skip?: boolean;
   className?: string;
   children: ReactNode;
+  ref?: React.Ref<HTMLDivElement>;
 }) {
   return (
     <motion.div
+      ref={ref}
       className={className}
       initial={skip ? false : reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}

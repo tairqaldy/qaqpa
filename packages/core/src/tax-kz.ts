@@ -91,3 +91,42 @@ export function computeTax(regime: RegimeId, incomeTiyn: number, input: TaxInput
   if (input.testnet) flags.push("testnet_valuation");
   return { baseTiyn: incomeTiyn, taxTiyn, rateBps, flags };
 }
+
+type FlagLang = "ru" | "en" | "kk";
+
+/** A tenge amount the way the web shows it: "2 121 273,59 ₸", thin no-break spaces between digit groups and a
+ * no-break space before "₸"; whole tenge without ",00". The Esep number check reads this form (esep.ts AMOUNT_RE). */
+export function formatKztText(kzt: number): string {
+  const [int, frac] = (Number.isInteger(kzt) ? String(Math.abs(kzt)) : Math.abs(kzt).toFixed(2)).split(".");
+  return `${kzt < 0 ? "−" : ""}${int!.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F")}${frac ? "," + frac : ""}\u00A0₸`;
+}
+
+/** What a flag means, in plain words, for reports written by code (FakeOverpay, the fallback report): never the raw
+ * flag id. `monthlyLimitKzt` is the payload's regime.monthly_limit_kzt, so the one amount written is in the payload. */
+export function flagText(flag: string, lang: FlagLang, monthlyLimitKzt: number | null = null): string {
+  const lim = monthlyLimitKzt !== null && Number.isFinite(monthlyLimitKzt) ? formatKztText(monthlyLimitKzt) : null;
+  switch (flag) {
+    case "self_employed_limit_exceeded":
+      return {
+        en: `Income is above the self-employed limit${lim ? ` of ${lim} a month` : " for a month"}: check with your accountant whether you need to register as a sole proprietor.`,
+        ru: `Доход выше месячного лимита для самозанятых${lim ? ` (${lim} в месяц)` : ""}: уточните у бухгалтера, нужно ли регистрировать ИП.`,
+        kk: `Табыс өзін-өзі жұмыспен қамтығандардың айлық шегінен${lim ? ` (айына ${lim})` : ""} асып кетті: ЖК ретінде тіркелу керек пе, бухгалтермен ақылдасыңыз.`,
+      }[lang];
+    case "ip910_limit_exceeded":
+      return {
+        en: "Income is above the yearly limit for the simplified declaration (form 910): check with your accountant which regime you need.",
+        ru: "Доход выше годового лимита для упрощённой декларации (форма 910): уточните у бухгалтера, какой режим вам нужен.",
+        kk: "Табыс оңайлатылған декларацияның (910 нысаны) жылдық шегінен асып кетті: қай режим керек екенін бухгалтермен ақылдасыңыз.",
+      }[lang];
+    case "stale_rate":
+      return {
+        en: "Some payments had no exchange rate for their day, so an earlier rate was used: check those amounts with your accountant.",
+        ru: "Для некоторых платежей не было курса за их день, поэтому взят более ранний курс: сверьте эти суммы с бухгалтером.",
+        kk: "Кейбір төлемдерге сол күнгі бағам болмады, сондықтан ертеректегі бағам алынды: бұл сомаларды бухгалтермен салыстырыңыз.",
+      }[lang];
+    case "testnet_valuation":
+      return { en: "Testnet: tenge values are illustrative.", ru: "Тестовая сеть: суммы в тенге условные.", kk: "Тест желісі: теңге сомалары шартты." }[lang];
+    default:
+      return { en: "Check this with your accountant.", ru: "Уточните это у бухгалтера.", kk: "Мұны бухгалтермен нақтылаңыз." }[lang];
+  }
+}

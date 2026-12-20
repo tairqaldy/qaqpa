@@ -25,8 +25,10 @@
 // - payBy: the pay window after acceptance. deliverBy: the deadline to deliver or hand over.
 // - acceptBy: set when the seller marks a service delivered, ESCROW_ACCEPT_WINDOW_SEC (48 h) later the deal counts as
 //   received ("auto_accepted").
-// - A payout waits until the deposit has ESCROW_SPEND_CONFS (10) confirmations; once sent it counts as final at 1
-//   confirmation (the payout row turns "confirmed" and the deal "released" or "refunded").
+// - A payout waits until the deposit has ESCROW_SPEND_CONFS (10; 3 on the demo server) confirmations; once sent it
+//   counts as final at 1 confirmation (the payout row turns "confirmed" and the deal "released" or "refunded").
+//   `spendableInBlocks` 0 means the deposit has them already: the payout goes out now, so only its 1 confirmation is
+//   left and the due text says "final at 1 confirmation" rather than another wait for the deposit.
 // - Event notes the server writes: owner_checked "new owner: buyer" / "simulated"; cancelled "deadline passed" /
 //   "deadline too close to accept"; expired "too small to send"; disputed: the bot's hand-over notes and the two
 //   refund checks. A "delivered" note is the seller's own words and is never mapped.
@@ -152,7 +154,7 @@ export type DealDue =
   | { kind: "by"; at: string }
   | { kind: "auto48" }
   | { kind: "autoOn"; at: string }
-  | { kind: "confs10" }
+  | { kind: "confs" }
   | { kind: "final1" }
   | { kind: "choice" };
 
@@ -205,7 +207,8 @@ const TRANSFER_STEPS: readonly DealStepKey[] = ["accepted", "paid", "handedOver"
 
 export const futureStepsOfKind = (kind: DealKind): readonly DealStepKey[] => (kind === "service" ? SERVICE_STEPS : TRANSFER_STEPS);
 
-export type DealStepsInput = Pick<DealDTO, "role" | "status" | "terms" | "timeline" | "payTo" | "price" | "funded" | "payout" | "payBy" | "acceptBy" | "myAddress">;
+export type DealStepsInput = Pick<DealDTO, "role" | "status" | "terms" | "timeline" | "payTo" | "price" | "funded" | "payout" | "payBy" | "acceptBy" | "myAddress"> &
+  Partial<Pick<DealDTO, "spendableInBlocks">>;
 
 /** The time an offer stops being acceptable: deliverBy minus OFFER_CLOSE_LEAD_MS (ISO), or null for a bad date. */
 export function offerClosesAt(deliverBy: string): string | null {
@@ -227,6 +230,11 @@ function payoutOut(deal: DealStepsInput, kind: "release" | "refund"): boolean {
   return deal.timeline.some((e) => e.type === sent);
 }
 
+/** The payout's due text: final at 1 confirmation once it is out or the deposit is already deep enough to spend. */
+function payoutDue(deal: DealStepsInput, kind: "release" | "refund"): DealDue {
+  return payoutOut(deal, kind) || deal.spendableInBlocks === 0 ? { kind: "final1" } : { kind: "confs" };
+}
+
 function dueOf(deal: DealStepsInput, key: DealStepKey): DealDue | null {
   switch (key) {
     case "accepted": {
@@ -241,9 +249,9 @@ function dueOf(deal: DealStepsInput, key: DealStepKey): DealDue | null {
     case "received":
       return deal.status === "delivered" && deal.acceptBy ? { kind: "autoOn", at: deal.acceptBy } : { kind: "auto48" };
     case "released":
-      return payoutOut(deal, "release") ? { kind: "final1" } : { kind: "confs10" };
+      return payoutDue(deal, "release");
     case "refunded":
-      return payoutOut(deal, "refund") ? { kind: "final1" } : { kind: "confs10" };
+      return payoutDue(deal, "refund");
     case "operator":
       return { kind: "choice" };
   }

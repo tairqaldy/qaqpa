@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { RotateCw, Send } from "lucide-react";
-import { BOT_URL } from "@/components/content/links";
+import { BOT_HANDLE, BOT_URL } from "@/components/content/links";
 import { DigitRoll } from "@/components/primitives/digit-roll";
 import { RelativeClock } from "@/components/primitives/relative-clock";
 import { StatusChip } from "@/components/primitives/status-chip";
@@ -14,6 +14,7 @@ import { useT } from "@/lib/i18n";
 import { fillTemplate, passStatus } from "@/lib/i18n/flow/pass-status";
 import { cn } from "@/lib/utils";
 import { PausedNotice } from "./notices";
+import { DEMO_TELEGRAM_URL } from "./youre-in";
 
 export type MemberCardKind = "member" | "grace" | "expired";
 
@@ -30,7 +31,8 @@ export type MemberCardKind = "member" | "grace" | "expired";
  *   No canvas here: the screen shows the coin still.
  * `onRenew` opens the renew tray (§3.12). `paused`: a quote answered 409 (the channel no longer sells passes), so the
  * "no longer sells passes" line stands in Renew's place ("focus": it replaced Renew after the renew tray, and takes the
- * keyboard if Renew had it). Dates are Almaty time (lib/flow/time.ts); `now` freezes the clock.
+ * keyboard if Renew had it). Dates are Almaty time (lib/flow/time.ts); `now` freezes the clock. `demo`: "Open in
+ * Telegram" opens the Mini App on sample data, with the demo line under it (as YoureIn's DEMO_TELEGRAM_URL).
  */
 export function MemberCard({
   card,
@@ -40,6 +42,7 @@ export function MemberCard({
   now,
   chip = true,
   bound = false,
+  demo = false,
   headingAs: Heading = "h2",
   className,
 }: {
@@ -54,6 +57,8 @@ export function MemberCard({
   chip?: boolean;
   /** A Telegram account holds the pass (heldByTelegram); otherwise "Open in Telegram" says what the bot does first. */
   bound?: boolean;
+  /** The server runs in demo mode: its bot isn't on Telegram, so the button opens the Mini App on sample data. */
+  demo?: boolean;
   headingAs?: "h2" | "h3";
   className?: string;
 }) {
@@ -65,7 +70,7 @@ export function MemberCard({
   const end = pass.expiresAt;
   const until = accessUntil(pass);
   const date = (iso: string) => <span className="whitespace-nowrap tabular-nums">{clockDateTime(iso, t.lang, clockNow)}</span>;
-  const telegram = pass.telegramUrl ?? BOT_URL;
+  const telegram = demo ? DEMO_TELEGRAM_URL : (pass.telegramUrl ?? BOT_URL);
 
   const open = (variant: "primary" | "secondary") => (
     <Button asChild variant={variant} size="lg" className="w-full sm:w-auto">
@@ -132,7 +137,9 @@ export function MemberCard({
       {card === "expired" && paused ? null : <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">{actions}</div>}
       {paused && <PausedNotice takeFocus={paused === "focus" ? "ifLost" : undefined} className={card === "expired" ? "mt-6" : "mt-3"} />}
       {/* Where "Open in Telegram" shows and no account holds the pass yet: what the bot does when it opens. */}
-      {card !== "expired" && !bound && <p className="mt-3 prose-width text-small text-pretty">{t("in.joinedBot")}</p>}
+      {card !== "expired" && (demo || !bound) && (
+        <p className="mt-3 prose-width text-small text-pretty">{demo ? t("in.demo", { bot: BOT_HANDLE }) : t("in.joinedBot")}</p>
+      )}
     </section>
   );
 }

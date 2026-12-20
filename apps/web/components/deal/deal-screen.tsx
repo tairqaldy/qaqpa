@@ -69,6 +69,11 @@ const STAGGER_S = 0.04;
 /** §4.1: the poll that means money is moving; the WatchLine shows while it runs. */
 const MONEY_POLL_MS = 3_000;
 /**
+ * A demo action answered 409 (the deal moved on in another tab or page): the page has refetched, and the demo card
+ * stays this long with its line, even when the new state leaves it no button, so the line can be read.
+ */
+const DEMO_ANSWER_HOLD_MS = 6_000;
+/**
  * An offer lapses when its deadline no longer leaves 30 minutes to pay and 2 hours to hand over
  * (packages/core/src/deals.ts: MIN_PAY_WINDOW_SEC + HANDOVER_RESERVE_SEC; the sweep cancels it then).
  */
@@ -255,7 +260,16 @@ export function DealScreen({
     pollRef.current?.(view.pollMs);
   }, [view.pollMs]);
 
-  const demo = deal.demo === true && view.demoActions.length > 0;
+  // ---- a 409 line on the demo card: keep the card a moment, even when the refreshed deal leaves it no button
+  const [pinned, setPinned] = useState(0);
+  useEffect(() => {
+    if (!pinned) return;
+    const id = setTimeout(() => setPinned(0), DEMO_ANSWER_HOLD_MS);
+    return () => clearTimeout(id);
+  }, [pinned]);
+  const onStale = useCallback(() => setPinned((n) => n + 1), []);
+
+  const demo = deal.demo === true && (view.demoActions.length > 0 || pinned > 0);
   const seenLine = (view.card === "seen" || view.card === "seenSeller") && !offline;
   const showWatch = view.pollMs === MONEY_POLL_MS && view.card !== "payoutFailed";
 
@@ -308,6 +322,9 @@ export function DealScreen({
               network={deal.testnet ? "testnet" : "mainnet"}
               onAction={onAction}
               onUnauthorized={onUnauthorized}
+              onStale={onStale}
+              keep={pinned > 0}
+              status={deal.status}
               headingAs="h2"
             />
           </Collapse>
@@ -565,12 +582,17 @@ function Collapse({ show, gap, reduced, slot, children }: { show: boolean; gap: 
   );
 }
 
-/** §1.3 `rise` on page load: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. */
+/**
+ * §1.3 `rise` on page load: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. The initial values are the
+ * same on the server and the client (useReducedMotionConfig is null on the server, so a `reduced` branch here would
+ * render a different transform and fail hydration); under reduced motion, MotionConfig reducedMotion="user"
+ * (components/providers.tsx) skips the y move and only the fade runs.
+ */
 function Rise({ delay = 0, reduced, className, children }: { delay?: number; reduced: boolean; className?: string; children: ReactNode }) {
   return (
     <motion.div
       className={className}
-      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? REDUCED_S : ENTER_S, delay: reduced ? 0 : delay, ease: EASE }}
     >

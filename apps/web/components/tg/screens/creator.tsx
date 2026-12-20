@@ -85,7 +85,7 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy }: CreatorSc
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="grid min-w-0 gap-0.5">
                   <span className="truncate text-body text-ink">
-                    {r.passNumber !== null ? t("creator.pass", { n: r.passNumber }) : "—"}
+                    {r.passNumber !== null ? t("creator.pass", { n: r.passNumber }) : t("creator.esepReport")}
                     {r.plan && <span className="text-ink-2"> · {r.plan}</span>}
                   </span>
                   <span className="text-small text-ink-2">
@@ -131,7 +131,7 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy }: CreatorSc
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1.5 text-small text-ink-2 tabular-nums">
                     <Users aria-hidden className="size-3.5" />
-                    {t("creator.perPlan", { n: groupDigits(String(p.members)) })}
+                    {t(p.members === 1 ? "creator.perPlanOne" : "creator.perPlan", { n: groupDigits(String(p.members)) })}
                   </span>
                 </div>
                 {p.joinUrl ? (

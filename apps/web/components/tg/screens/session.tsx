@@ -28,16 +28,19 @@ function FullState({ icon: Icon, title, body, children }: { icon: LucideIcon; ti
 /**
  * 401 `expired` or `invalid` (and `missing` inside Telegram): only reopening from the bot helps. The main button
  * closes Qaqpa (since Bot API 7.0, opening the bot's chat keeps the Mini App open); "Open the bot" stays as text.
+ * Without `onClose` (a plain browser: no Telegram to close) "Open the bot" is the main button.
  */
-export function SessionScreen({ reason, onClose, onBot }: { reason: "expired" | "invalid"; onClose: () => void; onBot: () => void }) {
+export function SessionScreen({ reason, onClose, onBot }: { reason: "expired" | "invalid"; onClose?: () => void; onBot: () => void }) {
   const t = useT(tg);
   return (
     <div className="grid min-h-full content-center py-6">
       <FullState icon={KeyRound} title={t("states.signInTitle")} body={t(reason === "expired" ? "states.sessionOld" : "states.badSignIn")}>
-        <Button size="lg" className="w-full max-w-72" onClick={onClose}>
-          {t("states.close")}
-        </Button>
-        <Button variant="ghost" size="lg" className="w-full max-w-72" onClick={onBot}>
+        {onClose && (
+          <Button size="lg" className="w-full max-w-72" onClick={onClose}>
+            {t("states.close")}
+          </Button>
+        )}
+        <Button variant={onClose ? "ghost" : "primary"} size="lg" className="w-full max-w-72" onClick={onBot}>
           {t("home.notLinkedCta")}
         </Button>
       </FullState>

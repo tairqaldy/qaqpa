@@ -31,7 +31,7 @@
 // §7.2 table says gold, but the same table says "the same map as the deal page", and a gold Held chip beside the gold
 // Released one would break D3). At most one gold text per viewport: the Released chip; the vault coin is an image.
 
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Info, RotateCcw, Send } from "lucide-react";
 import { motion, useInView, type Transition } from "motion/react";
@@ -381,17 +381,16 @@ function StepRow({
   // The line below this dot: full once the next step is reached, drawing while this one is current in a run.
   const line = active > n ? 1 : 0;
   const variants: readonly Outcome[] = n >= 3 ? ["yes", "no"] : [outcome];
-  // Named by its title and, once reached, its chip; described by its body. A step not reached yet has no status to read.
-  const base = useId();
-  const id = (o: Outcome, part: "h" | "c" | "b") => `${base}${o}-${part}`;
+  // Named by its own words, as shown: the title, the chip once reached (a step not reached yet has no status to read; the
+  // chip waits invisible), then the body. No aria-labelledby/-describedby: the name is the visible text, so speech
+  // input and axe's label-content-name-mismatch agree. The other outcome's words in steps 3 and 4 are invisible, so
+  // they stay out of the name.
 
   return (
     <li>
       <button
         type="button"
         aria-current={current ? "step" : undefined}
-        aria-labelledby={reached ? `${id(outcome, "h")} ${id(outcome, "c")}` : id(outcome, "h")}
-        aria-describedby={id(outcome, "b")}
         onClick={() => onPick(n)}
         className={cn(
           "relative block min-h-22 w-full rounded-control py-3 pr-2 pl-11 text-left",
@@ -437,9 +436,8 @@ function StepRow({
                   on ? "visible opacity-100" : "invisible opacity-0",
                 )}
               >
-                <StepHead text={key} status={status} reached={reached} ids={[id(o, "h"), id(o, "c")]} />
+                <StepHead text={key} status={status} reached={reached} />
                 <span
-                  id={id(o, "b")}
                   lang={fallback(key)}
                   className={cn(
                     "text-small text-pretty transition-colors duration-(--dur-ui) ease-q",
@@ -461,18 +459,15 @@ function StepHead({
   text,
   status,
   reached,
-  ids: [hId, chipId],
 }: {
   text: TextKey;
   status: DealStatus;
   reached: boolean;
-  ids: [string, string];
 }) {
   const t = useT(kepil);
   return (
     <span className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
       <span
-        id={hId}
         className={cn(
           "text-body font-semibold transition-colors duration-(--dur-ui) ease-q",
           reached ? "text-ink" : "text-ink-3",
@@ -482,7 +477,6 @@ function StepHead({
       </span>
       {/* The chip waits in its slot (no shift) and rises in when the step is reached. */}
       <span
-        id={chipId}
         className={cn(
           "inline-flex transition-[opacity,translate,visibility] duration-(--dur-ui) ease-q",
           reached ? "visible translate-y-0 opacity-100" : "invisible translate-y-1 opacity-0 motion-reduce:translate-y-0",

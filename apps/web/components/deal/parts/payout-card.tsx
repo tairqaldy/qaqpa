@@ -4,7 +4,8 @@
 // Pure: props in, UI out. `view` comes from deriveDeal() (lib/flow/deal-view.ts); the card follows `view.card`:
 //
 //   received      verified, the payout not sent yet. "Received" (h2) · 8 · "Kepil pays {sellerGets} to the seller
-//                 once the deposit has 10 confirmations" (the seller reads "Kepil pays you …") · 8 · the W43 line
+//                 once the deposit has 10 confirmations" (3 on the demo server: spendConfsOf; the seller reads
+//                 "Kepil pays you …") · 8 · the W43 line
 //                 "Payouts wait until the deposit has 10 confirmations: about {n} more blocks" while the server
 //                 gives a count above 0. A payout that is already sent or confirmed adds the payout line below.
 //   payout        releasing or refunding. A title that says who Kepil is paying, the amount line (release: the
@@ -32,7 +33,7 @@ import { Money } from "@/components/primitives/money";
 import { LiveDot, StatusChip } from "@/components/primitives/status-chip";
 import { TxidChip } from "@/components/primitives/txid-chip";
 import type { DealDTO, DealRole } from "@/lib/dto";
-import type { DealView } from "@/lib/flow/deal-view";
+import { spendConfsOf, type DealView } from "@/lib/flow/deal-view";
 import { plural, useT, type TFunction } from "@/lib/i18n";
 import { dealFinal } from "@/lib/i18n/flow/deal-final";
 import { fillTemplate } from "@/lib/i18n/flow/pass-status";
@@ -43,7 +44,8 @@ const EASE = [0.2, 0.8, 0.2, 1] as const;
 export type PayoutCardView = Pick<DealView, "card" | "key" | "networkFeeZec">;
 
 export interface PayoutCardProps {
-  deal: Pick<DealDTO, "role" | "status" | "fee" | "sellerGets" | "funded" | "payout" | "spendableInBlocks" | "testnet">;
+  deal: Pick<DealDTO, "role" | "status" | "fee" | "sellerGets" | "funded" | "payout" | "spendableInBlocks" | "testnet"> &
+    Partial<Pick<DealDTO, "demo">>;
   view: PayoutCardView;
   /** Show the status chip at the top of the card (the head shows it on the deal page). */
   withChip?: boolean;
@@ -128,7 +130,8 @@ function ReceivedCard({ deal, view, withChip = false, headingAs, className }: Pa
   const t = useT(dealFinal);
   const n = blocksOf(deal.spendableInBlocks);
   const amount = <Money zec={deal.sellerGets.zec} size="inherit" />;
-  const body = t(deal.role === "seller" ? "received.bodySeller" : "received.bodyBuyer");
+  const confs = spendConfsOf(deal);
+  const body = t(deal.role === "seller" ? "received.bodySeller" : "received.bodyBuyer", { confs });
   const p = deal.payout;
   const showLine = p !== null && p.status !== "pending" && p.status !== "failed";
   return (
@@ -143,11 +146,11 @@ function ReceivedCard({ deal, view, withChip = false, headingAs, className }: Pa
       <p className="mt-2 prose-width text-body text-pretty text-ink-2">{fillTemplate(body, { amount })}</p>
       {n !== null && n > 0 && (
         <p data-slot="payout-blocks" className="mt-2 prose-width text-small text-pretty tabular-nums">
-          {t("received.blocks", { n, word: blockWord(t, n) })}
+          {t("received.blocks", { n, word: blockWord(t, n), confs })}
         </p>
       )}
       {showLine && (
-        <PayoutBlock kind={kindOf(deal)} status={p.status as LineStatus} blocks={n} txid={p.txid} testnet={deal.testnet} />
+        <PayoutBlock kind={kindOf(deal)} status={p.status as LineStatus} blocks={n} confs={confs} txid={p.txid} testnet={deal.testnet} />
       )}
     </Frame>
   );
@@ -191,7 +194,7 @@ function PayingCard({ deal, view, withChip = false, headingAs, className }: Payo
       <p data-slot="payout-amount" data-fee={kind === "refund" ? (view.networkFeeZec ?? "0") : undefined} className="mt-2 prose-width text-body text-pretty text-ink-2">
         {amountLine}
       </p>
-      <PayoutBlock kind={kind} status={status} blocks={n} txid={p?.txid ?? null} testnet={deal.testnet} />
+      <PayoutBlock kind={kind} status={status} blocks={n} confs={spendConfsOf(deal)} txid={p?.txid ?? null} testnet={deal.testnet} />
     </Frame>
   );
 }
@@ -201,32 +204,35 @@ function PayoutBlock({
   kind,
   status,
   blocks,
+  confs,
   txid,
   testnet,
 }: {
   kind: PayoutKind;
   status: LineStatus;
   blocks: number | null;
+  /** The deposit confirmations the payout waits for (spendConfsOf). */
+  confs: number;
   txid: string | null;
   testnet: boolean;
 }) {
   return (
     <div className="mt-5 grid min-w-0 gap-3 border-t border-stroke pt-4">
-      <PayoutLine kind={kind} status={status} blocks={blocks} />
+      <PayoutLine kind={kind} status={status} blocks={blocks} confs={confs} />
       {txid && <TxidChip txid={txid} network={testnet ? "testnet" : "mainnet"} />}
     </div>
   );
 }
 
 /** One line, text-body, with a status dot (§4.9 table). Its words swap with the `chip` motion when a poll changes them. */
-function PayoutLine({ kind, status, blocks }: { kind: PayoutKind; status: LineStatus; blocks: number | null }) {
+function PayoutLine({ kind, status, blocks, confs }: { kind: PayoutKind; status: LineStatus; blocks: number | null; confs: number }) {
   const t = useT(dealFinal);
   const reduced = useReducedMotionConfig() === true;
   let text: string;
   if (status === "pending") {
-    if (blocks === null) text = t(`payout.${kind}.pendingNoCount`);
+    if (blocks === null) text = t(`payout.${kind}.pendingNoCount`, { confs });
     else if (blocks === 0) text = t(`payout.${kind}.ready`);
-    else text = t(`payout.${kind}.pending`, { n: blocks, word: blockWord(t, blocks) });
+    else text = t(`payout.${kind}.pending`, { n: blocks, word: blockWord(t, blocks), confs });
   } else text = t(`payout.${kind}.${status}`);
   const ms = reduced ? 0.15 : 0.18;
 

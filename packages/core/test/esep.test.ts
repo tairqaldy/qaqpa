@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeTestKit } from "../src/testing.ts";
-import { buildEsepPayload, runEsepReport } from "../src/esep.ts";
-import { computeTax, MRP_2026_TIYN } from "../src/tax-kz.ts";
+import { buildEsepPayload, runEsepPayload, runEsepReport } from "../src/esep.ts";
+import { computeTax, flagText, formatKztText, MRP_2026_TIYN, REGIMES } from "../src/tax-kz.ts";
 import { createFakeOverpay } from "../src/overpay.ts";
 import { all } from "../src/db.ts";
 import { seedPlan, seedPass, seedReceipt, seedEvent, seedDealWithRelease, T0 } from "./ledger-seed.ts";
@@ -104,6 +104,52 @@ describe("esep report", () => {
     const r = await runEsepReport(k.ctx, { ...P, lang: "ru" });
     expect(r.fallback).toBe(true);
     expect(JSON.stringify(r.report)).toContain("AI explanation unavailable");
+  });
+
+  // A month over the self-employed limit (1 297 500 ₸): what a judge sees in demo mode after uploading a big list.
+  const overLimit = (lang: "ru" | "en" | "kk", regime: "self_employed" | "simplified" = "self_employed") => ({
+    lang, period: { from: "2026-12-01", to: "2026-12-31", timezone: "Asia/Almaty" }, network: "testnet", valuation: "v",
+    regime: { id: regime, label: REGIMES[regime].label[lang], rate: 0.04, monthly_limit_kzt: regime === "self_employed" ? 1_297_500 : null, filing: "f" },
+    computed: {
+      income_kzt: 2_121_273.59, income_zec: "6", tax_kzt: 84_850.94, payments: 5,
+      flags: [regime === "self_employed" ? "self_employed_limit_exceeded" : "ip910_limit_exceeded", "stale_rate", "testnet_valuation"],
+    },
+    notes: [], by_plan: [{ plan: "Other income", price_kzt: null, payments: 5, income_kzt: 2_121_273.59 }], by_week: [{ week: "2026-W51", income_kzt: 2_121_273.59 }],
+  });
+
+  it("FakeOverpay explains each flag in words with grouped tenge, never a raw flag id, and passes the number check", async () => {
+    for (const lang of ["ru", "en", "kk"] as const) {
+      for (const regime of ["self_employed", "simplified"] as const) {
+        const { k } = world();
+        k.ctx.ai = createFakeOverpay();
+        const r = await runEsepPayload(k.ctx, overLimit(lang, regime), { from: "2026-12-01", to: "2026-12-31", regime, lang });
+        expect(r).toMatchObject({ fallback: false, attempts: 1, repaired: [], problem: null });
+        const rep = r.report as any;
+        expect(rep.flags).toHaveLength(3);
+        expect(rep.flags.map((f: any) => f.level)).toEqual(["warn", "info", "info"]);
+        expect(JSON.stringify({ ...rep, tax: { ...rep.tax, base_kzt: 0, tax_kzt: 0 } })).not.toMatch(/_limit_exceeded|stale_rate|testnet_valuation|2121273|84850\.94|KZT/);
+        expect(rep.headline).toContain("2\u202F121\u202F273,59\u00A0₸");
+        expect(rep.tax.explanation).toContain("84\u202F850,94\u00A0₸");
+        if (regime === "self_employed") expect(rep.flags[0].text).toContain("1\u202F297\u202F500\u00A0₸");
+      }
+    }
+  });
+
+  it("the fallback report explains flags in words too", async () => {
+    const { k } = world();
+    k.ai.answers.push("not json", "{}");
+    const r = await runEsepPayload(k.ctx, overLimit("ru"), { from: "2026-12-01", to: "2026-12-31", regime: "self_employed", lang: "ru" });
+    expect(r.fallback).toBe(true);
+    const rep = r.report as any;
+    expect(rep.flags.map((f: any) => f.text)).toEqual([flagText("self_employed_limit_exceeded", "ru", 1_297_500), flagText("stale_rate", "ru"), flagText("testnet_valuation", "ru")]);
+    expect(rep.highlights).toEqual([`Other income: ${formatKztText(2_121_273.59)}`]);
+  });
+
+  it("formatKztText groups digits like the web and keeps tiyn only when there are any", () => {
+    expect(formatKztText(2000)).toBe("2\u202F000\u00A0₸");
+    expect(formatKztText(1_046_869.09)).toBe("1\u202F046\u202F869,09\u00A0₸");
+    expect(formatKztText(156_077.7)).toBe("156\u202F077,70\u00A0₸");
+    expect(formatKztText(999)).toBe("999\u00A0₸");
   });
 
   it("FakeOverpay answers pass the validators in every language", async () => {

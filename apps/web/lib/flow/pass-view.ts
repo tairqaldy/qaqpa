@@ -23,7 +23,8 @@ export type PassCoin = "waiting" | "seen" | "confirmed" | "still";
  */
 export type ForgetReason = "access" | "lifetime" | "telegram" | "confirming";
 /**
- * §3.13 line: "lateRate" under the partial card, "credit" in the payments receipt. derivePass sets only "credit":
+ * §3.13 line: "lateRate" under the partial card, "credit" in the payments receipt (an active pass whose confirmed
+ * payments leave tenge credit above the periods they opened). derivePass sets only "credit":
  * the DTO has no flag for a payment valued after the price hold, so "lateRate" would show on every short payment
  * (flow spec §9 open item). The type keeps the slot for when the API says so.
  */
@@ -44,7 +45,11 @@ export interface PassView {
   paidZec: string;
   canForget: boolean;
   forgetReason: ForgetReason | null;
-  /** Poll every 3 s (§3.1): waiting, seen, partly paid, a payment still at 0 confirmations, or `watching`. */
+  /**
+   * Poll every 3 s (§3.1): waiting, seen, partly paid, a payment still at 0 confirmations, `watching`, or an end
+   * that has passed on this clock while the server still says active (or grace): the server's lifecycle job moves
+   * the pass on within seconds, and a page left open must follow it.
+   */
   poll: boolean;
   // ---- additive helpers for the cards (not in the §3.2 type; derived from the same DTO)
   /** Any payment at 0 confirmations. */
@@ -107,6 +112,42 @@ export function zatToZec(zat: bigint): string {
 /** Exact sum of ZEC strings in zatoshi; a value that isn't a ZEC amount is skipped. */
 function sumZat(values: readonly string[]): bigint {
   return values.reduce((sum, v) => sum + (zecToZat(v) ?? ZERO), ZERO);
+}
+
+/** Whole tiyn from a DTO tenge string ("2000.00" → 200000n); null when it isn't one. */
+function kztToTiyn(kzt: string): bigint | null {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(kzt.trim());
+  return m ? BigInt(m[1]) * BigInt(100) + BigInt((m[2] ?? "").padEnd(2, "0")) : null;
+}
+
+/** packages/core/src/passes.ts TOLERANCE_PCT: a payment of 98% of the price opens a period. */
+const TOLERANCE_PCT = BigInt(98);
+/** Credit under 1 ₸ is the rate rounding between a quote and the day's value, not money paid above the price. */
+const CREDIT_MIN_TIYN = BigInt(100);
+
+/**
+ * The tenge credit left after the confirmed payments, replaying the server's settle rule (packages/core/src/passes.ts
+ * applyReceipt): each payment adds its value; every 98% of the price opens a period and takes the price off, never
+ * below 0; a lifetime plan opens once. Null when an amount doesn't parse.
+ */
+function creditTiyn(pass: PassDTO): bigint | null {
+  const price = /^\d+$/.test(pass.plan.price.tiyn) ? BigInt(pass.plan.price.tiyn) : null;
+  if (price === null || price <= ZERO) return null;
+  const need = (price * TOLERANCE_PCT + BigInt(99)) / BigInt(100);
+  const lifetime = pass.lifetime || pass.plan.periodDays === null;
+  let credit = ZERO;
+  let opened = false;
+  for (const p of pass.payments) {
+    if (p.confirmations < 1) continue;
+    const value = kztToTiyn(p.kzt);
+    if (value === null) return null;
+    credit += value;
+    while (credit >= need && !(lifetime && opened)) {
+      credit = credit > price ? credit - price : ZERO;
+      opened = true;
+    }
+  }
+  return credit;
 }
 
 /** a > b as dates; false when either doesn't parse. */
@@ -184,7 +225,15 @@ export function derivePass(pass: PassDTO, prev: PassMemory | null, now: number, 
   const paidShare = leftZat === null || total === ZERO ? null : Number((paidZat * BigInt(1_000_000)) / total) / 1_000_000;
 
   const card = CARD[key];
-  const note: PassNote | null = status === "active" && pass.payments.length >= 2 ? "credit" : null;
+  // §3.13: only when money above the price is really kept (an underpayment plus the rest adds up to the price).
+  const credit = status === "active" ? creditTiyn(pass) : null;
+  const note: PassNote | null = credit !== null && credit >= CREDIT_MIN_TIYN ? "credit" : null;
+
+  // The end passed on this clock but the DTO still says active (or grace past its access end): read until it moves.
+  const until = accessUntil(pass);
+  const overdue =
+    (status === "active" && !pass.lifetime && pass.expiresAt !== null && Date.parse(pass.expiresAt) <= now) ||
+    (status === "grace" && until !== null && Date.parse(until) <= now);
 
   return {
     key,
@@ -192,11 +241,11 @@ export function derivePass(pass: PassDTO, prev: PassMemory | null, now: number, 
     coin: COIN[card],
     playGate,
     renewed,
-    accessUntil: accessUntil(pass),
+    accessUntil: until,
     paidZec: zatToZec(paidZat),
     canForget,
     forgetReason,
-    poll: key === "awaiting" || key === "seen" || key === "partial" || pending0 || opts.watching === true,
+    poll: key === "awaiting" || key === "seen" || key === "partial" || pending0 || opts.watching === true || overdue,
     pending0,
     seenPayment: pending0 ? pending[pending.length - 1] : null,
     paidShare,

@@ -77,12 +77,12 @@ describe("ledger", () => {
     const { k } = world();
     const h = await health(k.ctx);
     expect(h.network).toBe("testnet");
-    expect(h.overpay).toEqual({ ok: true, creditCents: 5000 });
+    expect(h.overpay).toEqual({ ok: true, creditCents: 5000, simulated: true });
     expect(h.escrow?.ok).toBe(true);
     k.ctx.watch.blockCount = async () => { throw new Error("down"); };
     k.ctx.ai.creditCents = async () => { throw new Error("down"); };
     const h2 = await health(k.ctx);
-    expect(h2.zecd).toEqual({ ok: false, height: null, lag: null });
+    expect(h2.zecd).toEqual({ ok: false, height: null, lag: null, simulated: true });
     expect(h2.overpay.ok).toBe(false);
   });
 
@@ -101,14 +101,14 @@ describe("ledger", () => {
 
     it("stays ok while a fresh deposit is not yet spendable", async () => {
       const h = await health(funded(3).ctx);
-      expect(h.escrow).toEqual({ ok: true, spendableZec: "0", openDealsZec: "0.05" });
+      expect(h.escrow).toEqual({ ok: true, spendableZec: "0", openDealsZec: "0.05", simulated: true });
     });
 
     it("is not ok when a deposit with 10 confirmations is not covered, and ok when it is", async () => {
       const k = funded(10);
       expect((await health(k.ctx)).escrow?.ok).toBe(false);
       k.escrow.balanceZat = 5_000_000;
-      expect((await health(k.ctx)).escrow).toEqual({ ok: true, spendableZec: "0.05", openDealsZec: "0.05" });
+      expect((await health(k.ctx)).escrow).toEqual({ ok: true, spendableZec: "0.05", openDealsZec: "0.05", simulated: true });
     });
 
     it("counts a deal whose payout is still pending, not one whose payout has left", async () => {

@@ -4,8 +4,10 @@
 //   - createFakeWebApp(), a stand-in for Telegram.WebApp (version 8.0, platform "mock") whose header, bottom
 //     bar and buttons are drawn in the page by components/tg/parts/fake-chrome.tsx.
 // Loaded with import() from lib/tg/api.ts and lib/tg/use-telegram.tsx, so production bundles don't carry it.
-// Addresses are placeholders. The one real txid is the live Kepil payout of README §6 (lib/proof.ts).
+// Addresses are the web fixtures' sample strings (lib/fixtures/deal.ts). The one real txid is the live Kepil payout
+// of README §6 (lib/proof.ts).
 
+import { SAMPLE_BUYER_ADDRESS, SAMPLE_SELLER_ADDRESS } from "@/lib/fixtures/deal";
 import { PROOF } from "@/lib/proof";
 import type { MockPersona } from "./api";
 import { TgFailure } from "./api";
@@ -132,7 +134,7 @@ function base(id: number, role: "buyer" | "seller", status: Side["status"], kind
     funded: { zat: "0", zec: "0" },
     payBy: null,
     acceptBy: null,
-    myAddress: role === "seller" ? "utest1PLACEHOLDERsellerpayout" : "utest1PLACEHOLDERbuyerrefund",
+    myAddress: role === "seller" ? SAMPLE_SELLER_ADDRESS : SAMPLE_BUYER_ADDRESS,
     payout: null,
     timeline: [{ at: at(-1, 4), type: "offered" }],
     spendableInBlocks: null,

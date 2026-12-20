@@ -129,20 +129,21 @@ export interface LedgerRowDTO {
   simulated: boolean;
 }
 
-/** GET /api/admin/health (Bearer ADMIN_TOKEN): with balances and the Overpay credit. */
+/** GET /api/admin/health (Bearer ADMIN_TOKEN): with balances and the Overpay credit.
+ * `simulated`: that part is an in-memory stand-in (MemZecd, FakeOverpay), so its height, pace and answers are not real. */
 export interface HealthDTO extends Flags {
   network: Network;
-  zecd: { ok: boolean; height: number | null; lag: number | null };
-  escrow: { ok: boolean; spendableZec: string; openDealsZec: string } | null;
-  overpay: { ok: boolean; creditCents: number | null };
+  zecd: { ok: boolean; height: number | null; lag: number | null; simulated: boolean };
+  escrow: { ok: boolean; spendableZec: string; openDealsZec: string; simulated: boolean } | null;
+  overpay: { ok: boolean; creditCents: number | null; simulated: boolean };
 }
 
-/** GET /api/health for anyone: whether each part works, never balances or credit. */
+/** GET /api/health for anyone: whether each part works and whether it is simulated, never balances or credit. */
 export interface PublicHealthDTO extends Flags {
   network: Network;
-  zecd: { ok: boolean; height: number | null; lag: number | null };
-  escrow: { ok: boolean } | null;
-  overpay: { ok: boolean };
+  zecd: { ok: boolean; height: number | null; lag: number | null; simulated: boolean };
+  escrow: { ok: boolean; simulated: boolean } | null;
+  overpay: { ok: boolean; simulated: boolean };
 }
 
 // The Esep report shape is defined in ai-and-tax.md §5 (EsepReport, validated with zod).

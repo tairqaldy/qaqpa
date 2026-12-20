@@ -29,15 +29,29 @@ export async function seedDemo(ctx: Ctx): Promise<void> {
   ctx.log.info("demo: seeded plans", { plans: 3 });
 }
 
+type DemoLang = "en" | "ru" | "kk";
+/** The demo deal's terms in each language, so the deal page reads as one language (its h1 is terms.what). */
+const DEMO_WHAT: Record<"tg_channel" | "service", Record<DemoLang, string>> = {
+  tg_channel: {
+    en: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer",
+    ru: "Канал @qaqpa_demo_channel вместе с юзернеймом; права владельца переходят покупателю",
+    kk: "@qaqpa_demo_channel арнасы атымен бірге; иелік құқығы сатып алушыға өтеді",
+  },
+  service: { en: "Logo design, three options", ru: "Дизайн логотипа, три варианта", kk: "Логотип дизайны, үш нұсқа" },
+};
+
 /**
- * POST /api/demo/deals {kind?, price?} → both sides' links, already accepted, waiting for payment.
+ * POST /api/demo/deals {kind?, price?, lang?} → both sides' links, already accepted, waiting for payment.
+ * `lang` (en, the default, ru or kk) picks the terms' language; when given, the links carry ?lang= so the page opens in it.
  * The route is registered in createApp (http/app.ts) so it sits behind the same DEMO_MODE gate, rate limiter,
  * body limit and JSON error handler as every other /api route; the input is validated there.
  */
-export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: string }): Promise<{ dealId: number; seller: string; buyer: string; sellerToken: string; buyerToken: string }> {
+export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: string; lang?: string }): Promise<{ dealId: number; seller: string; buyer: string; sellerToken: string; buyerToken: string }> {
   // Same rule as simulateDeal and simulatePassPayment: only with the in-memory wallet, never a real one.
   if (!ctx.cfg.DEMO_MODE || !ctx.escrow || !ctx.escrow.simulated) throw new AppError("not_found", "Not found");
   const kind = input.kind === "service" ? "service" : "tg_channel";
+  const lang: DemoLang = input.lang === "ru" || input.lang === "kk" ? input.lang : "en";
+  const what = DEMO_WHAT[kind][lang];
   let priceZat: number;
   try { priceZat = zecToZat(input.price ?? "0.05"); } catch { throw new AppError("invalid", "price: invalid amount"); }
   const now = ctx.clock.now();
@@ -46,9 +60,10 @@ export async function openDemoDeal(ctx: Ctx, input: { kind?: string; price?: str
   const d = await createDeal(ctx, {
     role: "seller", tgUserId: DEMO_SELLER, address: seller,
     terms: kind === "tg_channel"
-      ? { kind, assetRef: "@qaqpa_demo_channel", what: "Channel @qaqpa_demo_channel with its username; ownership moves to the buyer", priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang: "ru" }
-      : { kind, assetRef: null, what: "Logo design, three options", priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang: "ru" },
+      ? { kind, assetRef: "@qaqpa_demo_channel", what, priceZat, deliverBy: now + 6 * 3600, acceptance: "bot_owner_check", lang }
+      : { kind, assetRef: null, what, priceZat, deliverBy: now + 6 * 3600, acceptance: "buyer_confirms", lang },
   });
   await acceptDeal(ctx, d.buyerToken, { address: buyer, tgUserId: DEMO_BUYER });
-  return { dealId: d.dealId, seller: links.deal(ctx, d.sellerToken), buyer: links.deal(ctx, d.buyerToken), sellerToken: d.sellerToken, buyerToken: d.buyerToken };
+  const q = input.lang === lang ? `?lang=${lang}` : "";
+  return { dealId: d.dealId, seller: links.deal(ctx, d.sellerToken) + q, buyer: links.deal(ctx, d.buyerToken) + q, sellerToken: d.sellerToken, buyerToken: d.buyerToken };
 }

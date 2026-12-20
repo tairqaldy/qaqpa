@@ -13,7 +13,9 @@
 //     current   what the deal waits for now, from the viewer's side ("Waiting for your payment", "The seller is
 //               working on it"); pulses 3 times, then holds. None in a disputed or final deal.
 //     next      the steps still to come for this kind, ghosted at 60%, each with its due text on the right
-//               ("by 20 Dec, 21:00", "auto 48 h after delivery", "after 10 confirmations"). None when final.
+//               ("by 20 Dec, 21:00", "auto 48 h after delivery", "after 10 confirmations": 3 on the demo server,
+//               spendConfsOf; "final at 1 confirmation" once the payout is out or the deposit is deep enough). None
+//               when final.
 // Which rows show is decided in lib/flow/deal-steps.ts (unit-tested); the words are lib/i18n/flow/deal-timeline.ts.
 // Rows keep their ids across polls, so a row that a poll adds rises and the line to it grows (the primitive does
 // that, and only fades under reduced motion). Nothing here is gold: the timeline records money, it isn't the moment.
@@ -25,6 +27,7 @@ import { Timeline, type TimelineRow } from "@/components/primitives/timeline";
 import { TxidChip } from "@/components/primitives/txid-chip";
 import type { DealDTO, Network } from "@/lib/dto";
 import { dealEventRows, dealSteps, type DealDue, type DealEventRow, type DealStepsInput } from "@/lib/flow/deal-steps";
+import { spendConfsOf } from "@/lib/flow/deal-view";
 import { clockDateTime } from "@/lib/flow/time";
 import { useT } from "@/lib/i18n";
 import { dealTimeline } from "@/lib/i18n/flow/deal-timeline";
@@ -34,7 +37,7 @@ import { cn } from "@/lib/utils";
 const FINAL_WITH_RECEIPT: ReadonlySet<DealDTO["status"]> = new Set(["released", "refunded"]);
 
 export interface DealTimelineProps {
-  deal: DealStepsInput & Pick<DealDTO, "testnet">;
+  deal: DealStepsInput & Pick<DealDTO, "testnet"> & Partial<Pick<DealDTO, "demo">>;
   /** A frozen clock (ms) for fixtures: it decides whether a date prints its year. Left out, the time of mount. */
   now?: number;
   /** The section heading's element; the deal page uses h2 (the head is the h1). Shown as text-h3 either way. */
@@ -68,6 +71,8 @@ export function DealTimeline({ deal, now, headingAs: Heading = "h2", className }
         return t("due.by", { date: date(due.at) });
       case "autoOn":
         return t("due.autoOn", { date: date(due.at) });
+      case "confs":
+        return t("due.confs", { confs: spendConfsOf(deal) });
       default:
         return t(`due.${due.kind}`);
     }
@@ -125,8 +130,9 @@ function EventSub({ event, network, explorerNote }: { event: DealEventRow; netwo
       {amount && <Money zec={amount} size="sm" />}
       {note?.kind === "known" && <p className="prose-width text-pretty">{t(`notes.${note.key}`, { bot: BOT_HANDLE })}</p>}
       {note?.kind === "text" && (
-        // The side's own words (the seller's delivery note) or a note this page doesn't know: shown as written.
-        <p className="prose-width border-l-2 border-stroke-strong pl-2.5 text-pretty break-words">{note.text}</p>
+        // The side's own words (the seller's delivery note) or a note this page doesn't know: shown as written. Often a
+        // link: it breaks anywhere, so it can't widen the timeline on a phone.
+        <p className="prose-width border-l-2 border-stroke-strong pl-2.5 text-pretty [overflow-wrap:anywhere]">{note.text}</p>
       )}
       {txid && <TxidChip txid={txid} network={network} note={explorerNote} className="mt-1" />}
     </>

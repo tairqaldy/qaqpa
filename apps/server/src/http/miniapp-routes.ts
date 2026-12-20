@@ -224,7 +224,8 @@ export function mountMiniApp(app: Hono, ctx: Ctx, opts: MiniAppOpts): void {
       passes.simulatePassPayment(ctx, p.token);
     }
     if (user.id === DEMO_BUYER && ctx.escrow && deals.dealsForTelegramUser(ctx, user.id).length === 0) {
-      const d = await openDemoDeal(ctx, { kind: "service" });
+      // The deal's terms in the persona's Telegram language, the language the Mini App adopts (en otherwise).
+      const d = await openDemoDeal(ctx, { kind: "service", lang: (user.languageCode ?? "").toLowerCase().split(/[-_]/)[0] });
       await deals.simulateDeal(ctx, d.buyerToken, "payment");
     }
     return c.json(miniapp.me(ctx, user));

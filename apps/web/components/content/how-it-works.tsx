@@ -37,7 +37,9 @@ const ESEP_STEPS: { key: "period" | "compute" | "payload" | "write" | "export"; 
 ];
 const ESEP_SENT = ["date", "plan", "zec", "kzt", "totals", "regime"] as const;
 const ESEP_NOT_SENT = ["address", "txid", "memo", "tg", "pass"] as const;
-const TIMING_ROWS = ["poll", "seen", "pass", "funded", "payout", "quote", "grace", "silence", "deadline"] as const;
+// A service deal is funded at 1 confirmation; a channel sale waits for FUND_NOTIFY_CONFS (3) before the handover
+// (packages/core/src/deals.ts fundingConfs), as the landing and the deal pages say.
+const TIMING_ROWS = ["poll", "seen", "pass", "funded", "fundedChannel", "payout", "quote", "grace", "silence", "deadline"] as const;
 
 /** /how-it-works: passes, Kepil deals and Esep as step sequences (source: docs/how-it-works.md, docs/zcash.md). */
 export function HowItWorks() {

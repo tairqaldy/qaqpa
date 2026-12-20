@@ -59,6 +59,8 @@ const en = {
       limit: "Kepil is at its limit right now. Try again later.",
       address: "The server didn't accept this address: {message}",
       other: "This step isn't available any more. The page has been refreshed.",
+      /** 409 "Already paid" on Simulate payment: the other page simulated it a moment ago; payment_seen follows. */
+      paid: "The payment is already on its way. This page updates in a few seconds.",
     },
   },
   /** /styleguide/flow/kit/deal-bot */
@@ -183,6 +185,7 @@ const ru: Strings<typeof en> = {
       limit: "Kepil сейчас на пределе. Попробуйте позже.",
       address: "Сервер не принял адрес: {message}",
       other: "Этот шаг больше недоступен. Страница обновлена.",
+      paid: "Платёж уже в пути. Страница обновится через несколько секунд.",
     },
   },
   kit: {
@@ -306,6 +309,7 @@ const kk: Strings<typeof en> = {
       limit: "Kepil қазір шегіне жетті. Кейінірек қайталап көріңіз.",
       address: "Сервер мекенжайды қабылдамады: {message}",
       other: "Бұл қадам енді қолжетімсіз. Бет жаңартылды.",
+      paid: "Төлем жолда. Бет бірнеше секундтан кейін жаңарады.",
     },
   },
   kit: {

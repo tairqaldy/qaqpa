@@ -27,9 +27,12 @@ import { defineDict, type Strings } from "../core";
 const en = {
   /** The first line of every card here (§4.6): Lock 16 + text-amount, never gold. {amount} = "0.05 TAZ". */
   holds: "Kepil holds {amount}",
-  /** W43, under every card here when spendableInBlocks > 0. {blocks} is the plural word below. */
+  /**
+   * W43, under every card here when spendableInBlocks > 0. {blocks} is the plural word below. {confs}: 10, or 3 on the
+   * demo server (lib/flow/deal-view.ts spendConfsOf); RU keeps the genitive plural, right for both.
+   */
   deposit: {
-    line: "Payouts wait until the deposit has 10 confirmations: about {n} more {blocks}.",
+    line: "Payouts wait until the deposit has {confs} confirmations: about {n} more {blocks}.",
     blocks: { one: "block", few: "blocks", many: "blocks", other: "blocks" },
   },
   /** §4.6 held, a service. */
@@ -170,7 +173,7 @@ const en = {
 const ru: Strings<typeof en> = {
   holds: "У Kepil {amount}",
   deposit: {
-    line: "Выплата возможна после 10 подтверждений депозита: ещё около {n} {blocks}.",
+    line: "Выплата возможна после {confs} подтверждений депозита: ещё около {n} {blocks}.",
     blocks: { one: "блока", few: "блоков", many: "блоков", other: "блока" },
   },
   held: {
@@ -302,7 +305,7 @@ const ru: Strings<typeof en> = {
 const kk: Strings<typeof en> = {
   holds: "Kepil-де {amount}",
   deposit: {
-    line: "Төлем депозит 10 растау алғаннан кейін ғана жүреді: тағы шамамен {n} {blocks}.",
+    line: "Төлем депозит {confs} растау алғаннан кейін ғана жүреді: тағы шамамен {n} {blocks}.",
     blocks: { one: "блок", few: "блок", many: "блок", other: "блок" },
   },
   held: {

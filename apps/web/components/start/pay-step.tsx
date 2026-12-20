@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState, ViewTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, Loader2, Smartphone, Ticket } from "lucide-react";
+import { AlertCircle, ArrowRight, FlaskConical, Loader2, Smartphone, Ticket } from "lucide-react";
 import { BOT_HANDLE, BOT_URL } from "@/components/content/links";
-import { NAV_TO_PASS } from "@/components/flow/page-transition";
+import { NAV_FORWARD, NAV_TO_PASS } from "@/components/flow/page-transition";
+import { useNetwork } from "@/components/primitives/network";
 import { StatusChip } from "@/components/primitives/status-chip";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,7 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import type { PassDTO, PassStatus, PlanDTO } from "@/lib/dto";
 import { statusView } from "@/lib/flow/status";
 import { formatKzt } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { defineDict, useT } from "@/lib/i18n";
 import { common } from "@/lib/i18n/common";
 import { start } from "@/lib/i18n/start";
 import { Note } from "./step";
@@ -26,7 +27,28 @@ const PAYING: PassStatus[] = ["awaiting", "seen", "partial"];
 /** While a practice pass is unpaid, look again this often (only when the tab is visible). */
 const POLL_MS = 15_000;
 
-type PlanState = { kind: "loading" } | { kind: "ready"; plan: PlanDTO } | { kind: "missing" };
+/** `other`: a plan the server does sell, for the demo-mode note (null when the plan list didn't load). */
+type PlanState = { kind: "loading" } | { kind: "ready"; plan: PlanDTO } | { kind: "missing"; other: PlanDTO | null };
+
+/**
+ * A demo server without the practice plan (a demo database seeded before it had one): step 3 points to the demo
+ * channel's pass instead of the live bot, so "Make a test payment" still ends at a checkout that the pass page's
+ * "Simulate payment" pays. The live server has the practice plan; there the bot line stays.
+ */
+const demoCopy = defineDict({
+  en: {
+    line: "This demo server has no practice pass. The demo channel's pass opens the same checkout, and its Simulate payment button pays it for you.",
+    open: "Open {plan}",
+  },
+  ru: {
+    line: "На этом демо-сервере нет учебного пропуска. Пропуск демо-канала открывает ту же страницу оплаты, а кнопка «Имитировать оплату» оплачивает его за вас.",
+    open: "Открыть «{plan}»",
+  },
+  kk: {
+    line: "Бұл демо серверде оқу рұқсатнамасы жоқ. Демо арнаның рұқсатнамасы сол төлем бетін ашады, ал «Төлемді имитациялау» батырмасы оны сіз үшін төлейді.",
+    open: "«{plan}» ашу",
+  },
+});
 type PassState =
   | { kind: "idle" }
   | { kind: "checking" }
@@ -53,6 +75,8 @@ export function PayStep({
   update: (patch: Partial<StartProgress>) => void;
 }) {
   const t = useT(start);
+  const td = useT(demoCopy);
+  const { demo } = useNetwork();
   const router = useRouter();
   const [plan, setPlan] = useState<PlanState>({ kind: "loading" });
   const [pass, setPass] = useState<PassState>({ kind: "idle" });
@@ -67,9 +91,9 @@ export function PayStep({
       .then((plans) => {
         if (!alive) return;
         const p = plans.find((x) => x.slug === PLAN);
-        setPlan(p ? { kind: "ready", plan: p } : { kind: "missing" });
+        setPlan(p ? { kind: "ready", plan: p } : { kind: "missing", other: plans[0] ?? null });
       })
-      .catch(() => alive && setPlan({ kind: "missing" }));
+      .catch(() => alive && setPlan({ kind: "missing", other: null }));
     return () => {
       alive = false;
     };
@@ -146,7 +170,17 @@ export function PayStep({
     <>
       <p className="text-body text-ink-2">{price ? t("pay.lead", { price }) : t("pay.leadNoPrice")}</p>
 
-      {plan.kind === "missing" ? (
+      {plan.kind === "missing" && demo && plan.other ? (
+        <Note icon={<FlaskConical />}>
+          <p>{td("line")}</p>
+          <Button asChild variant="secondary" size="sm" className="mt-3 h-auto min-h-9 py-1.5 text-balance whitespace-normal">
+            <Link href={`/join/${encodeURIComponent(plan.other.slug)}`} transitionTypes={NAV_FORWARD}>
+              {td("open", { plan: plan.other.title })}
+              <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        </Note>
+      ) : plan.kind === "missing" ? (
         <Note icon={<AlertCircle />}>
           <p>{t("pay.unavailable")}</p>
           <Button asChild variant="secondary" size="sm" className="mt-3">

@@ -20,6 +20,7 @@ import type { TgCreatorDTO, TgDealActionId, TgDealDetailDTO, TgDealItem, TgPassI
 import { useTelegram } from "@/lib/tg/use-telegram";
 import { dealKeepsPolling, dealPaidViewer, dealPrimary, hasAction, passIsPaying, passKeepsPolling, passMainAction, shareUrl } from "@/lib/tg/view";
 import { ApiError } from "@/lib/api";
+import { PageMainButton } from "./parts/page-button";
 import { CreatorSkeleton, DetailSkeleton, HomeSkeleton } from "./parts/tg-skeletons";
 import { CreatorScreen } from "./screens/creator";
 import { DealScreen } from "./screens/deal";
@@ -217,7 +218,7 @@ type DealSheetKind = "problem" | "delivered" | "decline" | "received";
 export function DealContainer({ id }: { id: number }) {
   const t = useT(tg);
   const s = useShell();
-  const { api, app, frame, openWeb, openTelegram, haptics } = useTelegram();
+  const { api, app, frame, browser, openWeb, openTelegram, haptics } = useTelegram();
   const unit = useCoinUnit();
   const owner = screenKey({ kind: "deal", id });
   const poll = usePoll(() => api.deal(id), dealKeepsPolling);
@@ -356,6 +357,8 @@ export function DealContainer({ id }: { id: number }) {
   const onSheet = (kind: DealSheetKind) => (open: boolean) => {
     if (!open && sheet === kind) s.closeSheet();
   };
+  // A plain browser has no Telegram MainButton under the sheet: its action sits in the sheet's footer.
+  const footer = browser && sheet && chrome.main ? <PageMainButton spec={chrome.main} /> : undefined;
 
   return (
     <>
@@ -368,10 +371,17 @@ export function DealContainer({ id }: { id: number }) {
         onCopyAddress={(address) => void navigator.clipboard?.writeText(address).catch(() => undefined)}
         onProblemInPage={canSecondary ? undefined : () => s.openSheet({ kind: "problem", dealId: id })}
       />
-      <ProblemSheet open={sheet === "problem"} onOpenChange={onSheet("problem")} text={problem} onText={setProblem} />
-      <DeliveredSheet open={sheet === "delivered"} onOpenChange={onSheet("delivered")} note={note} onNote={setNote} />
-      <DeclineSheet open={sheet === "decline"} onOpenChange={onSheet("decline")} dealId={id} />
-      <ReceivedSheet open={sheet === "received"} onOpenChange={onSheet("received")} dealId={id} sellerGets={deal.sellerGets.zec} message={releaseMessage} />
+      <ProblemSheet open={sheet === "problem"} onOpenChange={onSheet("problem")} text={problem} onText={setProblem} footer={sheet === "problem" ? footer : undefined} />
+      <DeliveredSheet open={sheet === "delivered"} onOpenChange={onSheet("delivered")} note={note} onNote={setNote} footer={sheet === "delivered" ? footer : undefined} />
+      <DeclineSheet open={sheet === "decline"} onOpenChange={onSheet("decline")} dealId={id} footer={sheet === "decline" ? footer : undefined} />
+      <ReceivedSheet
+        open={sheet === "received"}
+        onOpenChange={onSheet("received")}
+        dealId={id}
+        sellerGets={deal.sellerGets.zec}
+        message={releaseMessage}
+        footer={sheet === "received" ? footer : undefined}
+      />
     </>
   );
 }

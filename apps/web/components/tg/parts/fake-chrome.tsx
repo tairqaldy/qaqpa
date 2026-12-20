@@ -67,7 +67,7 @@ export function FakeHeader({ fake }: { fake: FakeWebApp }) {
       </div>
       <div className="grid justify-items-center leading-tight">
         <span className="text-ui font-semibold">Qaqpa</span>
-        <span className="text-[0.6875rem] text-ink-3">mini app</span>
+        <span className="text-[0.6875rem] text-ink-3">{t("fake.subtitle")}</span>
       </div>
       <div className="flex items-center justify-end gap-1">
         <HapticPing haptic={s.haptic} />

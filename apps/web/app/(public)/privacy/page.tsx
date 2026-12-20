@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
 import { Privacy } from "@/components/content/privacy";
+import { contentMetadata } from "@/components/content/metadata";
 import { PublicShell } from "@/components/shell/public-shell";
 
-const description =
-  "Privacy labels for Qaqpa: what the blockchain, Telegram, the creator, the Qaqpa server, the AI and Kepil can see, and how long data is kept.";
-
-export const metadata: Metadata = {
-  title: "Who sees what",
-  description,
-  openGraph: { title: "Who sees what · Qaqpa", description },
-};
+// Title, description and link preview in the reader's language (EN, RU, KK).
+export function generateMetadata(): Promise<Metadata> {
+  return contentMetadata("privacy");
+}
 
 export default function PrivacyPage() {
   return (

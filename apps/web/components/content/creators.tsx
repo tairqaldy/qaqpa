@@ -6,7 +6,8 @@ import { ArrowRight, ArrowUpRight, FileText, Handshake, Info, KeyRound, RefreshC
 import { Tenge } from "@/components/primitives/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useLang, useT } from "@/lib/i18n";
+import { groupDigits } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import { content } from "@/lib/i18n/content";
 import { ContentHeader, ContentPage, ContentSection, KeepReading, OutLink } from "./blocks";
 import { DOCS } from "./links";
@@ -104,7 +105,6 @@ export function Creators() {
 /** Members × monthly price, in tenge (research R42). Not gold: nothing here is confirmed money. */
 function EarningsCalc() {
   const t = useT(content);
-  const { locale } = useLang();
   const id = useId();
   const [members, setMembers] = useState(100);
   const [price, setPrice] = useState(2000);
@@ -124,7 +124,8 @@ function EarningsCalc() {
         step={500}
         onChange={setPrice}
         display={<Tenge kzt={price} />}
-        valueText={t("creators.calc.valueText", { n: new Intl.NumberFormat(locale).format(price) })}
+        // groupDigits, not Intl: Node and the browser group kk-KZ digits differently, which broke hydration.
+        valueText={t("creators.calc.valueText", { n: groupDigits(String(price)) })}
       />
       <div className="grid gap-1 border-t border-stroke pt-5">
         <p className="text-label">{t("creators.calc.total")}</p>

@@ -78,7 +78,7 @@ describe("dealSteps · service", () => {
     expect(s.next).toEqual([
       { key: "delivered", due: { kind: "by", at: heldService.terms.deliverBy } },
       { key: "received", due: { kind: "auto48" } },
-      { key: "released", due: { kind: "confs10" } },
+      { key: "released", due: { kind: "confs" } },
     ]);
     expect(s.current).toEqual({ key: "work.seller", sub: null });
     expect(dealSteps({ ...heldService, role: "seller" }).current?.key).toBe("work.you");
@@ -88,15 +88,15 @@ describe("dealSteps · service", () => {
     const s = dealSteps(delivered);
     expect(s.next).toEqual([
       { key: "received", due: { kind: "autoOn", at: delivered.acceptBy } },
-      { key: "released", due: { kind: "confs10" } },
+      { key: "released", due: { kind: "confs" } },
     ]);
     expect(s.current?.key).toBe("answer.you");
     expect(dealSteps({ ...delivered, role: "seller" }).current?.key).toBe("answer.buyer");
   });
 
-  it("received and releasing: one row, Released; after 10 confirmations, then final at 1 confirmation once sent", () => {
+  it("received and releasing: one row, Released; after the deposit confirmations, then final at 1 confirmation once sent", () => {
     const verified: DealDTO = { ...delivered, status: "verified", payout: null, timeline: [...delivered.timeline, ev("buyer_accepted", "2026-12-20T06:00:00Z")] };
-    expect(dealSteps(verified)).toEqual({ current: { key: "prepare.release", sub: null }, next: [{ key: "released", due: { kind: "confs10" } }] });
+    expect(dealSteps(verified)).toEqual({ current: { key: "prepare.release", sub: null }, next: [{ key: "released", due: { kind: "confs" } }] });
     const sent: DealDTO = {
       ...verified,
       status: "releasing",
@@ -111,7 +111,7 @@ describe("dealSteps · channel sale", () => {
   it("awaiting payment: Paid into Kepil → Handed over → Released; seen waits for 3 confirmations", () => {
     const s = dealSteps(channelAwaiting);
     expect(keys(s)).toEqual(["paid", "handedOver", "released"]);
-    expect(dues(s)).toEqual(["by", "by", "confs10"]);
+    expect(dues(s)).toEqual(["by", "by", "confs"]);
     expect(s.next[0].due).toEqual({ kind: "by", at: channelAwaiting.payBy });
     expect(s.next[1].due).toEqual({ kind: "by", at: channelAwaiting.terms.deliverBy });
     const seen: DealDTO = { ...channelAwaiting, payTo: null, timeline: [...channelAwaiting.timeline, ev("payment_seen", "2026-12-19T11:27:00Z")] };
@@ -128,7 +128,7 @@ describe("dealSteps · channel sale", () => {
     const s = dealSteps(channelTransfer);
     expect(s.next).toEqual([
       { key: "handedOver", due: { kind: "by", at: channelTransfer.terms.deliverBy } },
-      { key: "released", due: { kind: "confs10" } },
+      { key: "released", due: { kind: "confs" } },
     ]);
     expect(s.current).toEqual({ key: "handover.you", sub: "botChecks" });
     expect(dealSteps({ ...channelTransfer, role: "buyer" }).current).toEqual({ key: "handover.seller", sub: "botChecks" });
@@ -160,7 +160,16 @@ describe("dealSteps · disputed, payouts and final states", () => {
 
   it("refunding: one row, Refunded", () => {
     const pending: DealDTO = { ...channelRefunded, status: "refunding", payout: { kind: "refund", status: "pending", zec: "0.05", txid: null }, timeline: before(channelRefunded, "refund_sent") };
-    expect(dealSteps(pending)).toEqual({ current: { key: "prepare.refund", sub: null }, next: [{ key: "refunded", due: { kind: "confs10" } }] });
+    expect(dealSteps(pending)).toEqual({ current: { key: "prepare.refund", sub: null }, next: [{ key: "refunded", due: { kind: "confs" } }] });
+  });
+
+  it("a deposit that is already deep enough (spendableInBlocks 0): the payout goes out now, final at 1 confirmation", () => {
+    const pending: DealDTO = { ...channelRefunded, status: "refunding", spendableInBlocks: 0, payout: { kind: "refund", status: "pending", zec: "0.05", txid: null }, timeline: before(channelRefunded, "refund_sent") };
+    expect(dealSteps(pending).next).toEqual([{ key: "refunded", due: { kind: "final1" } }]);
+    expect(dealSteps({ ...pending, spendableInBlocks: 2 }).next).toEqual([{ key: "refunded", due: { kind: "confs" } }]);
+    const verified: DealDTO = { ...delivered, status: "verified", spendableInBlocks: 0, payout: null };
+    expect(dealSteps(verified).next).toEqual([{ key: "released", due: { kind: "final1" } }]);
+    expect(dealSteps({ ...heldService, spendableInBlocks: 0 }).next.at(-1)).toEqual({ key: "released", due: { kind: "final1" } });
   });
 
   it("final states have no future rows and no current row", () => {

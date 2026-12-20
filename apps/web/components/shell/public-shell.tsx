@@ -55,16 +55,14 @@ const shell = defineDict({
 });
 
 /**
- * The nav as shown: PUBLIC_NAV plus Esep for hire (/esep), the paid AI product. In the header Esep shows from 1024
- * only, so five links never squeeze the bar between 768 and 1023; the menu sheet and the footer always list it.
+ * The nav as shown: PUBLIC_NAV plus Esep for hire (/esep), the paid AI product. The header shows the links inline
+ * from 1024 only: between 768 and 1023 the Russian and Kazakh labels wrapped onto two lines and cut the wordmark,
+ * so below 1024 they live in the menu sheet. The footer always lists them.
  */
-function useNavItems(): { href: string; label: string; lgOnly?: boolean }[] {
+function useNavItems(): { href: string; label: string }[] {
   const t = useT(common);
   const ts = useT(shell);
-  return [
-    ...PUBLIC_NAV.map(({ href, key }) => ({ href, label: t(key) })),
-    { href: "/esep", label: ts("esep"), lgOnly: true },
-  ];
+  return [...PUBLIC_NAV.map(({ href, key }) => ({ href, label: t(key) })), { href: "/esep", label: ts("esep") }];
 }
 
 /** Every public footer links these (flow spec §2.5 e5–e9): what a judge needs without Telegram. */
@@ -94,10 +92,10 @@ function NavLinks({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
   const path = usePathname();
   return (
     <ul className={cn(vertical ? "grid gap-1" : "flex items-center gap-1")}>
-      {items.map(({ href, label, lgOnly }) => {
+      {items.map(({ href, label }) => {
         const active = path === href || path.startsWith(`${href}/`);
         return (
-          <li key={href} className={cn(lgOnly && !vertical && "hidden lg:block")}>
+          <li key={href}>
             <Link
               href={href}
               transitionTypes={NAV_FORWARD}
@@ -105,7 +103,7 @@ function NavLinks({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
               aria-current={active ? "page" : undefined}
               className={cn(
                 "inline-flex items-center rounded-control text-ink-2 transition-colors duration-(--dur-ui) ease-q hover:text-ink",
-                vertical ? "h-12 w-full px-3 text-h3 font-medium hover:bg-glass-strong" : "h-9 px-3 text-ui font-medium",
+                vertical ? "h-12 w-full px-3 text-h3 font-medium hover:bg-glass-strong" : "h-9 px-3 text-ui font-medium whitespace-nowrap",
                 active && "text-ink",
                 active && vertical && "bg-glass-strong",
               )}
@@ -145,8 +143,9 @@ function HomeLogo({ className, onClick }: { className?: string; onClick?: () => 
  *   <PublicShell flags={pass} right={<Pill>…</Pill>}>…</PublicShell>   pay pages (560, nav hidden)
  * `brand` replaces the logo, `right` adds to the header, `flags` makes the banners follow a response
  * (otherwise /api/health decides), `nav` shows or hides the links (default: hidden on pay pages).
- * Narrow screens: the brand truncates before anything on the right does; on pay pages under 640 px the
- * language switch and theme toggle fold into one 44 px <PrefsMenu>, on other pages into the menu sheet.
+ * Narrow screens: the brand truncates before anything on the right does; the links show inline from 1024 and sit
+ * in the menu sheet below that; on pay pages under 640 px the language switch and theme toggle fold into one
+ * 44 px <PrefsMenu>, on other pages into the menu sheet.
  */
 export function PublicShell({
   children,
@@ -199,9 +198,9 @@ export function PublicShell({
           {/* With the nav shown the bar is landing-wide whatever the page's width: at 680 (read) the logo and the
               links did not fit side by side. Pay pages hide the nav and keep the bar on their own column. */}
           <div className={cn("mx-auto flex h-16 w-full items-center gap-3 px-gutter", showNav ? "max-w-landing" : w)}>
-            <div className="-m-1 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-1 md:flex-initial">{brand ?? <HomeLogo className="max-md:min-h-11" />}</div>
+            <div className="-m-1 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-1 lg:flex-initial">{brand ?? <HomeLogo className="max-lg:min-h-11" />}</div>
             {showNav && (
-              <nav aria-label={t("nav.main")} className="ml-4 hidden md:block">
+              <nav aria-label={t("nav.main")} className="ml-4 hidden lg:block">
                 <NavLinks />
               </nav>
             )}
@@ -213,13 +212,15 @@ export function PublicShell({
               {showNav && (
                 <Sheet open={open} onOpenChange={setOpen}>
                   <SheetTrigger asChild>
-                    <Button variant="ghost" size="icon" className="md:hidden" aria-label={t("nav.openMenu")}>
+                    <Button variant="ghost" size="icon" className="lg:hidden" aria-label={t("nav.openMenu")}>
                       <Menu aria-hidden />
                     </Button>
                   </SheetTrigger>
-                  <SheetContent side="right" className="flex w-[86%] max-w-sm flex-col gap-6 p-5 pt-6">
+                  <SheetContent side="right" className="flex w-[86%] max-w-sm flex-col gap-6 p-5">
                     <SheetTitle className="sr-only">{t("nav.menu")}</SheetTitle>
-                    <HomeLogo onClick={() => setOpen(false)} />
+                    {/* SheetContent's pt-safe wins over any pt-* passed in (it sorts later in the CSS), so the 24 px
+                        above the logo is a margin; it sat flush with the sheet's top edge. */}
+                    <HomeLogo className="mt-6" onClick={() => setOpen(false)} />
                     <nav aria-label={t("nav.main")}>
                       <NavLinks vertical onNavigate={() => setOpen(false)} />
                     </nav>

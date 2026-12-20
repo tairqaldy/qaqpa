@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { Send } from "lucide-react";
-import { BOT_URL } from "@/components/content/links";
+import { BOT_HANDLE, BOT_URL } from "@/components/content/links";
 import { GlassHero } from "@/components/primitives/glass-hero";
 import { Money } from "@/components/primitives/money";
 import { RelativeClock } from "@/components/primitives/relative-clock";
@@ -13,6 +13,7 @@ import { clockDateTime } from "@/lib/flow/time";
 import { useT } from "@/lib/i18n";
 import { passStatus } from "@/lib/i18n/flow/pass-status";
 import { cn } from "@/lib/utils";
+import { headerBottom, scrollUnderHeader } from "./scroll";
 
 const EASE = [0.2, 0.8, 0.2, 1] as const;
 /**
@@ -23,6 +24,14 @@ const EASE = [0.2, 0.8, 0.2, 1] as const;
  */
 const AT = { title: 200, body: 320, button: 520, facts: 640, end: 960 } as const;
 const REDUCED_AT = 150;
+/** Room kept around the button when the moment scrolls it into view. */
+const FOCUS_ROOM = 16;
+
+/**
+ * Demo mode: the bot is the server's in-process fake (no such account on Telegram), so "Open in Telegram" opens the
+ * Mini App on sample data instead (docs/miniapp.md §5.1), and the line under it says so (passStatus `in.demo`).
+ */
+export const DEMO_TELEGRAM_URL = "/tg?mock=subscriber";
 
 /** One block of the moment: y 8 → 0 and opacity, 320 ms, from `at` ms. With `on` false it renders still. */
 function Rise({ at, on, className, children }: { at: number; on: boolean; className?: string; children: ReactNode }) {
@@ -48,8 +57,9 @@ function Rise({ at, on, className, children }: { at: number; on: boolean; classN
  * `play` runs the moment (PassView.playGate). It is read at mount only, so the parent may drop it once the
  * moment ended (markGatePlayed) without replaying or remounting anything; remount (a new `key`) to play again.
  * An unmount mid-moment (the poll returned another state) cancels every timer: the new state wins at once.
- * `announce` (default on): the moment moves focus to the button (preventScroll) and says passStatus
- * `announce.in` through the card's aria-live region. `onMomentEnd` fires when the moment is over.
+ * `announce` (default on): the moment moves focus to the button (preventScroll; if the button is off screen, it is
+ * then scrolled into view) and says passStatus `announce.in` through the card's aria-live region. `onMomentEnd`
+ * fires when the moment is over. `demo`: the button opens DEMO_TELEGRAM_URL, with the demo line under it.
  * The coin is the screen's (P6): it opens in the same moment from Coin.setState("confirmed").
  */
 export function YoureIn({
@@ -58,6 +68,7 @@ export function YoureIn({
   paidZec,
   telegramUrl,
   bound = false,
+  demo = false,
   play = false,
   announce = true,
   now,
@@ -73,6 +84,8 @@ export function YoureIn({
   telegramUrl: string | null;
   /** A Telegram account holds the pass (heldByTelegram): the line under the button says the bot lets it in. */
   bound?: boolean;
+  /** The server runs in demo mode: its bot isn't on Telegram (see DEMO_TELEGRAM_URL). */
+  demo?: boolean;
   play?: boolean;
   announce?: boolean;
   /** A frozen clock (ms) for fixtures; leave out for live relative words. */
@@ -101,7 +114,18 @@ export function YoureIn({
     const at = (ms: number) => (reduced ? REDUCED_AT : ms);
     const ids: ReturnType<typeof setTimeout>[] = [];
     if (announce) {
-      ids.push(setTimeout(() => linkRef.current?.focus({ preventScroll: true }), at(AT.button)));
+      ids.push(
+        setTimeout(() => {
+          const link = linkRef.current;
+          if (!link) return;
+          link.focus({ preventScroll: true });
+          // Focus never lands off screen: under the sticky header, or below the fold on a short window.
+          const box = link.getBoundingClientRect();
+          const top = headerBottom();
+          if (box.top < top) scrollUnderHeader(box.top - FOCUS_ROOM, reduced);
+          else if (box.bottom > window.innerHeight) scrollUnderHeader(box.bottom + FOCUS_ROOM - window.innerHeight + top, reduced);
+        }, at(AT.button)),
+      );
       ids.push(setTimeout(() => setSaid(latest.current.line), at(AT.facts)));
     }
     ids.push(setTimeout(() => latest.current.onMomentEnd?.(), at(AT.end)));
@@ -135,13 +159,15 @@ export function YoureIn({
       </Rise>
       <Rise at={AT.button} on={on} className="mt-6 grid w-full justify-items-center gap-2">
         <Button asChild size="xl" className="w-full sm:w-auto">
-          <a ref={linkRef} href={telegramUrl ?? BOT_URL} target="_blank" rel="noopener noreferrer">
+          <a ref={linkRef} href={demo ? DEMO_TELEGRAM_URL : (telegramUrl ?? BOT_URL)} target="_blank" rel="noopener noreferrer">
             <Send aria-hidden />
             {t("in.button")}
             <span className="sr-only"> ({t("newTab")})</span>
           </a>
         </Button>
-        <p className="max-w-[44ch] text-small text-balance">{t(bound ? "in.joinedBound" : "in.joinedBot")}</p>
+        <p className="max-w-[44ch] text-small text-balance">
+          {demo ? t("in.demo", { bot: BOT_HANDLE }) : t(bound ? "in.joinedBound" : "in.joinedBot")}
+        </p>
       </Rise>
       <Rise at={AT.facts} on={on} className="@container mt-6 grid w-full gap-4">
         {/* Two columns once both fit (the amount never wraps); one under 18rem (a 320 px phone). */}

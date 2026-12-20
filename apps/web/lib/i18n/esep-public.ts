@@ -42,7 +42,7 @@ export const esepPublic = defineDict({
         rows: "{n} payments, {zec} in all",
         columns: "Read from column {date} (date) and column {amount} (amount). The other {ignored} columns stay in your browser.",
         month: "Report month",
-        outside: "{n} payments from other months are left out. Order another report for them.",
+        outside: "Payments from other months ({n}) are left out. Order another report for them.",
         first: "First payments",
         more: "and {n} more",
         none: "No payments in this month.",
@@ -56,6 +56,7 @@ export const esepPublic = defineDict({
         too_long: "The list is too long. Send one month at a time.",
         too_many_rows: "At most {rows} payments per report. Split the file.",
         columns: "This line has another number of columns than the first one. Use one separator, and a dot for decimals in a comma-separated file.",
+        no_columns: "Couldn't find a date column and an amount column. Each line needs a date and a ZEC amount, like 2026-12-01,0.5.",
         formula: "A value starts with =, +, -, @ or a tab, which spreadsheets run as a formula. Remove it.",
         date: "The date is not valid. Use YYYY-MM-DD or DD.MM.YYYY.",
         future_date: "The date is in the future.",
@@ -95,6 +96,7 @@ export const esepPublic = defineDict({
     },
     order: {
       title: "Esep report {n}",
+      network: { testnet: "Testnet", mainnet: "Mainnet" },
       period: "{from} to {to}",
       rows: "{n} payments, {zec}",
       status: {
@@ -133,6 +135,7 @@ export const esepPublic = defineDict({
       failed: {
         title: "The report could not be made",
         body: "Rates or the AI stayed unavailable after several tries. Your payment is recorded under the memo \"Esep report {n}\": quote it to the operator of this server. They can run the report again until {date}, or send the payment back.",
+        refund: "It was not made in time, so the list was deleted and the report can't be run again. Your payment is recorded under the memo \"Esep report {n}\": quote it to the operator of this server to get it back.",
       },
       expired: {
         title: "This order is closed",
@@ -148,11 +151,14 @@ export const esepPublic = defineDict({
         exact: "exact payload",
         never: "Never sent: addresses, txids, memos, names, this link. The tax is computed by code; the AI only explains it.",
         waiting: "Shown here once your payment is confirmed: the exact text Esep sends to the AI.",
+        preparing: "Esep is valuing your payments in tenge. The exact text it sends to the AI appears here in a moment.",
+        none: "Nothing was sent to the AI for this order.",
       },
       report: {
         estimate: "estimate",
         base: "Income (tax base)",
         tax: "Tax to pay",
+        noTax: "Not computed for this regime",
         next: "Next steps",
         fallback: "AI explanation unavailable: showing the numbers with fixed text.",
         simulatedAi: "Written by a simulated AI (demo): no Overpay credits were spent.",
@@ -165,9 +171,22 @@ export const esepPublic = defineDict({
         note3: "Selling ZEC later is property income (form 270.00). Esep does not compute that.",
         source: "Valuation: ZEC/USD (CoinGecko, daily) × USD/KZT (National Bank of Kazakhstan) on each payment's day.",
       },
-      notFound: { title: "This link doesn't work", body: "Check that you copied the whole link." },
-      loadFailed: { title: "Can't load the report", retry: "Try again" },
+      notFound: { title: "This link doesn't work", body: "Check that you copied the whole link. Report links are long." },
+      loadFailed: { title: "Can't load the report", body: "The server didn't answer. Check your connection and try again.", retry: "Try again" },
       newReport: "New report",
+      home: "Home",
+    },
+    /** The report month in the month select: "December 2026". Spelled out, not Intl: Chrome has no Kazakh month names. */
+    months: {
+      "01": "January", "02": "February", "03": "March", "04": "April", "05": "May", "06": "June",
+      "07": "July", "08": "August", "09": "September", "10": "October", "11": "November", "12": "December",
+    },
+    /** Page titles (generateMetadata in app/(public)/esep). The root layout adds " · Qaqpa". */
+    meta: {
+      upload: "Esep for hire",
+      description: "Esep for hire: upload the ZEC payments you received, pay one small shielded price, get a tax draft for your accountant in Kazakh, Russian or English. A draft, not tax advice.",
+      report: "Esep report",
+      missing: "This report link doesn't work",
     },
   },
   ru: {
@@ -216,6 +235,7 @@ export const esepPublic = defineDict({
         too_long: "Список слишком длинный. Отправляйте по одному месяцу.",
         too_many_rows: "Не больше {rows} платежей в одном отчёте. Разделите файл.",
         columns: "В этой строке другое число столбцов, чем в первой. Используйте один разделитель, а в файле с запятыми — точку для дробей.",
+        no_columns: "Не найдены столбец с датой и столбец с суммой. В каждой строке нужны дата и сумма в ZEC, например 2026-12-01,0.5.",
         formula: "Значение начинается с =, +, -, @ или табуляции: таблицы выполняют такое как формулу. Уберите его.",
         date: "Неверная дата. Используйте ГГГГ-ММ-ДД или ДД.ММ.ГГГГ.",
         future_date: "Дата в будущем.",
@@ -252,6 +272,7 @@ export const esepPublic = defineDict({
     },
     order: {
       title: "Отчёт Esep {n}",
+      network: { testnet: "Тестовая сеть", mainnet: "Основная сеть" },
       period: "с {from} по {to}",
       rows: "Платежей: {n}, {zec}",
       status: {
@@ -290,6 +311,7 @@ export const esepPublic = defineDict({
       failed: {
         title: "Отчёт не удалось сделать",
         body: "Курсы или ИИ оставались недоступны после нескольких попыток. Ваш платёж записан с мемо «Esep report {n}»: назовите его оператору этого сервера. До {date} он может запустить отчёт снова или вернуть оплату.",
+        refund: "Он не был сделан вовремя, поэтому список удалён и запустить отчёт снова нельзя. Ваш платёж записан с мемо «Esep report {n}»: назовите его оператору этого сервера, чтобы вернуть оплату.",
       },
       expired: {
         title: "Заказ закрыт",
@@ -305,11 +327,14 @@ export const esepPublic = defineDict({
         exact: "точные данные",
         never: "Никогда не отправляются: адреса, txid, мемо, имена, эта ссылка. Налог считает программа; ИИ только объясняет.",
         waiting: "Появится здесь после подтверждения платежа: ровно тот текст, который Esep отправит ИИ.",
+        preparing: "Esep переводит платежи в тенге. Точный текст для ИИ сейчас появится здесь.",
+        none: "По этому заказу ИИ ничего не отправлялось.",
       },
       report: {
         estimate: "оценка",
         base: "Доход (база налога)",
         tax: "Налог к уплате",
+        noTax: "Для этого режима не считается",
         next: "Что сделать",
         fallback: "Пояснение ИИ недоступно: показаны числа с готовым текстом.",
         simulatedAi: "Написано симулированным ИИ (демо): кредиты Overpay не потрачены.",
@@ -322,9 +347,20 @@ export const esepPublic = defineDict({
         note3: "Продажа ZEC позже — имущественный доход (форма 270.00). Esep его не считает.",
         source: "Оценка: ZEC/USD (CoinGecko, по дням) × USD/KZT (Национальный банк РК) на день каждого платежа.",
       },
-      notFound: { title: "Ссылка не работает", body: "Проверьте, что скопировали ссылку целиком." },
-      loadFailed: { title: "Не удалось загрузить отчёт", retry: "Попробовать снова" },
+      notFound: { title: "Ссылка не работает", body: "Проверьте, что скопировали ссылку целиком: ссылки на отчёт длинные." },
+      loadFailed: { title: "Не удалось загрузить отчёт", body: "Сервер не ответил. Проверьте подключение и попробуйте снова.", retry: "Попробовать снова" },
       newReport: "Новый отчёт",
+      home: "На главную",
+    },
+    months: {
+      "01": "Январь", "02": "Февраль", "03": "Март", "04": "Апрель", "05": "Май", "06": "Июнь",
+      "07": "Июль", "08": "Август", "09": "Сентябрь", "10": "Октябрь", "11": "Ноябрь", "12": "Декабрь",
+    },
+    meta: {
+      upload: "Esep по запросу",
+      description: "Esep по запросу: загрузите полученные платежи в ZEC, заплатите небольшую экранированную цену и получите черновик налога для бухгалтера на казахском, русском или английском. Черновик, не налоговая консультация.",
+      report: "Отчёт Esep",
+      missing: "Ссылка на отчёт не работает",
     },
   },
   kk: {
@@ -373,6 +409,7 @@ export const esepPublic = defineDict({
         too_long: "Тізім тым ұзын. Бір-бір айдан жіберіңіз.",
         too_many_rows: "Бір есепте {rows} төлемнен аспауы керек. Файлды бөліңіз.",
         columns: "Бұл жолдағы бағандар саны бірінші жолдағыдан басқа. Бір бөлгішті қолданыңыз, ал үтірмен бөлінген файлда бөлшекке нүкте қойыңыз.",
+        no_columns: "Күн бағаны мен сома бағаны табылмады. Әр жолда күн мен ZEC сомасы болуы керек, мысалы 2026-12-01,0.5.",
         formula: "Мән =, +, -, @ немесе табуляциядан басталады: кестелер мұны формула ретінде орындайды. Оны алып тастаңыз.",
         date: "Күн дұрыс емес. ЖЖЖЖ-АА-КК немесе КК.АА.ЖЖЖЖ пішімін қолданыңыз.",
         future_date: "Күн болашақта.",
@@ -409,6 +446,7 @@ export const esepPublic = defineDict({
     },
     order: {
       title: "Esep есебі {n}",
+      network: { testnet: "Тестілік желі", mainnet: "Негізгі желі" },
       period: "{from} – {to}",
       rows: "{n} төлем, {zec}",
       status: {
@@ -447,6 +485,7 @@ export const esepPublic = defineDict({
       failed: {
         title: "Есепті жасау мүмкін болмады",
         body: "Бірнеше әрекеттен кейін де бағамдар немесе ЖИ қолжетімсіз болды. Төлеміңіз «Esep report {n}» мемосымен тіркелді: оны осы сервердің операторына айтыңыз. Ол {date} дейін есепті қайта іске қоса алады немесе төлемді қайтара алады.",
+        refund: "Ол уақытында жасалмады, сондықтан тізім жойылды және есепті қайта іске қосу мүмкін емес. Төлеміңіз «Esep report {n}» мемосымен тіркелді: төлемді қайтару үшін оны осы сервердің операторына айтыңыз.",
       },
       expired: {
         title: "Тапсырыс жабылды",
@@ -462,11 +501,14 @@ export const esepPublic = defineDict({
         exact: "дәл деректер",
         never: "Ешқашан жіберілмейді: мекенжайлар, txid, мемо, аттар, осы сілтеме. Салықты бағдарлама есептейді; ЖИ тек түсіндіреді.",
         waiting: "Төлем расталғаннан кейін осында көрсетіледі: Esep ЖИ-ге жіберетін мәтіннің дәл өзі.",
+        preparing: "Esep төлемдеріңізді теңгеге аударып жатыр. ЖИ-ге жіберілетін мәтіннің дәл өзі осында жақында көрсетіледі.",
+        none: "Бұл тапсырыс бойынша ЖИ-ге ештеңе жіберілмеді.",
       },
       report: {
         estimate: "бағалау",
         base: "Табыс (салық базасы)",
         tax: "Төленетін салық",
+        noTax: "Бұл режимде есептелмейді",
         next: "Келесі қадамдар",
         fallback: "ЖИ түсіндірмесі қолжетімсіз: сандар дайын мәтінмен көрсетілген.",
         simulatedAi: "Симуляцияланған ЖИ жазды (демо): Overpay кредиттері жұмсалмады.",
@@ -479,9 +521,20 @@ export const esepPublic = defineDict({
         note3: "ZEC-ті кейін сату — мүліктік табыс (270.00 нысаны). Esep оны есептемейді.",
         source: "Бағалау: әр төлем күніндегі ZEC/USD (CoinGecko, күндік) × USD/KZT (Қазақстан Ұлттық банкі).",
       },
-      notFound: { title: "Бұл сілтеме жұмыс істемейді", body: "Сілтемені толық көшіргеніңізді тексеріңіз." },
-      loadFailed: { title: "Есепті жүктеу мүмкін болмады", retry: "Қайталау" },
+      notFound: { title: "Бұл сілтеме жұмыс істемейді", body: "Сілтемені толық көшіргеніңізді тексеріңіз: есеп сілтемелері ұзын." },
+      loadFailed: { title: "Есепті жүктеу мүмкін болмады", body: "Сервер жауап бермеді. Байланысты тексеріп, қайталап көріңіз.", retry: "Қайталау" },
       newReport: "Жаңа есеп",
+      home: "Басты бет",
+    },
+    months: {
+      "01": "Қаңтар", "02": "Ақпан", "03": "Наурыз", "04": "Сәуір", "05": "Мамыр", "06": "Маусым",
+      "07": "Шілде", "08": "Тамыз", "09": "Қыркүйек", "10": "Қазан", "11": "Қараша", "12": "Желтоқсан",
+    },
+    meta: {
+      upload: "Сұраныс бойынша Esep",
+      description: "Сұраныс бойынша Esep: алған ZEC төлемдеріңізді жүктеңіз, шағын экрандалған бағаны төлеңіз және бухгалтерге арналған салық жобасын қазақ, орыс немесе ағылшын тілінде алыңыз. Бұл жоба, салық кеңесі емес.",
+      report: "Esep есебі",
+      missing: "Есеп сілтемесі жұмыс істемейді",
     },
   },
 });

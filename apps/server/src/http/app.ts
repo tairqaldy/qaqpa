@@ -142,9 +142,9 @@ export type PublicHealth = PublicHealthDTO;
 export function publicHealth(h: HealthDTO): PublicHealth {
   return {
     testnet: h.testnet, demo: h.demo, network: h.network,
-    zecd: { ok: h.zecd.ok, height: h.zecd.height, lag: h.zecd.lag },
-    escrow: h.escrow ? { ok: h.escrow.ok } : null,
-    overpay: { ok: h.overpay.ok },
+    zecd: { ok: h.zecd.ok, height: h.zecd.height, lag: h.zecd.lag, simulated: h.zecd.simulated },
+    escrow: h.escrow ? { ok: h.escrow.ok, simulated: h.escrow.simulated } : null,
+    overpay: { ok: h.overpay.ok, simulated: h.overpay.simulated },
   };
 }
 
@@ -354,7 +354,7 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     return c.json(passes.simulatePassPayment(ctx, b.token, b.zec));
   });
   app.post("/api/demo/deals", async (c) => {
-    const b = parse(z.object({ kind: z.string().max(32).optional(), price: ZecAmount.optional() }), await body(c, true));
+    const b = parse(z.object({ kind: z.string().max(32).optional(), price: ZecAmount.optional(), lang: z.enum(["en", "ru", "kk"]).optional() }), await body(c, true));
     return c.json(await openDemoDeal(ctx, b));
   });
   app.post("/api/demo/deals/:token/simulate", async (c) => {

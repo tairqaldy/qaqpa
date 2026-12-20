@@ -339,10 +339,37 @@ describe("rules", () => {
     expect(derivePass(active, null, NOW).seenPayment).toBeNull();
   });
 
-  it("§3.13: a second payment on an active pass gets the credit line", () => {
-    const twice: PassDTO = { ...active, payments: [...active.payments, { ...active.payments[0], at: "2026-12-19T11:39:00Z" }] };
-    expect(derivePass(twice, null, NOW)).toMatchObject({ note: "credit", paidZec: "0.01265532" });
+  it("§3.13: the credit line shows only when confirmed money above the price is kept", () => {
+    const pay = (kzt: string, at: string, confirmations = 3): PaymentDTO => ({ ...active.payments[0], kzt, at, confirmations });
+    // Two full prices open two periods: nothing left over.
+    const twice: PassDTO = { ...active, payments: [...active.payments, pay("2000.00", "2026-12-19T11:39:00Z")] };
+    expect(derivePass(twice, null, NOW)).toMatchObject({ note: null, paidZec: "0.01265532" });
+    // An underpayment and then the rest add up to the price (PASS-P3-2).
+    const rest: PassDTO = { ...active, payments: [pay("1000.00", "2026-12-19T11:30:00Z"), pay("1000.00", "2026-12-19T11:31:00Z")] };
+    expect(derivePass(rest, null, NOW).note).toBeNull();
+    // Rate rounding under 1 ₸ isn't credit.
+    expect(derivePass({ ...active, payments: [pay("2000.40", "2026-12-19T11:31:00Z")] }, null, NOW).note).toBeNull();
+    // Paid above the price: 500 ₸ kept, in one payment or two.
+    expect(derivePass({ ...active, payments: [pay("2500.00", "2026-12-19T11:31:00Z")] }, null, NOW).note).toBe("credit");
+    const over: PassDTO = { ...active, payments: [...active.payments, pay("2500.00", "2026-12-19T11:39:00Z")] };
+    expect(derivePass(over, null, NOW).note).toBe("credit");
+    // A payment still at 0 confirmations isn't counted yet; neither is a pass that isn't active.
+    expect(derivePass({ ...active, payments: [...active.payments, pay("2500.00", "2026-12-19T11:39:00Z", 0)] }, null, NOW).note).toBeNull();
+    expect(derivePass({ ...grace, payments: [pay("2500.00", "2026-12-19T11:31:00Z")] }, null, NOW).note).toBeNull();
+    // A lifetime plan opens once: everything after the price is credit.
+    expect(derivePass({ ...lifetime, payments: [pay(lifetime.plan.price.kzt, "2026-12-19T11:31:00Z"), pay("100.00", "2026-12-19T11:39:00Z")] }, null, NOW).note).toBe("credit");
     expect(derivePass(active, null, NOW).note).toBeNull();
+  });
+
+  it("a page left open reads again once the end passes on its clock (PASS-P2-4)", () => {
+    const end = Date.parse(active.expiresAt!);
+    expect(derivePass(active, null, end - 1000).poll).toBe(false);
+    expect(derivePass(active, null, end).poll).toBe(true);
+    const until = Date.parse(accessUntil(grace)!);
+    expect(derivePass(grace, null, until - 1000).poll).toBe(false);
+    expect(derivePass(grace, null, until + 1000).poll).toBe(true);
+    expect(derivePass(lifetime, null, NOW + 400 * DAY).poll).toBe(false);
+    expect(derivePass(expired, null, NOW + 400 * DAY).poll).toBe(false);
   });
 
   it("§3.13: no late-rate line without a late flag in the DTO", () => {

@@ -4,7 +4,8 @@
 import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
-  title: "Qaqpa",
+  // Absolute: the root template ("%s · Qaqpa") would read "Qaqpa · Qaqpa".
+  title: { absolute: "Qaqpa" },
   robots: { index: false, follow: false },
 };
 

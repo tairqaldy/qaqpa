@@ -13,7 +13,9 @@
 // - a refund sends what arrived minus ESCROW_NETWORK_FEE_ZAT (startRefund): Kepil's 1% fee is not taken on a refund,
 //   so the refund receipt says so in the fee row;
 // - `payout.status` is pending | sent | confirmed | failed ("sending" reads pending); `spendableInBlocks` is the count
-//   of blocks until the deposit has 10 confirmations, sent only while the payout is pending.
+//   of blocks until the deposit has ESCROW_SPEND_CONFS confirmations, sent only while the payout is pending. That
+//   number is {confs} here: 10, or 3 on the demo server (lib/flow/deal-view.ts spendConfsOf). RU says it in the
+//   genitive plural ("после {confs} подтверждений", "ждёт {confs} подтверждений"), right for both 3 and 10.
 
 import { defineDict, type Strings } from "../core";
 
@@ -21,10 +23,10 @@ const en = {
   /** §4.9 `received` (verified, the payout not sent yet). */
   received: {
     title: "Received",
-    bodyBuyer: "Kepil pays {amount} to the seller once the deposit has 10 confirmations.",
-    bodySeller: "Kepil pays you {amount} once the deposit has 10 confirmations.",
+    bodyBuyer: "Kepil pays {amount} to the seller once the deposit has {confs} confirmations.",
+    bodySeller: "Kepil pays you {amount} once the deposit has {confs} confirmations.",
     /** W43 */
-    blocks: "Payouts wait until the deposit has 10 confirmations: about {n} more {word}.",
+    blocks: "Payouts wait until the deposit has {confs} confirmations: about {n} more {word}.",
   },
   /** §4.9 `payout` (releasing, refunding). */
   payout: {
@@ -42,15 +44,15 @@ const en = {
       refundAll: "Kepil refunds {amount}: everything that arrived.",
     },
     release: {
-      pending: "Payout waiting for 10 confirmations · about {n} {word}",
-      pendingNoCount: "Payout waiting for 10 confirmations",
+      pending: "Payout waiting for {confs} confirmations · about {n} {word}",
+      pendingNoCount: "Payout waiting for {confs} confirmations",
       ready: "Payout going out now",
       sent: "Payout sent · final at 1 confirmation",
       confirmed: "Payout confirmed",
     },
     refund: {
-      pending: "Refund waiting for 10 confirmations · about {n} {word}",
-      pendingNoCount: "Refund waiting for 10 confirmations",
+      pending: "Refund waiting for {confs} confirmations · about {n} {word}",
+      pendingNoCount: "Refund waiting for {confs} confirmations",
       ready: "Refund going out now",
       sent: "Refund sent · final at 1 confirmation",
       confirmed: "Refund confirmed",
@@ -186,9 +188,9 @@ const en = {
 const ru: Strings<typeof en> = {
   received: {
     title: "Получено",
-    bodyBuyer: "Kepil выплатит продавцу {amount}, когда у депозита будет 10 подтверждений.",
-    bodySeller: "Kepil выплатит вам {amount}, когда у депозита будет 10 подтверждений.",
-    blocks: "Выплата возможна после 10 подтверждений депозита: ещё около {n} {word}.",
+    bodyBuyer: "Kepil выплатит продавцу {amount} после {confs} подтверждений депозита.",
+    bodySeller: "Kepil выплатит вам {amount} после {confs} подтверждений депозита.",
+    blocks: "Выплата возможна после {confs} подтверждений депозита: ещё около {n} {word}.",
   },
   payout: {
     title: {
@@ -204,15 +206,15 @@ const ru: Strings<typeof en> = {
       refundAll: "Kepil вернёт {amount}: всю поступившую сумму.",
     },
     release: {
-      pending: "Выплата ждёт 10 подтверждений · около {n} {word}",
-      pendingNoCount: "Выплата ждёт 10 подтверждений",
+      pending: "Выплата ждёт {confs} подтверждений · около {n} {word}",
+      pendingNoCount: "Выплата ждёт {confs} подтверждений",
       ready: "Выплата отправляется",
       sent: "Выплата отправлена · окончательно после 1 подтверждения",
       confirmed: "Выплата подтверждена",
     },
     refund: {
-      pending: "Возврат ждёт 10 подтверждений · около {n} {word}",
-      pendingNoCount: "Возврат ждёт 10 подтверждений",
+      pending: "Возврат ждёт {confs} подтверждений · около {n} {word}",
+      pendingNoCount: "Возврат ждёт {confs} подтверждений",
       ready: "Возврат отправляется",
       sent: "Возврат отправлен · окончательно после 1 подтверждения",
       confirmed: "Возврат подтверждён",
@@ -338,9 +340,9 @@ const ru: Strings<typeof en> = {
 const kk: Strings<typeof en> = {
   received: {
     title: "Алынды",
-    bodyBuyer: "Депозит 10 растау алғанда, Kepil сатушыға {amount} төлейді.",
-    bodySeller: "Депозит 10 растау алғанда, Kepil сізге {amount} төлейді.",
-    blocks: "Төлем депозит 10 растау алғанша күтеді: тағы шамамен {n} {word}.",
+    bodyBuyer: "Депозит {confs} растау алғанда, Kepil сатушыға {amount} төлейді.",
+    bodySeller: "Депозит {confs} растау алғанда, Kepil сізге {amount} төлейді.",
+    blocks: "Төлем депозит {confs} растау алғанша күтеді: тағы шамамен {n} {word}.",
   },
   payout: {
     title: {
@@ -356,15 +358,15 @@ const kk: Strings<typeof en> = {
       refundAll: "Kepil {amount} қайтарады: түскен соманың бәрін.",
     },
     release: {
-      pending: "Төлем 10 растауды күтуде · шамамен {n} {word}",
-      pendingNoCount: "Төлем 10 растауды күтуде",
+      pending: "Төлем {confs} растауды күтуде · шамамен {n} {word}",
+      pendingNoCount: "Төлем {confs} растауды күтуде",
       ready: "Төлем жіберіліп жатыр",
       sent: "Төлем жіберілді · 1 растаудан кейін түпкілікті",
       confirmed: "Төлем расталды",
     },
     refund: {
-      pending: "Қайтару 10 растауды күтуде · шамамен {n} {word}",
-      pendingNoCount: "Қайтару 10 растауды күтуде",
+      pending: "Қайтару {confs} растауды күтуде · шамамен {n} {word}",
+      pendingNoCount: "Қайтару {confs} растауды күтуде",
       ready: "Қайтару жіберіліп жатыр",
       sent: "Қайтару жіберілді · 1 растаудан кейін түпкілікті",
       confirmed: "Қайтару расталды",

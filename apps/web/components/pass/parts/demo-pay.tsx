@@ -9,8 +9,10 @@
 //   secondary "Simulate payment" (StatefulButton) · ghost "Simulate underpayment" (half of what is owed: the demo
 //   server gets it as the `zec` of POST /api/demo/simulate, the mock server as the fraction; the pass turns partial)
 // While a payment is on the network (seen) or the pass is already paid, the card hides: another simulated payment
-// would only overpay. `onSimulate(fraction)` posts and resolves once the page has read the pass again; a failure
-// shows one line under the buttons (white text, AlertCircle; never red: nothing is lost).
+// would only overpay. `renewal`: the renew tray's copy of the card (an active, grace or expired pass), which pays the
+// tray's quote (the pass's latest) and offers no underpayment; the tray hides it once the payment is seen.
+// `onSimulate(fraction)` posts and resolves once the page has read the pass again; a failure shows one line under
+// the buttons (white text, AlertCircle; never red: nothing is lost).
 
 import { useId, useState } from "react";
 import { AlertCircle, FlaskConical } from "lucide-react";
@@ -25,7 +27,12 @@ import { cn } from "@/lib/utils";
 export const PAYABLE: ReadonlySet<PassDTO["status"]> = new Set(["awaiting", "partial"]);
 
 export interface DemoPayProps {
-  pass: Pick<PassDTO, "status">;
+  /** The pass page's card: shown while the pass waits for money (PAYABLE). Not needed with `renewal`. */
+  pass?: Pick<PassDTO, "status">;
+  /** The renew tray's card: shown whatever the status, "Simulate payment" only. */
+  renewal?: boolean;
+  /** A new quote is on its way (the tray's period pick): wait for it, so the payment matches the amount shown. */
+  disabled?: boolean;
   /** Post a simulated payment (1 = what is owed in full; 0.5 = half of it) and read the pass again. */
   onSimulate?: (fraction: number) => Promise<void>;
   /** Offer "Simulate underpayment" (the demo server and the mock server both take a part payment). */
@@ -33,12 +40,12 @@ export interface DemoPayProps {
   className?: string;
 }
 
-export function DemoPay({ pass, onSimulate, underpay = false, className }: DemoPayProps) {
+export function DemoPay({ pass, renewal = false, disabled = false, onSimulate, underpay = false, className }: DemoPayProps) {
   const t = useT(passPay);
   const tc = useT(common);
   const id = useId();
   const [failed, setFailed] = useState<"network" | "generic" | null>(null);
-  if (!PAYABLE.has(pass.status)) return null;
+  if (!renewal && (!pass || !PAYABLE.has(pass.status))) return null;
 
   const run = (fraction: number) => async () => {
     setFailed(null);
@@ -64,13 +71,14 @@ export function DemoPay({ pass, onSimulate, underpay = false, className }: DemoP
           variant="secondary"
           className="w-full min-[480px]:w-auto"
           icon={<FlaskConical aria-hidden />}
+          disabled={disabled}
           label={t("demo.pay")}
           doneLabel={t("demo.done")}
           aria-describedby={failed ? `${id}-error` : undefined}
           onAction={run(1)}
           onError={fail}
         />
-        {underpay && pass.status === "awaiting" && (
+        {underpay && !renewal && pass?.status === "awaiting" && (
           <StatefulButton
             type="button"
             size="lg"

@@ -81,7 +81,8 @@ function Phone() {
         <p className="truncate text-label">{t("phoneBar")}</p>
       </div>
       <div aria-hidden className="flex min-h-0 flex-1 flex-col items-start justify-end gap-2 overflow-hidden rounded-card bg-background p-3">
-        <div className="grid w-full max-w-[248px] gap-1 opacity-80 lg:max-w-[264px]">
+        {/* 85%, not less: the buttons' text-2 stays at 4.5:1 or more on the light page (4.99:1; 80% gave 4.42). */}
+        <div className="grid w-full max-w-[248px] gap-1 opacity-85 lg:max-w-[264px]">
           <Bubble body={t("payMsg")} />
           <TgButton>{t("btnPay")}</TgButton>
           <TgButton>{t("btnPayInChat")}</TgButton>

@@ -9,9 +9,11 @@
 import { ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Link2, Settings, ShieldCheck } from "lucide-react";
 import { EmptyState } from "@/components/primitives/empty-state";
 import { Money } from "@/components/primitives/money";
+import { useCoinUnit } from "@/components/primitives/network";
 import { StatusChip } from "@/components/primitives/status-chip";
 import { Button } from "@/components/ui/button";
 import { clockDate } from "@/lib/flow/time";
+import { formatZec } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
 import type { TgDealItem, TgMeDTO, TgPassItem } from "@/lib/tg/types";
@@ -52,8 +54,12 @@ function EmptyLine({ children }: { children: React.ReactNode }) {
   return <li className="px-4 py-4 text-small text-pretty text-ink-2">{children}</li>;
 }
 
+/** Esep for hire's price per report (the server's DEFAULT_REPORT_PRICE_ZAT), in the network's unit. */
+const ESEP_PRICE_ZEC = "0.001";
+
 export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, onEsep, onBot, onSettings }: HomeScreenProps) {
   const t = useT(tg);
+  const unit = useCoinUnit();
   const notLinked = !me.isCreator && me.counts.passes + me.counts.deals === 0 && (passes?.length ?? 0) === 0 && (deals?.length ?? 0) === 0;
   // The creator runs the channel: an empty "My passes" card above her deals says nothing.
   const showPasses = !(me.isCreator && passes !== null && passes.length === 0);
@@ -170,14 +176,20 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                       {d.needsYou && <span className="sr-only">. {t("home.needsYou")}</span>}
                     </span>
                   }
-                  trailing={<Money zec={d.price.zec} size="sm" className="text-ink" />}
+                  // "Kepil #id" under the amount: it tells rows with the same title apart, so it never truncates.
+                  trailing={
+                    <span className="grid justify-items-end gap-0.5">
+                      <Money zec={d.price.zec} size="sm" className="text-ink" />
+                      <span className="text-small text-ink-2 tabular-nums">{t("home.dealTitle", { id: d.id })}</span>
+                    </span>
+                  }
+                  // One 20 px line that wraps and clips: "You buy" shows whole when it fits next to the chip, else not
+                  // at all (never "Y…"); the deal screen says it again.
                   subtitle={
-                    <>
+                    <span className="flex h-5 min-w-0 flex-wrap items-center gap-x-2 overflow-hidden">
                       <StatusChip kind="deal" status={d.status} role={d.role} className="h-5 shrink-0 px-1.5 text-[0.6875rem] [&_svg]:size-3" />
-                      <span className="min-w-0 truncate">
-                        {t("home.dealTitle", { id: d.id })} · {t(d.role === "seller" ? "deal.sell" : "deal.buy")}
-                      </span>
-                    </>
+                      <span className="whitespace-nowrap">{t(d.role === "seller" ? "deal.sell" : "deal.buy")}</span>
+                    </span>
                   }
                 />
               ))
@@ -192,7 +204,7 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
         title={t("home.esepTitle")}
         body={
           <>
-            {t("home.esepBody")}
+            {t("home.esepBody", { price: formatZec(ESEP_PRICE_ZEC, { unit }) })}
             <span className="mt-1.5 flex items-center gap-1 font-medium text-ink">
               {t("home.esepCta")}
               <ArrowUpRight aria-hidden className="size-3.5" />

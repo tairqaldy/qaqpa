@@ -14,7 +14,8 @@
 //                   the network fee and keeps no 1% fee), then "Network fee {fee} {unit}" when that is above 0 (W32)
 //   Paid to the seller {sellerGets} {unit}   or   Refunded {payout.zec} {unit}
 //   Date            the time of the `released` or `refunded` event, with its year (a record)
-//   Transaction     TxidChip (on paper: the full 64-character txid in mono)
+//   Transaction     TxidChip (on paper: the full 64-character txid in mono; a demo server's simulated txid adds
+//                   "Simulated, not on chain", as the chip does on screen, so a demo receipt never reads as real)
 //   Network         Zcash testnet
 //
 // Footer: "Made from the Qaqpa server's records. Kepil is a custodial testnet service." and, for a real txid, the
@@ -32,6 +33,7 @@ import { zecToZat } from "@/lib/flow/status";
 import { clockDateTime } from "@/lib/flow/time";
 import { useT } from "@/lib/i18n";
 import { dealFinal } from "@/lib/i18n/flow/deal-final";
+import { live } from "@/lib/i18n/flow/live";
 import { cn } from "@/lib/utils";
 
 /** clockDateTime prints the year when `now` is in another year; a receipt always prints it. */
@@ -57,6 +59,7 @@ const sameAmount = (a: string, b: string) => {
 
 export function DealReceipt({ deal, view, titleAs = "h3", className }: DealReceiptProps) {
   const t = useT(dealFinal);
+  const tl = useT(live);
   if (deal.status !== "released" && deal.status !== "refunded") return null;
   const release = deal.status === "released";
   const money = (zec: string): ReactNode => <Money zec={zec} size="inherit" />;
@@ -69,7 +72,7 @@ export function DealReceipt({ deal, view, titleAs = "h3", className }: DealRecei
 
   const rows: ReceiptRow[] = [
     { label: t("receipt.rows.deal"), value: t("receipt.rows.dealValue", { id: deal.id }) },
-    { label: t("receipt.rows.what"), value: <span className="break-words">{deal.terms.what}</span> },
+    { label: t("receipt.rows.what"), value: <span className="[overflow-wrap:anywhere]">{deal.terms.what}</span> },
     { label: t("receipt.rows.price"), value: money(deal.price.zec) },
   ];
   if (release) {
@@ -91,7 +94,12 @@ export function DealReceipt({ deal, view, titleAs = "h3", className }: DealRecei
       label: t("receipt.rows.tx"),
       // The short txid stays on one line in the narrow value column (its "…" is a break opportunity otherwise).
       value: <TxidChip txid={txid} network={network} note={false} className="justify-items-end [&_[title]]:whitespace-nowrap" />,
-      printValue: <span className="font-mono text-small break-all">{txid}</span>,
+      printValue: (
+        <>
+          <span className="font-mono text-small break-all">{txid}</span>
+          {!isRealTxid(txid) && <span data-slot="receipt-simulated" className="text-small">{` · ${tl("txid.simulated")}`}</span>}
+        </>
+      ),
     });
   }
   rows.push({ label: t("receipt.rows.network"), value: t(`receipt.network.${network}`) });

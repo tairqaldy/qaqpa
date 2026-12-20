@@ -32,6 +32,11 @@ const en = {
      */
     joinedBound: "Your pass is linked to your Telegram account, so the bot lets that account into the channel.",
     joinedBot: "Open the bot: it links this pass to your Telegram account and sends a one-time invite to the channel.",
+    /**
+     * Demo mode, in place of the line above (and under the Active and Grace cards' button): the server's bot is an
+     * in-process fake, so the button opens the Mini App on sample data (/tg?mock=subscriber). {bot} = @atd_zcash_bot.
+     */
+    demo: "Demo: the bot is simulated here, so this opens the Telegram Mini App on sample data. On the live server it opens {bot} with this pass.",
     until: "Active until",
     paid: "Paid",
     noEnd: "No end date",
@@ -124,6 +129,7 @@ const ru: Strings<typeof en> = {
     button: "Открыть в Telegram",
     joinedBound: "Пропуск привязан к вашему аккаунту Telegram, поэтому бот впускает этот аккаунт в канал.",
     joinedBot: "Откройте бота: он привяжет пропуск к вашему аккаунту Telegram и пришлёт одноразовое приглашение в канал.",
+    demo: "Демо: бот здесь имитируется, поэтому кнопка открывает мини-приложение Telegram на примерах. На рабочем сервере она открывает {bot} с этим пропуском.",
     until: "Активен до",
     paid: "Оплачено",
     noEnd: "Без срока",
@@ -206,6 +212,7 @@ const kk: Strings<typeof en> = {
     button: "Telegram-да ашу",
     joinedBound: "Рұқсатнама Telegram аккаунтыңызға байланған, сондықтан бот осы аккаунтты арнаға кіргізеді.",
     joinedBot: "Ботты ашыңыз: ол рұқсатнаманы Telegram аккаунтыңызға байлап, арнаға бір реттік шақыру жібереді.",
+    demo: "Демо: мұнда бот имитацияланған, сондықтан батырма Telegram мини-қосымшасын үлгі деректермен ашады. Нақты серверде ол осы рұқсатнамамен {bot} ботын ашады.",
     until: "Жарамдылық мерзімі",
     paid: "Төленді",
     noEnd: "Мерзімсіз",

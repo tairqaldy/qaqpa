@@ -158,6 +158,20 @@ describe("http: layer only", () => {
     expect((await post(demo, "/api/demo/deals", { kind: "service" })).status).toBe(200);
   });
 
+  it("demo: POST /api/demo/deals writes the terms in the language asked for (English by default) and stores that language", async () => {
+    const app = createApp(makeTestKit().ctx);
+    const en = await (await post(app, "/api/demo/deals", { kind: "service" })).json();
+    expect(en.buyer).not.toContain("?lang=");
+    expect((await (await app.request(`/api/deals/${en.buyerToken}`)).json()).terms).toMatchObject({ what: "Logo design, three options", lang: "en" });
+    for (const [lang, what] of [["ru", "Дизайн логотипа, три варианта"], ["kk", "Логотип дизайны, үш нұсқа"]] as const) {
+      const d = await (await post(app, "/api/demo/deals", { kind: "service", lang })).json();
+      expect(d.buyer).toMatch(new RegExp(`/d/${d.buyerToken}\\?lang=${lang}$`));
+      expect(d.seller).toMatch(new RegExp(`/d/${d.sellerToken}\\?lang=${lang}$`));
+      expect((await (await app.request(`/api/deals/${d.sellerToken}`)).json()).terms).toMatchObject({ what, lang });
+    }
+    expect((await post(app, "/api/demo/deals", { lang: "de" })).status).toBe(400);
+  });
+
   it("admin: after 30 failed tries wrong tokens from that address get 429 until the window ends; the right token still works (AUTH-4)", async () => {
     const kit = makeTestKit();
     const app = createApp(kit.ctx);
@@ -182,9 +196,9 @@ describe("http: layer only", () => {
     expect(pub.status).toBe(200);
     expect(await pub.json()).toEqual({
       testnet: true, demo: true, network: "testnet",
-      zecd: { ok: true, height: expect.any(Number), lag: null },
-      escrow: { ok: true },
-      overpay: { ok: true },
+      zecd: { ok: true, height: expect.any(Number), lag: null, simulated: true },
+      escrow: { ok: true, simulated: true },
+      overpay: { ok: true, simulated: true },
     });
     expect((await app.request("/api/admin/health")).status).toBe(401);
     const adm = await app.request("/api/admin/health", { headers: AUTH });

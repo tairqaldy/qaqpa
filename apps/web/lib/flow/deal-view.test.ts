@@ -16,7 +16,7 @@ import {
   type DealMemory,
   type MemoryStorage,
 } from "./deal-memory";
-import { DEAL_POLL_MS, deriveDeal, type DealView } from "./deal-view";
+import { DEAL_POLL_MS, deriveDeal, spendConfsOf, type DealView } from "./deal-view";
 import { dealMemoryKey as previewDealKey, memoryEntry, parsePreviewQuery, PREVIEW_CATALOG } from "./preview";
 import { statusView } from "./status";
 
@@ -536,6 +536,13 @@ describe("cards by status (§4.2)", () => {
     expect(deriveDeal({ ...heldBuyerService, spendableInBlocks: 14 }, null, NOW).confs).toBe(0);
     expect(deriveDeal({ ...heldBuyerService, spendableInBlocks: null }, null, NOW).confs).toBeNull();
     expect(deriveDeal({ ...releasedSeller, spendableInBlocks: 3 }, null, NOW).confs).toBeNull();
+  });
+
+  it("confs on the demo server count to 3 (apps/server/src/demo.ts tuneDemo)", () => {
+    expect(spendConfsOf({ demo: true })).toBe(3);
+    expect(spendConfsOf({ demo: false })).toBe(10);
+    expect(deriveDeal({ ...heldBuyerService, demo: true, spendableInBlocks: 2 }, null, NOW).confs).toBe(1);
+    expect(deriveDeal({ ...heldBuyerService, demo: true, spendableInBlocks: 0 }, null, NOW).confs).toBe(3);
   });
 
   it("acceptBySoon only while delivered, under 2 hours", () => {

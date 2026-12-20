@@ -51,7 +51,7 @@ export function DealHead({ deal, statusKey, quiet = false, announce = true, head
       <p className="text-label text-ink-2 tabular-nums">
         {`${t("head.label", { id: deal.id })}\u00A0· ${t(deal.role === "buyer" ? "head.role.buyer" : "head.role.seller")}`}
       </p>
-      <Heading title={what} className="mt-1 line-clamp-2 max-w-full text-h1 break-words">
+      <Heading title={what} className="mt-1 line-clamp-2 max-w-full text-h1 [overflow-wrap:anywhere]">
         {what}
       </Heading>
       <StatusChip kind="deal" status={key} role={deal.role} quiet={quiet} className="mt-3" />

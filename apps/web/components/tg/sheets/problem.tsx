@@ -5,7 +5,7 @@
 // text is not empty, closing the Mini App asks first (§2.6, wired by the deal screen). The button stays off until
 // the text has PROBLEM_MIN characters.
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Tray } from "@/components/primitives/tray";
 import { useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
@@ -20,16 +20,19 @@ export function ProblemSheet({
   onOpenChange,
   text,
   onText,
+  footer,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   text: string;
   onText: (text: string) => void;
+  /** The action in the page where Telegram draws no MainButton (a plain browser). */
+  footer?: ReactNode;
 }) {
   const t = useT(tg);
   const id = useId();
   return (
-    <Tray open={open} onOpenChange={onOpenChange} title={t("sheets.problem.title")}>
+    <Tray open={open} onOpenChange={onOpenChange} title={t("sheets.problem.title")} footer={footer}>
       <div className="grid gap-4 pt-1 pb-2">
         <NoteField
           id={id}

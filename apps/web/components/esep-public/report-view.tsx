@@ -6,11 +6,12 @@ import { useMemo } from "react";
 import { Eye, Info, Printer, TriangleAlert } from "lucide-react";
 import { makeT, useT } from "@/lib/i18n";
 import { esepPublic } from "@/lib/i18n/esep-public";
-import { formatDateTime, formatKzt } from "@/lib/format";
+import { formatKzt } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { GlassCard } from "@/components/primitives/glass-card";
 import { Button } from "@/components/ui/button";
-import type { EsepReport, ReportOrderDTO } from "./api";
+import type { EsepReport, ReportOrderDTO, ReportStatus } from "./api";
+import { esepDateTime } from "./dates";
 
 export function ReportView({ order, report }: { order: ReportOrderDTO; report: EsepReport }) {
   // In the report's own language, so a printed page reads as one document whatever language the site is in.
@@ -18,7 +19,7 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
   const r = report;
   const ai = order.ai;
   return (
-    <GlassCard as="article" spotlight={false} className="grid gap-5 p-5 print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none sm:p-6" aria-labelledby="esep-headline">
+    <GlassCard as="article" spotlight={false} className="grid grid-cols-1 gap-5 p-5 print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none sm:p-6" aria-labelledby="esep-headline">
       <div className="grid gap-2">
         {ai?.fallback && <p className="text-xs text-warn print:text-black">{t("order.report.fallback")}</p>}
         <h2 id="esep-headline" className="font-serif text-[30px] leading-[1.05] sm:text-[34px]">{r.headline}</h2>
@@ -35,17 +36,21 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
 
       <div className="grid gap-3 rounded-2xl border border-stroke-strong bg-glass p-4 print:border-neutral-400 print:bg-white">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="eyebrow">{r.tax.regime_label}</span>
+          <span className="eyebrow print:text-neutral-700">{r.tax.regime_label}</span>
           <span className="text-xs text-ink-2 print:text-neutral-700">{t("order.report.estimate")}</span>
         </div>
-        <dl className="grid grid-cols-2 gap-3">
-          <div>
+        {/* Side by side while both amounts fit (390 up), one under the other below that: tenge amounts never break. */}
+        <dl className="flex flex-wrap gap-3">
+          <div className="flex-1 basis-[8.5rem]">
             <dt className="text-xs text-ink-2 print:text-neutral-700">{t("order.report.base")}</dt>
             <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.base_kzt, { tiyn: true })}</dd>
           </div>
-          <div>
+          <div className="flex-1 basis-[8.5rem]">
             <dt className="text-xs text-ink-2 print:text-neutral-700">{t("order.report.tax")}</dt>
-            <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.tax_kzt, { tiyn: true })}</dd>
+            {/* "Ledger only, no tax" promises no tax estimate: a 0 ₸ here would read as "no tax due". */}
+            {order.regime === "general"
+              ? <dd className="pt-1.5 text-sm text-ink-2 print:text-neutral-700">{t("order.report.noTax")}</dd>
+              : <dd className="num font-mono text-2xl font-medium">{formatKzt(r.tax.tax_kzt, { tiyn: true })}</dd>}
           </div>
         </dl>
         <p className="text-[13.5px] text-ink-2 print:text-neutral-700">{r.tax.explanation}</p>
@@ -70,7 +75,7 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
 
       {r.next_steps.length > 0 && (
         <div className="grid gap-1.5">
-          <p className="eyebrow">{t("order.report.next")}</p>
+          <p className="eyebrow print:text-neutral-700">{t("order.report.next")}</p>
           <ol className="grid list-decimal gap-1 pl-5 text-sm">{r.next_steps.map((s) => <li key={s}>{s}</li>)}</ol>
         </div>
       )}
@@ -84,11 +89,11 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
         {ai && (
           <p>{ai.simulated ? t("order.report.simulatedAi") : t("order.report.cost", { cents: ai.costCents, n: ai.attempts })}</p>
         )}
-        {order.doneAt && <p>{t("order.report.made", { date: formatDateTime(order.doneAt, order.lang) })} · {t("order.report.deleteOn", { date: formatDateTime(order.deleteAt, order.lang) })}</p>}
+        {order.doneAt && <p>{t("order.report.made", { date: esepDateTime(order.doneAt, order.lang) })} · {t("order.report.deleteOn", { date: esepDateTime(order.deleteAt, order.lang) })}</p>}
       </div>
 
       <div className="no-print">
-        <Button variant="outline" onClick={() => window.print()}>
+        <Button variant="outline" className="h-auto min-h-11 py-2 whitespace-normal sm:min-h-10" onClick={() => window.print()}>
           <Printer aria-hidden /> {t("order.report.print")}
         </Button>
       </div>
@@ -96,19 +101,23 @@ export function ReportView({ order, report }: { order: ReportOrderDTO; report: E
   );
 }
 
+/** Before the payload exists: waiting for the payment, being valued (paid or running), or never sent (failed). */
+const PAYING: ReadonlySet<ReportStatus> = new Set(["awaiting", "seen", "partial"]);
+
 /** "What the AI sees": the exact JSON Esep sent (or will send), as on the dashboard's Esep page. */
-export function PayloadPanel({ payload }: { payload: Record<string, unknown> | null }) {
+export function PayloadPanel({ payload, status }: { payload: Record<string, unknown> | null; status: ReportStatus }) {
   const t = useT(esepPublic);
+  const empty = PAYING.has(status) ? "order.ai.waiting" : status === "paid" || status === "running" ? "order.ai.preparing" : "order.ai.none";
   return (
-    <GlassCard as="section" spotlight={false} aria-labelledby="esep-ai-sees" className="print:break-before-page print:border-0 print:bg-white print:text-black print:shadow-none">
+    <GlassCard as="section" spotlight={false} aria-labelledby="esep-ai-sees" className="min-w-0 print:break-before-page print:border-0 print:bg-white print:text-black print:shadow-none">
       <div className="flex items-center justify-between border-b border-stroke px-4 py-3 print:border-neutral-400">
         <h2 id="esep-ai-sees" className="inline-flex items-center gap-2 text-[15px] font-medium"><Eye className="size-4" aria-hidden /> {t("order.ai.title")}</h2>
-        <span className="font-mono text-[11px] text-ink-3">{t("order.ai.exact")}</span>
+        <span className="font-mono text-[11px] text-ink-3 print:text-neutral-700">{t("order.ai.exact")}</span>
       </div>
       {payload ? (
         <pre className="max-h-[520px] overflow-auto px-4 py-3 font-mono text-[11.5px] leading-relaxed text-ink-2 print:max-h-none print:overflow-visible print:whitespace-pre-wrap print:text-black">{JSON.stringify(payload, null, 2)}</pre>
       ) : (
-        <p className="px-4 py-3 text-sm text-ink-2">{t("order.ai.waiting")}</p>
+        <p className="px-4 py-3 text-sm text-ink-2">{t(empty)}</p>
       )}
       <p className="border-t border-stroke px-4 py-2.5 text-xs text-ink-3 print:border-neutral-400 print:text-neutral-700">{t("order.ai.never")}</p>
     </GlassCard>

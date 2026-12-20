@@ -164,16 +164,16 @@ describe("every address is checked against NETWORK (G22), so a skipped startup c
 describe("scan lag in health (G22)", () => {
   it("is the chain tip minus the scanned height; null when zecd is down or chainInfo fails", async () => {
     const k = makeTestKit();
-    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: null }); // the in-memory chain knows no tip
+    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: null, simulated: true }); // the in-memory chain knows no tip
     k.watch.lagBlocks = 0;
-    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: 0 });
+    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: 0, simulated: true });
     k.watch.lagBlocks = 7;
-    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: 7 });
+    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: 7, simulated: true });
     k.watch.chainInfo = async () => ({ scanned: 3_200_000, tip: null });
     expect((await health(k.ctx)).zecd.lag).toBeNull();
     k.watch.chainInfo = async () => { throw new Error("down"); };
-    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: null });
+    expect((await health(k.ctx)).zecd).toEqual({ ok: true, height: 3_200_000, lag: null, simulated: true });
     k.watch.blockCount = async () => { throw new Error("down"); };
-    expect((await health(k.ctx)).zecd).toEqual({ ok: false, height: null, lag: null });
+    expect((await health(k.ctx)).zecd).toEqual({ ok: false, height: null, lag: null, simulated: true });
   });
 });

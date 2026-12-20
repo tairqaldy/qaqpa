@@ -41,6 +41,8 @@ describe("parsePayments (browser)", () => {
     expect(problems("2026-12-01,0")).toEqual(["1:zero"]);
     expect(problems("2026-12-01,0.123456789")).toEqual(["1:amount"]);
     expect(problems("")).toEqual(["0:empty"]);
+    // Plain text: no date column and no amount column, said as such (not as a column-count mismatch).
+    expect(problems("hello world\nthis is not a list")).toEqual(["0:no_columns"]);
   });
 
   it("stops at 500 rows", () => {

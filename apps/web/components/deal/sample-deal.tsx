@@ -20,30 +20,35 @@ const copy = defineDict({
   en: {
     tag: "Sample",
     body: "Sample data, not a real deal: no money moved on this page.",
+    bodyLive: "Sample page built from our live testnet deal №1: nothing on this page moves money.",
     live: "Sample of live Kepil deal №1 on testnet: the amounts and both transactions are real (0.02\u00a0TAZ in, {zec}\u00a0TAZ to the seller), so the explorer links open them. Only the description and the exact times are made up.",
   },
   ru: {
     tag: "Пример",
     body: "Пример данных, а не настоящая сделка: на этой странице деньги не двигались.",
+    bodyLive: "Пример страницы по нашей настоящей сделке №1 в тестовой сети: на этой странице деньги не двигаются.",
     live: "Пример по настоящей сделке Kepil №1 в тестовой сети: суммы и обе транзакции реальные (0.02\u00a0TAZ внесено, {zec}\u00a0TAZ продавцу), ссылки на обозреватель их открывают. Придуманы только описание и точное время.",
   },
   kk: {
     tag: "Үлгі",
     body: "Бұл үлгі деректер, нақты мәміле емес: бұл бетте ақша қозғалған жоқ.",
+    bodyLive: "Тестілік желідегі нақты №1 мәмілеміздің негізіндегі үлгі бет: бұл бетте ақша қозғалмайды.",
     live: "Тестілік желідегі нақты Kepil №1 мәмілесінің үлгісі: сомалар мен екі транзакция да нақты (0.02\u00a0TAZ салынды, сатушыға {zec}\u00a0TAZ), шолғыш сілтемелері оларды ашады. Тек сипаттамасы мен нақты уақыты ойдан алынған.",
   },
 });
 
 /**
  * D12: "Sample" in a neutral chip in the header, beside the language switch, so it is in view without pushing the
- * screen down. Screen readers and the tooltip get the line.
+ * screen down. Screen readers and the tooltip get the line. `live`: the sample is made from live deal №1 (its amounts
+ * and transactions are real, LiveTxidLine says so), so the line doesn't call it "not a real deal".
  */
-export function SampleTag() {
+export function SampleTag({ live = false }: { live?: boolean }) {
   const t = useT(copy);
+  const line = t(live ? "bodyLive" : "body");
   return (
-    <span data-slot="sample" title={t("body")} className="inline-flex shrink-0">
+    <span data-slot="sample" title={line} className="inline-flex shrink-0">
       <StatusChip tone="neutral" label={t("tag")} className="animate-none!" />
-      <span className="sr-only">{t("body")}</span>
+      <span className="sr-only">{line}</span>
     </span>
   );
 }
@@ -67,7 +72,7 @@ export function SampleDeal() {
   const { lang } = useLang();
   const f = useMemo(() => fixtureInLang(SAMPLE, lang), [lang]);
   return (
-    <PublicShell flags={{ testnet: f.deal.testnet, demo: false }} right={<SampleTag />}>
+    <PublicShell flags={{ testnet: f.deal.testnet, demo: false }} right={<SampleTag live />}>
       <LiveTxidLine />
       <DealScreen deal={f.deal} memory={{ last: f.deal.status }} now={SAMPLE_NOW} height={f.height} pollHealth={false} />
     </PublicShell>

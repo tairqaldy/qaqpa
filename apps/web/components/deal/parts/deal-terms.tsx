@@ -105,7 +105,7 @@ export function DealTerms({ deal, now, headingAs: Heading = "h2", whoSeesOpen = 
               )}
             >
               <dt className="text-small">{r.label}</dt>
-              <dd className="min-w-0 text-body break-words text-ink">{r.value}</dd>
+              <dd className="min-w-0 text-body [overflow-wrap:anywhere] text-ink">{r.value}</dd>
             </div>
           ))}
         </dl>

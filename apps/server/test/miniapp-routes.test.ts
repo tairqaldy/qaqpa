@@ -489,6 +489,8 @@ describe("miniapp routes: creator and demo", () => {
     const r = await post(w, "/api/tg/demo/seed", sign(w, BUYER, key));
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ user: { id: BUYER }, counts: { passes: 1, deals: 1 } });
+    // The seeded deal is written in the persona's Telegram language (kk here), the language the Mini App adopts.
+    expect(JSON.parse(dealById(w.k.ctx, 1)!.terms_json)).toMatchObject({ what: "Логотип дизайны, үш нұсқа", lang: "kk" });
     expect((await (await post(w, "/api/tg/demo/seed", sign(w, BUYER, key))).json()).counts).toMatchObject({ passes: 1, deals: 1 });
     const other = await (await post(w, "/api/tg/demo/seed", sign(w, NOBODY, key))).json();
     expect(other.counts).toMatchObject({ passes: 1, deals: 0 });
