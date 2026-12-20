@@ -7,6 +7,10 @@
 Demo video (3 min):
 VIDEO_LINK
 
+Walkthrough of the live site, recorded on 20 Dec (3:24, no sound): landing, creator setup, a pass page, a deal page, the dashboard and the Mini App on sample data, Esep and the status page. [Watch it](docs/media/demo/qaqpa-web-walkthrough.mp4).
+
+[![Recorded walkthrough of the live site](docs/media/demo/qaqpa-web-walkthrough.jpg)](docs/media/demo/qaqpa-web-walkthrough.mp4)
+
 ![Qaqpa: landing page, creator dashboard on sample data, a Kepil deal page and the Telegram Mini App](docs/media/hero.jpg)
 
 **Entries:** Category I, Payments, Finance & Commerce, plus the Overpay challenge "Open for Business". **Licence:** MIT ([LICENSE](LICENSE)); reused code and its licences: [docs/licenses.md](docs/licenses.md).
@@ -100,7 +104,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | Name | GitHub | Role |
 | --- | --- | --- |
 | Tair Kaldybayev | [tairqaldy](https://github.com/tairqaldy) | Product, backend, bot and Zcash integration, submission |
-| Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app |
+| Amina Aktayeva | [omodotori](https://github.com/omodotori) | Design and the web app, the form 910.00 draft in Esep, the bot's AI assistant |
 | Dameli Kalikhanova | [dameo111](https://github.com/dameo111) | Kepil in the bot: `/delivered` with a note for the buyer, channel-sale tests on full Telegram admin lists |
 
 ## 2. Project Description
@@ -141,10 +145,13 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | Wallet reconciliation | **Live**: December, 19 Dec 23:27 | 3 received outputs and 2,721,309 zat in both the watch-only wallet and the ledger: the pass, deal №1's payout (it went to the creator's wallet) and the Esep-for-hire order ([reconcile-live.json](docs/api-examples/reconcile-live.json)) |
 | Creator setup in the bot (add the bot, price, period, join link) | Run by hand by the team on testnet, 19 Dec; also covered by tests and demo mode | We kept no log or screenshot of the hand run, so treat it as unrecorded; the wording is in `packages/core/src/texts.ts` (`setup.*`), and [/creators](https://qaqpa.vercel.app/creators#setup) walks through the same steps with those texts |
 | Renewals, reminders, grace, expiry, partial payments, prepaying several periods | Demo mode and tests | Not run live: it takes days of clock time |
+| Deal terms when the AI is down | **Live**, 20 Dec 16:21 | Overpay rejected every model that afternoon ("upstream_unavailable", nothing charged). The bot read the price and deadline from the text itself, said so, and opened deal №2 (0.01 TAZ). Code: `localTerms` in [packages/core/src/terms.ts](packages/core/src/terms.ts) |
+| Form 910.00 draft (Kazakhstan's half-year simplified declaration) | Tests and sample data | Built by code from the ledger, no AI: lines 001 to 004, the months and the due dates; lines 005 to 010 are left for the person. Web: `/dashboard/esep/form910`; code: [packages/core/src/tax-form.ts](packages/core/src/tax-form.ts) |
+| AI assistant in the bot (plain words: "what deals do I have?", "I want to sell a logo") | Tests; off on the live bot | Its tools only read the asker's own passes and deals or open a screen; every money step still needs a tap. Off unless `OPENAI_API_KEY` or `OVERPAY_ASSISTANT_MODEL` is set; Overpay could not serve models on 20 Dec. Code: [apps/server/src/bot/assistant.ts](apps/server/src/bot/assistant.ts) |
 | Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
 | Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | Tests cover the signature check, each route and other accounts' data; the bot's menu button opens https://qaqpa.vercel.app/tg ([docs/miniapp.md](docs/miniapp.md)) |
-| AI dispute summary, username deals, "Ask the channel", a job that tops up Overpay credits, mainnet | Not built | Section 7 |
+| AI dispute summary, username deals, "Ask the channel", mainnet | Not built | Section 7 |
 
 Notes on the live runs:
 
