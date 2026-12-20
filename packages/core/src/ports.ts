@@ -146,6 +146,7 @@ export interface Ctx {
   tg: TelegramPort;
   rates: RatesPort;
   ai: OverpayPort;
+  assistantAi?: OverpayPort;  // the bot's assistant when OPENAI_API_KEY is set (openai.ts); else `ai` answers
 }
 
 export const systemClock: Clock = { now: () => Math.floor(Date.now() / 1000) };

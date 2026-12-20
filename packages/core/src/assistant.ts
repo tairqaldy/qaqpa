@@ -16,6 +16,7 @@ import { run } from "./db.ts";
 import { almatyDate, kztToTiyn, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { aiCentsLastHour, draftMinDeadlineSec } from "./terms.ts";
 import { creatorTgId, creatorView, listDeals, listPasses } from "./miniapp.ts";
+import { assistantAi } from "./openai.ts";
 import { toolCallsOf, type AiRequest, type AiTool, type AiTurn } from "./overpay.ts";
 
 export type AssistantLang = "ru" | "en" | "kk";
@@ -201,7 +202,8 @@ export async function askAssistant(ctx: Ctx, p: { tgId: string; text: string; hi
   const tools = assistantTools(creator);
   const message = `<message>${redactForAi(p.text)}</message>`;
 
-  let cost = 0, simulated = ctx.ai.simulated, model: string | null = null, ok = false;
+  const ai = assistantAi(ctx);
+  let cost = 0, simulated = ai.simulated, model: string | null = null, ok = false;
   const found: { tool: string; result: unknown }[] = [];
   try {
     for (let round = 1; round <= MAX_ROUNDS; round++) {
@@ -214,7 +216,7 @@ export async function askAssistant(ctx: Ctx, p: { tgId: string; text: string; hi
         kind: "assistant", system, user, history: p.history, maxCents: ctx.cfg.OVERPAY_MAX_CENTS_PER_CALL,
         model: ctx.cfg.OVERPAY_ASSISTANT_MODEL, ...(last ? {} : { tools }),
       };
-      const out = await ctx.ai.complete(req);
+      const out = await ai.complete(req);
       cost += out.chargedCents; simulated = out.simulated; model = out.model;
       const calls = last ? [] : toolCallsOf(out);
       for (const c of calls) {
