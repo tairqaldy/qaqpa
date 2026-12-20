@@ -75,8 +75,8 @@ function typedAmounts(text: string): Set<number> {
   return out;
 }
 
-/** AI spend of every kind (Esep, deal terms) recorded in ai_runs over the last hour, in cents. */
-function aiCentsLastHour(ctx: Ctx, now: number): number {
+/** AI spend of every kind (Esep, deal terms, the assistant) recorded in ai_runs over the last hour, in cents. */
+export function aiCentsLastHour(ctx: Ctx, now: number): number {
   return one<{ s: number | null }>(ctx.db, "SELECT SUM(cost_cents) AS s FROM ai_runs WHERE created_at > ?", now - 3600)?.s ?? 0;
 }
 
