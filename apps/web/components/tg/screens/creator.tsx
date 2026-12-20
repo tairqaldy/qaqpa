@@ -156,8 +156,9 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy, focusLink =
                 {p.joinUrl ? (
                   <div className="grid gap-2">
                     <span className="truncate rounded-control border border-stroke px-3 py-2 font-mono text-mono text-ink-2">{p.joinUrl.replace(/^https:\/\//, "")}</span>
-                    {/* Two equal 48 px buttons with tight padding: "Поделиться" and "Копировать" both fit at 360 px. */}
-                    <div className="grid grid-cols-2 gap-2">
+                    {/* Two equal 48 px buttons with tight padding. Where "Поделиться" and "Копировать" would not fit side by side
+                        (320 px), they stack. */}
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-2">
                       <Button variant="secondary" size="lg" className="min-w-0 px-3" onClick={() => onShare(p)}>
                         <Share2 aria-hidden />
                         <span className="truncate">{t("creator.share")}</span>
