@@ -194,6 +194,7 @@ const LIVE_GET: AdminGet = {
   deals: live(() => LIVE_ADMIN.deals()),
   esepPayload: live((p: EsepParams) => LIVE_ADMIN.esepPayload(p)),
   form910: live(async (q: { year: number; half: 1 | 2; rateBps?: number }) => {
+    if (USE_MOCKS) return (await import("@/lib/fixtures/esep")).form910For(q);
     const params = new URLSearchParams({ year: String(q.year), half: String(q.half), ...(q.rateBps ? { rateBps: String(q.rateBps) } : {}) });
     const res = await adminFetch(`/api/admin/esep/form910?${params}`);
     return (await res.json()) as Form910;

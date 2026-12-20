@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { form910For } from "@/lib/fixtures/esep";
-import { form910Csv, form910Halves } from "./form910";
+import { day, form910Csv, form910Halves } from "./form910";
 
 describe("form 910.00 on the web", () => {
   it("the sample form adds up the way the server's does", () => {
@@ -18,6 +18,10 @@ describe("form 910.00 on the web", () => {
     expect(form910Halves(Date.UTC(2027, 1, 1))).toEqual([{ year: 2027, half: 1 }, { year: 2026, half: 2 }]);
     expect(form910Halves(Date.UTC(2026, 5, 30, 20))[0]).toEqual({ year: 2026, half: 2 }); // already 1 July in Almaty
     expect(form910Halves(Date.UTC(2026, 2, 1))).toEqual([{ year: 2026, half: 1 }]);
+  });
+
+  it("writes Kazakh dates in words whatever the browser knows", () => {
+    expect(day("2027-02-15", "kk")).toBe("2027 ж. 15 ақпан");
   });
 
   it("the CSV leaves the person's own lines empty", () => {

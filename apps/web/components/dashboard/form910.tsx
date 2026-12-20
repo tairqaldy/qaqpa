@@ -11,11 +11,12 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import { ArrowLeft, Download, FileText, Printer } from "lucide-react";
 import { useNow } from "@/components/preview/preview-frame";
-import { LoadError } from "@/components/flow/load-error";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LOCALE, useT, type Lang } from "@/lib/i18n";
+import { LOCALE, makeT, useT, type Lang } from "@/lib/i18n";
+import { esepInput } from "@/lib/i18n/flow/esep-input";
 import { form910 as form910Dict } from "@/lib/i18n/flow/form910";
+import { USE_MOCKS } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { Form910, Form910LineCode } from "@/lib/view-types";
 import { esepKzt } from "./esep-insights";
@@ -44,10 +45,14 @@ function useForm910(year: number, half: 1 | 2, rateBps: number) {
   return useAdmin(load);
 }
 
-const day = (date: string, lang: Lang) =>
-  new Intl.DateTimeFormat(LOCALE[lang], { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+// Browsers without Kazakh month names print "2026 M07", so Kazakh dates are put together from our own words.
+const KK_MONTHS = makeT(esepInput, "kk")("months").split(" ");
+const kkDay = (date: string) => `${date.slice(0, 4)} ж. ${Number(date.slice(8, 10))} ${KK_MONTHS[Number(date.slice(5, 7)) - 1].toLowerCase()}`;
+
+export const day = (date: string, lang: Lang) =>
+  lang === "kk" ? kkDay(date) : new Intl.DateTimeFormat(LOCALE[lang], { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const monthName = (m: string, lang: Lang) =>
-  new Intl.DateTimeFormat(LOCALE[lang], { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`));
+  lang === "kk" ? `${KK_MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : new Intl.DateTimeFormat(LOCALE[lang], { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`));
 const num = (v: number, lang: Lang) => esepKzt(v, lang).replace(/\u00A0₸$/, "");
 const pct = (r: number, lang: Lang) => `${(r * 100).toLocaleString(LOCALE[lang])}%`;
 
@@ -163,10 +168,19 @@ export function Form910Page() {
         </button>
       </div>
       {shown ? (
-        <Form910Sheet form={shown} sample={sample} now={now} />
+        <Form910Sheet form={shown} sample={sample || USE_MOCKS} now={now} />
       ) : (
         <div role="status" className="mx-auto grid min-h-[60dvh] w-full max-w-[210mm] place-items-center bg-white p-8 text-[15px] text-[#525252]">
-          {error ? <LoadError error={error} retry={() => void refresh()} /> : t("page.loading")}
+          {error ? (
+            <div className="grid justify-items-center gap-4 text-center">
+              <p>{t("page.failed")}</p>
+              <button type="button" onClick={() => void refresh()} className={cn(TOOL, "border border-[#737373] text-[#0a0a0a] hover:bg-black/5")}>
+                {t("page.retry")}
+              </button>
+            </div>
+          ) : (
+            t("page.loading")
+          )}
         </div>
       )}
     </div>

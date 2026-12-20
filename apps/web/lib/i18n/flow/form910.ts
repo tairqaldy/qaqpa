@@ -19,6 +19,8 @@ const en = {
     csv: "Download CSV",
     print: "Print or save PDF",
     loading: "Filling in the form…",
+    failed: "The form did not load. If you are not signed in, go back to Esep and sign in first.",
+    retry: "Try again",
   },
   sheet: {
     title: "Form 910.00 · draft",
@@ -74,6 +76,8 @@ const ru: Strings<typeof en> = {
     csv: "Скачать CSV",
     print: "Печать или PDF",
     loading: "Заполняем форму…",
+    failed: "Форма не загрузилась. Если вы не вошли в кабинет, вернитесь к Esep и сначала войдите.",
+    retry: "Попробовать снова",
   },
   sheet: {
     title: "Форма 910.00 · черновик",
@@ -129,6 +133,8 @@ const kk: Strings<typeof en> = {
     csv: "CSV жүктеу",
     print: "Басып шығару немесе PDF",
     loading: "Нысан толтырылып жатыр…",
+    failed: "Нысан жүктелмеді. Кабинетке кірмеген болсаңыз, Esep-ке оралып, алдымен кіріңіз.",
+    retry: "Қайталап көру",
   },
   sheet: {
     title: "910.00 нысаны · жоба",
