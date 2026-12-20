@@ -6,10 +6,11 @@ const useMocks = process.env.NEXT_PUBLIC_USE_MOCKS ?? (process.env.NODE_ENV === 
 const isDev = process.env.NODE_ENV === "development";
 
 // The API is apps/server (Hono). The browser calls same-origin /api and Next proxies it there,
-// so no CORS and no extra env: API_HOST and API_PORT are the server's own settings (.env.example).
+// so no CORS: API_HOST and API_PORT are the server's own settings (.env.example). A web host that reaches the API
+// over the internet (Vercel through a tunnel, docs/production.md) sets API_ORIGIN, a full URL, instead.
 // Next listens on 127.0.0.1 only (package.json), so the one way in is the TLS proxy (Caddy), which
 // sets X-Forwarded-For; Next passes that header through to the API unchanged (see docs/deploy.md).
-const apiOrigin = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
+const apiOrigin = (process.env.API_ORIGIN || `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`).replace(/\/+$/, "");
 
 /**
  * Who may frame the app. Default: nobody (clickjacking). A Telegram Mini App deployment (docs/production.md,

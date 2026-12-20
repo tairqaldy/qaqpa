@@ -42,7 +42,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /** packages/core newToken(): randomBytes(16).toString("base64url"), always 22 characters. */
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{22}$/;
 
-const API_ORIGIN = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
+const API_ORIGIN = (process.env.API_ORIGIN || `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`).replace(/\/+$/, "");
 /** The API is local; past this the client asks itself rather than holding the page. */
 const BUDGET_MS = 2500;
 

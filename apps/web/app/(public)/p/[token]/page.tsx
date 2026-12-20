@@ -47,7 +47,7 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
 /** 16 to 64 URL-safe characters (spec §3.1; packages/core forgetPass); newToken() makes 22. */
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
 
-const API_ORIGIN = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
+const API_ORIGIN = (process.env.API_ORIGIN || `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`).replace(/\/+$/, "");
 /** The API is local; past this the client asks itself rather than holding the page. */
 const BUDGET_MS = 2500;
 

@@ -13,7 +13,7 @@ import { USE_MOCKS } from "@/lib/config";
 import { esepPublic } from "@/lib/i18n/esep-public";
 import { getT } from "@/lib/i18n/server";
 
-const API_ORIGIN = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
+const API_ORIGIN = (process.env.API_ORIGIN || `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`).replace(/\/+$/, "");
 /** The API is local; past this the client asks itself rather than holding the page. */
 const BUDGET_MS = 2500;
 

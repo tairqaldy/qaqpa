@@ -6,7 +6,7 @@
 import type { PublicHealthDTO } from "@/lib/dto";
 import { USE_MOCKS } from "@/lib/config";
 
-const API_ORIGIN = `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`;
+const API_ORIGIN = (process.env.API_ORIGIN || `http://${process.env.API_HOST || "127.0.0.1"}:${process.env.API_PORT || "3101"}`).replace(/\/+$/, "");
 // 20 s, under one testnet block (about 26 s): the landing's proof strip prints zecd.height from this in its
 // first HTML, so it must stay within a block of the chain. The API is local; a miss costs one fast fetch.
 const TTL_MS = 20_000;
