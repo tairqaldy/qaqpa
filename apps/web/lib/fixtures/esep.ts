@@ -323,7 +323,7 @@ export function esepAiReport(p: EsepPayloadWire): EsepReport {
         : regime === "self_employed"
           ? `Өзін-өзі жұмыспен қамтыған ретінде салыққа ${A(c.tax_kzt)} ₸ қалдырыңыз.`
           : "«Тек есеп» режимінде салық есептелмейді.",
-      "Бұл тест желісіндегі төлемдер, сондықтан теңге сомалары шартты.",
+      "Бұл тестілік желідегі төлемдер, сондықтан теңге сомалары шартты.",
     ];
     return {
       headline: `${isMonth ? MONTH.kk[Number(p.period.from.slice(5, 7)) - 1] + " " + p.period.from.slice(0, 4) : "Кезең"}: табыс ${A(c.income_kzt)} ₸`,
@@ -421,7 +421,7 @@ const FLAG_TEXT: Record<string, { level: "info" | "warn"; text: Record<EsepLang,
     text: {
       en: "Testnet: TAZ has no value, so the tenge figures are for practice.",
       ru: "Тестовая сеть: TAZ ничего не стоит, суммы в тенге условные.",
-      kk: "Тест желісі: TAZ-тың құны жоқ, теңге сомалары шартты.",
+      kk: "Тестілік желі: TAZ-тың құны жоқ, теңге сомалары шартты.",
     },
   },
   self_employed_limit_exceeded: {
@@ -457,7 +457,7 @@ const L = {
     kk: (t: number) => `Таңдалған режим бойынша салық: ${t} ₸ (бағдарлама есептеген).`,
   },
   disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
-  testnet: { ru: "Тестовая сеть: суммы в тенге условные.", en: "Testnet: tenge values are illustrative.", kk: "Тест желісі: теңге сомалары шартты." },
+  testnet: { ru: "Тестовая сеть: суммы в тенге условные.", en: "Testnet: tenge values are illustrative.", kk: "Тестілік желі: теңге сомалары шартты." },
 };
 
 /** What the server shows when no AI answer passes its checks: the labelled template, built from the payload alone. */
