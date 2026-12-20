@@ -3,6 +3,7 @@ import { makeTestKit, type TestKit } from "../src/testing.ts";
 import { askAssistant, assistantPrompt, assistantTools, redactForAi } from "../src/assistant.ts";
 import { createOverpay, parseToolCalls, type AiRequest, type AiToolCall, type OverpayClientLike } from "../src/overpay.ts";
 import { all, run } from "../src/db.ts";
+import { createDeal } from "../src/deals.ts";
 import { seedPass, seedPlan, seedReceipt, T0 } from "./ledger-seed.ts";
 
 /** A model that answers from a script and keeps what it was sent. */
@@ -58,6 +59,26 @@ describe("askAssistant", () => {
     const sent = JSON.stringify(seen);
     expect(seen[1]!.user).toContain("1001");
     expect(sent).not.toMatch(/1002|utest1|tok1001|\/p\/|777|888/);
+  });
+
+  it("leaves out the whole description of a deal, whoever wrote it, when it seems to hold a seed phrase", async () => {
+    const seed = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+    for (const author of ["seller", "buyer"] as const) for (const asks of ["777", "888"]) {
+      const k = makeTestKit();
+      const terms = { kind: "service" as const, assetRef: null, priceZat: 5_000_000, deliverBy: k.clock.now() + 2 * 86_400, acceptance: "buyer_confirms" as const, lang: "en" as const };
+      for (const what of [`HIDDENWORK ${seed}`, "A logo"]) {
+        const d = await createDeal(k.ctx, { role: author, tgUserId: "777", terms: { ...terms, what }, address: await k.escrow.addressAt(9001) });
+        run(k.ctx.db, `UPDATE deals SET ${author === "seller" ? "buyer" : "seller"}_tg_id = '888' WHERE id = ?`, d.dealId);
+      }
+      const before = JSON.stringify(all(k.ctx.db, "SELECT * FROM deals"));
+      const seen = scripted(k, [{ calls: [{ name: "my_deals", args: {} }] }, { text: "Two deals." }]);
+      await askAssistant(k.ctx, { tgId: asks, text: "my deals?", history: [], lang: "en" });
+      const sent = JSON.stringify(seen);
+      expect(sent).not.toMatch(/HIDDENWORK|abandon|accident/);
+      expect(sent).toContain("about_withheld");
+      expect(sent).toContain("A logo");
+      expect(JSON.stringify(all(k.ctx.db, "SELECT * FROM deals"))).toBe(before);
+    }
   });
 
   it("turns a do tool into an action and never into a claim", async () => {

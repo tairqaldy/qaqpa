@@ -13,6 +13,7 @@
 //   - The conversation is kept by the caller in memory only; ai_runs stores the cost, no text and no hash.
 import type { Ctx } from "./ports.ts";
 import { AppError } from "./common.ts";
+import { looksLikeSeedPhrase } from "./seed-phrase.ts";
 import { run } from "./db.ts";
 import { almatyDate, kztToTiyn, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
 import { aiCentsLastHour, draftMinDeadlineSec } from "./terms.ts";
@@ -136,8 +137,11 @@ async function look(ctx: Ctx, tgId: string, creator: boolean, name: string, args
         ends: p.lifetime ? "never" : p.expiresAt ? almatyDate(Date.parse(p.expiresAt) / 1000) : null,
       }));
     case "my_deals":
+      // Either side may have written the description, so it is checked again here. One that seems to hold a seed phrase is
+      // left out whole, never trimmed.
       return (await listDeals(ctx, tgId)).slice(0, 10).map((d) => ({
-        id: d.id, role: d.role, status: d.status, kind: d.kind, about: redactForAi(d.what).slice(0, 120),
+        id: d.id, role: d.role, status: d.status, kind: d.kind,
+        ...(looksLikeSeedPhrase(d.what) ? { about: null, about_withheld: true } : { about: redactForAi(d.what).slice(0, 120) }),
         price_zec: d.price.zec, deliver_by: almatyDate(Date.parse(d.deliverBy) / 1000), waiting_on_this_person: d.needsYou,
       }));
     case "convert": {
