@@ -7,7 +7,7 @@ const en = {
   prev: "Previous step",
   s1: {
     title: "Get a Zcash wallet",
-    lead: "A free app that keeps your coins. You pay from it; Qaqpa never holds your money.",
+    lead: "A free app that keeps your coins. You pay from it. Its keys stay with you; Qaqpa never asks for them.",
     platforms: "Free · iPhone, Android, computer",
     get: "Get Zingo",
     testnet: "When you create the wallet, choose Testnet.",
@@ -53,7 +53,7 @@ const ru: Strings<typeof en> = {
   prev: "Предыдущий шаг",
   s1: {
     title: "Заведите кошелёк Zcash",
-    lead: "Бесплатное приложение, где лежат ваши монеты. Вы платите из него; Qaqpa никогда не держит ваши деньги.",
+    lead: "Бесплатное приложение, где лежат ваши монеты. Вы платите из него. Ключи остаются у вас, Qaqpa никогда их не просит.",
     platforms: "Бесплатно · iPhone, Android, компьютер",
     get: "Скачать Zingo",
     testnet: "При создании кошелька выберите Testnet.",
@@ -99,7 +99,7 @@ const kk: Strings<typeof en> = {
   prev: "Алдыңғы қадам",
   s1: {
     title: "Zcash әмиянын ашыңыз",
-    lead: "Монеталарыңыз сақталатын тегін қосымша. Сіз одан төлейсіз; Qaqpa ақшаңызды ешқашан ұстамайды.",
+    lead: "Монеталарыңыз сақталатын тегін қосымша. Сіз одан төлейсіз. Кілттер өзіңізде қалады, Qaqpa оларды ешқашан сұрамайды.",
     platforms: "Тегін · iPhone, Android, компьютер",
     get: "Zingo жүктеу",
     testnet: "Әмиянды жасағанда Testnet таңдаңыз.",
