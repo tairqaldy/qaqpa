@@ -361,8 +361,8 @@ export const common = defineDict({
       unitHint: "TAZ — тестілік желідегі ZEC. Оның құны жоқ.",
     },
     time: {
-      quoteValid: "Баға {duration} бекітілген",
-      quoteUntil: "Баға {time} дейін бекітілген",
+      quoteValid: "Баға {duration} бойы өзгермейді",
+      quoteUntil: "Баға бекітілген, мерзімі: {time}",
       left: "{time} қалды",
       expired: "Мерзімі өтті",
     },

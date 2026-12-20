@@ -188,7 +188,7 @@ export const payKit = defineDict({
     },
     rate: {
       held: "Баға бекітілген · {time}",
-      heldSr: "Баға тағы {time} бекітілген",
+      heldSr: "Баға тағы {time} бойы өзгермейді",
       fresh: "Келесі 30 минутқа жаңа баға",
       renewing: "Жаңа баға алынуда…",
     },
