@@ -25,8 +25,8 @@ export interface TermsDraft {
   aiRunId: number;
 }
 
-/** Kinds the card accepts now; tg_username arrives with P1. */
-const KINDS: DealKind[] = ["tg_channel", "service"];
+/** Kinds the card accepts. */
+const KINDS: DealKind[] = ["tg_channel", "tg_username", "service"];
 const MAX_DELIVER_SEC = 14 * 86_400;
 
 const Raw = z.object({
@@ -41,14 +41,15 @@ const Raw = z.object({
 
 const SYSTEM = `You extract deal terms for an escrow service. Never invent a price, a date or a username.
 If one is missing in the user's text, set its field to null and put a one-line question in "missing", in the user's language ("lang": ru, en or kk).
-Allowed kinds: tg_channel (a Telegram channel changes hands), service (work is delivered). Dates are Asia/Almaty (UTC+5); "today" is given in the input.
+Allowed kinds: tg_channel (a Telegram channel changes hands), tg_username (a personal @username, with no channel or group, moves to the buyer's account), service (work is delivered). Dates are Asia/Almaty (UTC+5); "today" is given in the input.
 Reply with JSON only: {"kind","asset_ref","what","price_zec","deliver_by","acceptance","missing"}.
-"price_zec" is a decimal string copied from the text; "deliver_by" is ISO 8601 with +05:00; "acceptance" is bot_owner_check for tg_channel and buyer_confirms for service.`;
+"price_zec" is a decimal string copied from the text; "deliver_by" is ISO 8601 with +05:00; "acceptance" is bot_owner_check for tg_channel, bot_username_check for tg_username and buyer_confirms for service.`;
 
 type Lang = "ru" | "en" | "kk";
 const Q: Record<string, Record<Lang, string>> = {
-  kind: { ru: "Что продаётся: канал или услуга?", en: "What is being sold: a channel or a service?", kk: "Не сатылады: арна ма, қызмет пе?" },
+  kind: { ru: "Что продаётся: канал, юзернейм или услуга?", en: "What is being sold: a channel, a username or a service?", kk: "Не сатылады: арна ма, юзернейм бе, қызмет пе?" },
   asset: { ru: "Какой канал (@имя)?", en: "Which channel (@name)?", kk: "Қай арна (@аты)?" },
+  username: { ru: "Какой юзернейм (@имя)?", en: "Which username (@name)?", kk: "Қай юзернейм (@аты)?" }, // KK: proofread
   what: { ru: "Что именно передаётся?", en: "What exactly is delivered?", kk: "Нақты не тапсырылады?" },
   price: { ru: "Какая цена в ZEC?", en: "What is the price in ZEC?", kk: "ZEC бағасы қанша?" },
   // {h}: the earliest deadline in hours (deals.ts minDeadlineSec: time to pay, then time to deliver). KK: proofread
@@ -128,13 +129,13 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
 
   let draft: TermsDraft;
   if (!raw) {
-    draft = { kind: null, assetRef: null, what: null, priceZat: null, deliverBy: null, acceptance: null, missing: Object.values(Q).map((q) => q[p.lang]), costCents: cost, simulated, usage, aiRunId: 0 };
+    draft = { kind: null, assetRef: null, what: null, priceZat: null, deliverBy: null, acceptance: null, missing: Object.entries(Q).filter(([k]) => k !== "username").map(([, q]) => q[p.lang]), costCents: cost, simulated, usage, aiRunId: 0 };
   } else {
     const kind = KINDS.find((k) => k === raw!.kind) ?? null;
 
     let assetRef: string | null = null;
     const ref = raw.asset_ref?.trim();
-    if (kind === "tg_channel" && ref && /^@[A-Za-z0-9_]{5,32}$/.test(ref) && text.toLowerCase().includes(ref.toLowerCase())) assetRef = ref;
+    if ((kind === "tg_channel" || kind === "tg_username") && ref && /^@[A-Za-z0-9_]{5,32}$/.test(ref) && text.toLowerCase().includes(ref.toLowerCase())) assetRef = ref;
 
     let priceZat: number | null = null;
     if (raw.price_zec !== null && raw.price_zec !== undefined) {
@@ -156,11 +157,12 @@ export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole
     }
 
     const what = raw.what?.trim().slice(0, 200) || null;
-    const acceptance = kind === "tg_channel" ? "bot_owner_check" : kind === "service" ? "buyer_confirms" : null;
+    const acceptance = kind === "tg_channel" ? "bot_owner_check" : kind === "tg_username" ? "bot_username_check" : kind === "service" ? "buyer_confirms" : null;
 
     const missing: string[] = [];
     if (!kind) missing.push(Q.kind![p.lang]);
     if (kind === "tg_channel" && !assetRef) missing.push(Q.asset![p.lang]);
+    if (kind === "tg_username" && !assetRef) missing.push(Q.username![p.lang]);
     if (!what) missing.push(Q.what![p.lang]);
     if (priceZat === null) missing.push(Q.price![p.lang]);
     if (deliverBy === null) missing.push(Q.deadline![p.lang].replace("{h}", String(draftMinDeadlineSec(ctx) / 3600)));

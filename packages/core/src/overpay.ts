@@ -272,7 +272,9 @@ function fakeTermsAnswer(user: string): string {
     deadline: { ru: "До какого времени передать?", en: "By when should it be delivered?", kk: "Қашанға дейін тапсыру керек?" },
     asset: { ru: "Какой канал (@имя)?", en: "Which channel (@name)?", kk: "Қай арна (@аты)?" },
   };
-  const kind = chan ? "tg_channel" : "service";
+  // "username" with no channel or group in the text: a personal username; "channel @x with its username" stays a channel.
+  const personal = /username|юзернейм|никнейм|пайдаланушы аты/i.test(text) && !/channel|group|канал|групп|арна/i.test(text);
+  const kind = chan ? (personal ? "tg_username" : "tg_channel") : "service";
   const todayIso = String(inp.today ?? "2026-12-19T15:00:00+05:00");
   const base = todayIso.slice(0, 10);
   let deadline: string | null = null;
@@ -293,7 +295,7 @@ function fakeTermsAnswer(user: string): string {
     what: text.slice(0, 160) || null,
     price_zec: price ? price[1]!.replace(",", ".") : null,
     deliver_by: deadline,
-    acceptance: kind === "tg_channel" ? "bot_owner_check" : "buyer_confirms",
+    acceptance: kind === "tg_channel" ? "bot_owner_check" : kind === "tg_username" ? "bot_username_check" : "buyer_confirms",
     missing,
     lang,
   });
