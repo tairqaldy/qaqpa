@@ -26,6 +26,7 @@ import { zatToZec } from "@qaqpa/core/money";
 import { fundingConfs } from "@qaqpa/core/deals";
 import { fmtDate, fmtDateTime, t, type Lang } from "@qaqpa/core/texts";
 import { blocksWord, etaText, lt, type LiveKey } from "./live-texts.ts";
+import { oneLine } from "./clean.ts";
 
 // ---------------------------------------------------------------- the port extension
 /**
@@ -216,6 +217,14 @@ export function dealPayState(ctx: Ctx, d: { id: number; price_zat: number; funde
   return { state: got > 0 ? "partial" : "await", got, rest };
 }
 
+/** The seller's delivery note under the buyer's "delivered" message, in quotes and on one line; "" without one. */
+export function deliveryNote(ctx: Ctx, dealId: number, lang: Lang): string {
+  const data = one<{ data: string | null }>(ctx.db, "SELECT data FROM events WHERE deal_id = ? AND type = 'delivered' ORDER BY id DESC LIMIT 1", dealId)?.data;
+  let note = "";
+  try { note = oneLine(String((JSON.parse(data ?? "{}") as { note?: unknown }).note ?? "")); } catch { /* no note */ }
+  return note ? `\n\n${t(lang, "deal.seller_note", { note })}` : "";
+}
+
 function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: Lang): Rendered | null {
   const d = one<DealLive>(ctx.db, `SELECT ${DEAL_COLS} FROM deals WHERE id = ?`, dealId);
   if (!d || (role === "seller" ? d.seller_tg_id : d.buyer_tg_id) == null) return null;
@@ -226,6 +235,7 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
   const v = { id: d.id, what: whatOf(d.terms_json), amount: money(d.price_zat), payBy: when(d.pay_by), deliverBy: when(d.deliver_by), acceptBy: when(d.accept_by) };
   const show = (key: LiveKey, o: { buttons?: TgButton[][]; vars?: Record<string, string | number>; final?: boolean; notify?: boolean } = {}): Rendered =>
     ({ text: lt(lang, key, { ...v, ...o.vars }), buttons: o.buttons ?? [pageRow], final: !!o.final, notify: !!o.notify, tag: key });
+  const withNote = (m: Rendered): Rendered => ({ ...m, text: m.text + deliveryNote(ctx, d.id, lang) });
   const final = { final: true, notify: true };
 
   switch (d.status) {
@@ -256,7 +266,7 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
     }
     case "delivered":
       if (role === "seller") return show("deal.delivered_seller");
-      return show("deal.delivered_buyer", { buttons: [[{ text: t(lang, "btn.received"), data: `d:rcv:${token}` }, { text: t(lang, "btn.problem"), data: `d:prb:${token}` }], pageRow], notify: true });
+      return withNote(show("deal.delivered_buyer", { buttons: [[{ text: t(lang, "btn.received"), data: `d:rcv:${token}` }, { text: t(lang, "btn.problem"), data: `d:prb:${token}` }], pageRow], notify: true }));
     case "verified":
     case "releasing":
       // The buyer confirmed (or the bot saw the new channel owner): news for the seller, the buyer's own doing.

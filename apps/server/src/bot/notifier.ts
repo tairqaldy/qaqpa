@@ -5,7 +5,7 @@ import { all, kvGet, kvSet, one, run } from "@qaqpa/core/db";
 import { links, type OutboxMsg } from "@qaqpa/core/common";
 import { chatHandedOver, holdsOtherAccess } from "@qaqpa/core/passes";
 import { fmtDate, t, type Lang, type TextKey } from "@qaqpa/core/texts";
-import { flushLive, forgetLive, liveTg, markLiveJoined, showLive } from "./live-message.ts";
+import { deliveryNote, flushLive, forgetLive, liveTg, markLiveJoined, showLive } from "./live-message.ts";
 
 const MAX_ATTEMPTS = 5;
 /**
@@ -283,7 +283,7 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
       };
     }
     case "deal_delivered":
-      return { buyer: { text: t(lang, "deal.delivered_prompt", v), buttons: dealKeys.received(lang, d.buyer_token) } };
+      return { buyer: { text: t(lang, "deal.delivered_prompt", v) + deliveryNote(ctx, d.id, lang), buttons: dealKeys.received(lang, d.buyer_token) } };
     default: {
       const unhandled: never = msg;
       void unhandled;
