@@ -1,6 +1,7 @@
 // The assistant in the chat: what a person writes outside a running step goes to core/assistant.ts, and the tool the model
 // chose opens one of the bot's own screens here. No tool moves money or deletes: those wait for a tap on the buttons shown.
 // The last few turns are kept in memory for 30 minutes and nowhere else (docs/privacy.md).
+import { assistantAi } from "@qaqpa/core/openai";
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { askAssistant, looksLikeSeedPhrase, redactForAi, type AssistantAction } from "@qaqpa/core/assistant";
 import { AppError } from "@qaqpa/core/common";
@@ -114,7 +115,7 @@ function talksOf(ctx: Ctx): Map<string, Talk> {
 export function forgetTalk(ctx: Ctx, userId: string): void { talksOf(ctx).delete(userId); }
 
 /** Is there a model to talk to? Not with the scripted fake (demo mode, CI): there the bot shows its help text. */
-export const assistantOn = (ctx: Ctx): boolean => !ctx.ai.simulated && ctx.cfg.OVERPAY_ASSISTANT_MODEL.toLowerCase() !== "off";
+export const assistantOn = (ctx: Ctx): boolean => !assistantAi(ctx).simulated && ctx.cfg.OVERPAY_ASSISTANT_MODEL.toLowerCase() !== "off";
 
 /** A line for the welcome and help texts, "" when there is no assistant to write to. */
 export const assistantHint = (ctx: Ctx, lang: Lang): string => (assistantOn(ctx) ? `\n\n${TEXT[lang].hint}` : "");
