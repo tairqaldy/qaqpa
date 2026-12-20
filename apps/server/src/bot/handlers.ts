@@ -17,6 +17,7 @@ import {
 import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
+import { ASSISTANT_PER_HOUR, assistantHint, forgetTalk, handleAssistant } from "./assistant.ts";
 import { oneLine } from "./clean.ts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 import { markLiveDirty, renderDealPayInChat, sendLive } from "./live-message.ts";
@@ -31,6 +32,8 @@ const AI_DRAFTS_PER_CONV = 3;
 /** …and per Telegram user in any hour, kept in kv so a restart does not reset it. */
 const AI_DRAFTS_PER_HOUR = 6;
 const AI_DRAFTS = { prefix: "aidrafts:", tag: "deal-drafts:" };
+/** Messages to the assistant, per Telegram user in any hour (ASSISTANT_PER_HOUR). */
+const AI_CHAT = { prefix: "aichat:", tag: "assistant:" };
 
 export interface Input { userId: string; chatId: string; langCode?: string }
 
@@ -236,7 +239,7 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
     const lang = lg(ctx, i);
     const param = (i.param ?? "").trim();
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(param)) {
-      await say(ctx, i.chatId, t(lang, "welcome.text"), [
+      await say(ctx, i.chatId, t(lang, "welcome.text") + assistantHint(ctx, lang), [
         [btn(t(lang, "btn.monetize"), "w:setup")],
         [btn(t(lang, "btn.make_deal"), "w:deal")],
         [btn(t(lang, "btn.how"), "w:how")],
@@ -343,6 +346,7 @@ export async function handleDealCommand(ctx: Ctx, i: Input): Promise<void> {
 
 export async function handleCancel(ctx: Ctx, i: Input): Promise<void> {
   state(ctx).convs.delete(i.userId);
+  forgetTalk(ctx, i.userId);
   clearSetup(ctx, i.userId);
   await say(ctx, i.chatId, t(lg(ctx, i), "deal.cancel_ok"));
 }
@@ -362,7 +366,7 @@ export function sweepHourlyLimits(ctx: Ctx): number {
   const since = ctx.clock.now() - DEAL_WINDOW_SEC;
   let n = 0;
   // The digits after the last comma are the newest time.
-  for (const prefix of [DEAL_STARTS.prefix, AI_DRAFTS.prefix]) {
+  for (const prefix of [DEAL_STARTS.prefix, AI_DRAFTS.prefix, AI_CHAT.prefix]) {
     n += run(ctx.db, "DELETE FROM kv WHERE substr(key, 1, ?) = ? AND CAST(substr(value, length(rtrim(value, '0123456789')) + 1) AS INTEGER) <= ?",
       prefix.length, prefix, since).changes;
   }
@@ -395,12 +399,33 @@ function liveConv(ctx: Ctx, userId: string): Conv | "expired" | undefined {
   return c;
 }
 
+/** What the assistant may start (assistant.ts): the same steps the commands and buttons start, with the same limits. */
+function assistantHooks(ctx: Ctx, i: Input) {
+  return {
+    takeSlot: () => takeHourlySlot(ctx, AI_CHAT, i.userId, ASSISTANT_PER_HOUR),
+    setupChannel: () => { state(ctx).convs.delete(i.userId); return handleSetupStart(ctx, i); },
+    deleteData: () => handleForget(ctx, i),
+    /** With a known side the person's own words go straight to the terms card; otherwise the bot asks for the side. */
+    async startDeal(role: DealRole | null, words: string) {
+      if (!role) { await handleDealCommand(ctx, i); return; }
+      clearSetup(ctx, i.userId);
+      if (!takeHourlySlot(ctx, DEAL_STARTS, i.userId, DEAL_LIMIT)) { await say(ctx, i.chatId, t(lg(ctx, i), "deal.rate_limited")); return; }
+      state(ctx).convs.set(i.userId, { step: "text", role, text: "", drafts: 0, at: ctx.clock.now() });
+      await handleText(ctx, { ...i, text: words });
+    },
+  };
+}
+
 /** Any non-command text message in a private chat. */
 export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise<void> {
   if (await handleSetupText(ctx, i).catch(() => false)) return;
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
     const s = state(ctx);
+    // Nothing is being asked right now: plain words go to the assistant (or, without a model, to the help text below).
+    const step = s.convs.get(i.userId)?.step;
+    if ((!step || step === "role") && await handleAssistant(ctx, i, assistantHooks(ctx, i))) return;
+
     const conv = liveConv(ctx, i.userId);
     if (conv === "expired") { await say(ctx, i.chatId, t(lang, "deal.expired_conversation")); return; }
     if (!conv || conv.step === "role" || conv.step === "confirm") { await say(ctx, i.chatId, t(lang, "start.help")); return; }
@@ -692,5 +717,6 @@ export async function handleForgetCallback(ctx: Ctx, i: Input & { data: string }
 }
 
 export async function handleHelp(ctx: Ctx, i: Input): Promise<void> {
-  await say(ctx, i.chatId, t(lg(ctx, i), "start.help"));
+  const lang = lg(ctx, i);
+  await say(ctx, i.chatId, t(lang, "start.help") + assistantHint(ctx, lang));
 }
