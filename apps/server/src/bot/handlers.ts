@@ -12,7 +12,7 @@ import {
 import {
   acceptDeal, claimInvite, createDeal, DEAL_AT_LIMIT, DEAL_DEADLINE_PASSED, DEAL_NOT_OPEN, dealByToken, dealsForTelegramUser, declineDeal, confirmReceived,
   DEADLINE_TOO_CLOSE, DEAL_FORGET_REFUSED_OPEN, DEAL_FORGET_REFUSED_PAYOUT, DELIVERED_TOO_LATE, DEPOSIT_ADDRESS_REFUSED, forgetDealSide, isDeadlineTooCloseNew,
-  markDelivered, minDeadlineSec, openDispute, tooLateToAccept, type DealTerms,
+  confirmUsername, markDelivered, minDeadlineSec, openDispute, sameUsername, tooLateToAccept, USERNAME_MOVED, USERNAME_NOT_YOURS, type DealTerms,
 } from "@qaqpa/core/deals";
 import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
@@ -31,7 +31,8 @@ const AI_DRAFTS_PER_CONV = 3;
 const AI_DRAFTS_PER_HOUR = 6;
 const AI_DRAFTS = { prefix: "aidrafts:", tag: "deal-drafts:" };
 
-export interface Input { userId: string; chatId: string; langCode?: string }
+/** username: from.username of this very update, without the "@"; what a username sale is proved with (F-DEAL-16). */
+export interface Input { userId: string; chatId: string; langCode?: string; username?: string }
 
 type Conv =
   | { step: "role"; at: number }
@@ -68,6 +69,8 @@ function coreErrorText(ctx: Ctx, lang: Lang, e: AppError): string | null {
     [DEAL_AT_LIMIT]: "deal.err_at_limit",
     [DEPOSIT_ADDRESS_REFUSED]: "deal.err_deposit_address",
     [DELIVERED_TOO_LATE]: "deal.err_delivered_too_late",
+    [USERNAME_NOT_YOURS]: "deal.err_username_not_yours",
+    [USERNAME_MOVED]: "deal.err_username_moved",
     [FORGET_REFUSED_CONFIRMING]: "forget.err_confirming",
     [FORGET_REFUSED_ACCESS]: "forget.err_access",
     [FORGET_REFUSED_LIFETIME]: "forget.err_lifetime",
@@ -93,6 +96,20 @@ async function guarded(ctx: Ctx, i: Input, fn: () => Promise<void>): Promise<voi
     await say(ctx, i.chatId, text).catch(() => false);
   }
 }
+
+/**
+ * The buyer of a funded username sale writes to the bot with the name set: the deal is confirmed and they are told.
+ * Returns whether that happened, so a message sent only for this is not answered with the help text.
+ */
+async function usernameSeen(ctx: Ctx, i: Input): Promise<boolean> {
+  const done = confirmUsername(ctx, { tgUserId: i.userId, username: i.username });
+  for (const d of done) await say(ctx, i.chatId, t(lg(ctx, i), "deal.username_confirmed", { id: d.dealId, name: d.ref }));
+  return done.length > 0;
+}
+
+/** The gap warning under the terms of a username sale, for whoever is about to agree to them; "" for other deals. */
+const gapWarning = (lang: Lang, terms: Pick<DealTerms, "kind" | "assetRef">) =>
+  (terms.kind === "tg_username" ? `\n\n${t(lang, "deal.username_gap", { name: terms.assetRef ?? "" })}` : "");
 
 // ---------------------------------------------------------------- 1. join requests on a paid channel
 interface PlanRow { id: number; slug: string; title: string; chat_id: string; invite_link: string | null; price_tiyn: number; active: number }
@@ -234,6 +251,7 @@ export async function handleStart(ctx: Ctx, i: Input & { param?: string }): Prom
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
     const param = (i.param ?? "").trim();
+    if ((await usernameSeen(ctx, i)) && !param) return;
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(param)) {
       await say(ctx, i.chatId, t(lang, "welcome.text"), [
         [btn(t(lang, "btn.monetize"), "w:setup")],
@@ -308,7 +326,7 @@ async function showDealOffer(ctx: Ctx, i: Input, token: string): Promise<void> {
   }
   const terms = JSON.parse(deal.terms_json) as DealTerms;
   await say(ctx, i.chatId,
-    t(lang, "deal.accept_prompt", { id: deal.id, what: quotedWhat(terms.what, lang), price: zatToZec(deal.price_zat), deliverBy: fmtDateTime(terms.deliverBy), role: t(lang, `deal.role.${role}`) }) + `\n\n${t(lang, "deal.custody_warning")}`,
+    t(lang, "deal.accept_prompt", { id: deal.id, what: quotedWhat(terms.what, lang), price: zatToZec(deal.price_zat), deliverBy: fmtDateTime(terms.deliverBy), role: t(lang, `deal.role.${role}`) }) + gapWarning(lang, terms) + `\n\n${t(lang, "deal.custody_warning")}`,
     [[btn(t(lang, "btn.accept"), `d:acc:${token}`), btn(t(lang, "btn.decline"), `d:dec:${token}`)], [{ text: t(lang, "btn.deal_page"), url: page }]]);
 }
 
@@ -398,13 +416,15 @@ function liveConv(ctx: Ctx, userId: string): Conv | "expired" | undefined {
 
 /** Any non-command text message in a private chat. */
 export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise<void> {
+  let seen = false;
+  await guarded(ctx, i, async () => { seen = await usernameSeen(ctx, i); });
   if (await handleSetupText(ctx, i).catch(() => false)) return;
   await guarded(ctx, i, async () => {
     const lang = lg(ctx, i);
     const s = state(ctx);
     const conv = liveConv(ctx, i.userId);
     if (conv === "expired") { await say(ctx, i.chatId, t(lang, "deal.expired_conversation")); return; }
-    if (!conv || conv.step === "role" || conv.step === "confirm") { await say(ctx, i.chatId, t(lang, "start.help")); return; }
+    if (!conv || conv.step === "role" || conv.step === "confirm") { if (!seen) await say(ctx, i.chatId, t(lang, "start.help")); return; }
     const now = ctx.clock.now();
 
     if (conv.step === "text") {
@@ -446,7 +466,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       s.convs.set(i.userId, { step: "confirm", role: conv.role, terms, drafts, at: now, runIds, card, text });
       const fee = dealFeeZat(terms.priceZat, ctx.cfg.ESCROW_FEE_BPS, ctx.cfg.ESCROW_MIN_FEE_ZAT);
       await say(ctx, i.chatId,
-        t(lang, "deal.terms_card", { what: quotedWhat(terms.what, lang), price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }),
+        t(lang, "deal.terms_card", { what: quotedWhat(terms.what, lang), price: zatToZec(terms.priceZat), fee: zatToZec(fee), deliverBy: fmtDateTime(terms.deliverBy), acceptance: t(lang, `deal.acceptance.${terms.acceptance}` as TextKey) }) + gapWarning(lang, terms),
         [[btn(t(lang, "btn.confirm"), `n:ok:${card}`), btn(t(lang, "btn.edit"), `n:edit:${card}`)]]);
       return;
     }
@@ -455,7 +475,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
       const address = i.text.trim();
       let r: Awaited<ReturnType<typeof createDeal>>;
       try {
-        r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, terms: conv.terms, address });
+        r = await createDeal(ctx, { role: conv.role, tgUserId: i.userId, tgUsername: i.username, terms: conv.terms, address });
       } catch (e) {
         if (!isDeadlineTooCloseNew(e)) throw e;
         // The deadline on the card was fine then and is too close now: back to the text step with what was written,
@@ -476,7 +496,7 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
 
     // accept_address
     const { deal } = side(ctx, conv.token, i.userId);
-    await acceptDeal(ctx, conv.token, { address: i.text.trim(), tgUserId: i.userId });
+    await acceptDeal(ctx, conv.token, { address: i.text.trim(), tgUserId: i.userId, tgUsername: i.username });
     s.convs.delete(i.userId);
     const page = links.deal(ctx, conv.token);
     await say(ctx, i.chatId, t(lang, "deal.accepted_you", { id: deal.id, pageLink: page }), [[{ text: t(lang, "btn.deal_page"), url: page }]]);
@@ -503,6 +523,8 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
       s.convs.set(i.userId, { step: "text", role: conv.role, text: "", drafts: conv.drafts, at: now, runIds: conv.runIds });
       await say(ctx, i.chatId, t(lang, "deal.ask_text"));
     } else if (action === "ok" && conv.step === "confirm") {
+      // Said now rather than after the address; createDeal checks it again. The card stays, so the button can be tapped again.
+      if (conv.role === "seller" && conv.terms.kind === "tg_username" && !sameUsername(i.username, conv.terms.assetRef)) throw new AppError("invalid", USERNAME_NOT_YOURS);
       s.convs.set(i.userId, { step: "address", role: conv.role, terms: conv.terms, at: now, runIds: conv.runIds, text: conv.text, drafts: conv.drafts });
       await say(ctx, i.chatId, t(lang, conv.role === "seller" ? "deal.ask_address" : "deal.ask_address_buyer") + (conv.role === "buyer" ? `\n${t(lang, "deal.refund_address_why")}` : ""));
     }
@@ -511,7 +533,7 @@ export async function handleConvCallback(ctx: Ctx, i: Input & { data: string }):
 
 // ---------------------------------------------------------------- deals: buttons on a deal
 /**
- * "d:<action>:<token>" with action acc | dec | pay | dlv | rcv | prb. The token names the side; the sender must be that
+ * "d:<action>:<token>" with action acc | dec | pay | usr | dlv | rcv | prb. The token names the side; the sender must be that
  * side, and core checks it again: the sender's Telegram id goes with every action (deals.ts checkActor, G16).
  */
 export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
@@ -526,6 +548,7 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
           await say(ctx, i.chatId, t(lang, "deal.too_late_to_accept", { id: deal.id }));
           return;
         }
+        if (role === "seller" && deal.kind === "tg_username" && deal.status === "offered" && !sameUsername(i.username, deal.asset_ref)) throw new AppError("invalid", USERNAME_NOT_YOURS);
         clearSetup(ctx, i.userId); // the typed address must reach this step, not a setup waiting for a price (BOT-9)
         state(ctx).convs.set(i.userId, { step: "accept_address", token, at: ctx.clock.now() });
         await say(ctx, i.chatId, t(lang, role === "seller" ? "deal.ask_address" : "deal.ask_address_buyer") + (role === "buyer" ? `\n${t(lang, "deal.refund_address_why")}` : ""));
@@ -543,6 +566,13 @@ export async function handleDealCallback(ctx: Ctx, i: Input & { data: string }):
         const { deal } = side(ctx, token, i.userId, "buyer");
         const m = renderDealPayInChat(ctx, deal.id, lang);
         if (m) await say(ctx, i.chatId, m.text, m.buttons);
+        return;
+      }
+      case "usr": {
+        // "I have the username, check": the tap carries the sender's from.username, like a message does.
+        const { deal } = side(ctx, token, i.userId, "buyer");
+        if (deal.kind !== "tg_username" || deal.status !== "awaiting_transfer") { await say(ctx, i.chatId, t(lang, "errors.stale_button")); return; }
+        if (!(await usernameSeen(ctx, i))) await say(ctx, i.chatId, t(lang, "deal.username_not_yet", { id: deal.id, name: deal.asset_ref ?? "" }));
         return;
       }
       case "dlv": {

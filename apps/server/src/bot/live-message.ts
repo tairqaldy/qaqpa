@@ -198,11 +198,11 @@ function renderPass(ctx: Ctx, passId: number, lang: Lang, joined: boolean): Rend
 }
 
 interface DealLive {
-  id: number; kind: string; status: string; terms_json: string; price_zat: number; funded_zat: number; address: string;
+  id: number; kind: string; status: string; terms_json: string; asset_ref: string | null; price_zat: number; funded_zat: number; address: string;
   pay_by: number | null; deliver_by: number | null; accept_by: number | null; seller_token: string; buyer_token: string;
   seller_tg_id: string | null; buyer_tg_id: string | null; dispute_json: string | null;
 }
-const DEAL_COLS = "id, kind, status, terms_json, price_zat, funded_zat, address, pay_by, deliver_by, accept_by, seller_token, buyer_token, seller_tg_id, buyer_tg_id, dispute_json";
+const DEAL_COLS = "id, kind, status, terms_json, asset_ref, price_zat, funded_zat, address, pay_by, deliver_by, accept_by, seller_token, buyer_token, seller_tg_id, buyer_tg_id, dispute_json";
 
 /**
  * Where the buyer's payment stands while the deal awaits it. funded_zat counts confirmed money (deals.ts settleDeals);
@@ -247,6 +247,16 @@ function renderDeal(ctx: Ctx, dealId: number, role: "seller" | "buyer", lang: La
     case "awaiting_transfer":
     case "in_progress": {
       // Money held: the buyer hears the payment is confirmed, the seller that the work can start.
+      if (d.kind === "tg_username") {
+        const name = d.asset_ref ?? "";
+        const gap = t(lang, "deal.username_gap", { name });
+        if (role === "seller") return show("deal.held_seller_username", { vars: { steps: `${t(lang, "deal.username_steps_seller", { name })}\n\n${gap}` }, notify: true });
+        const button = t(lang, "btn.username_set");
+        return show("deal.held_buyer_username", {
+          buttons: [[{ text: button, data: `d:usr:${token}` }], pageRow],
+          vars: { steps: `${t(lang, "deal.username_steps_buyer", { name, button })}\n\n${gap}` }, notify: true,
+        });
+      }
       if (role === "buyer") return show("deal.held_buyer", { notify: true });
       if (d.kind !== "service") {
         return show("deal.held_seller_channel", { vars: { steps: `${t(lang, "deal.transfer_steps")}\n${t(lang, "deal.remove_old_owner_hint")}` }, notify: true });

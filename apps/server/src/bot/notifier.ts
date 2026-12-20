@@ -20,7 +20,7 @@ const REMOVAL_BLOCKED_NOTICE_SEC = 86400;
 interface OutboxRow { id: number; kind: string; payload: string; created_at: number; sent_at: number | null; attempts: number; last_error: string | null }
 interface PassRow { id: number; plan_id: number; token: string; addr_index: number; tg_user_id: string | null; tg_user_chat_id: string | null; join_request_pending: number; expires_at: number | null }
 interface PlanRow { id: number; title: string; chat_id: string; grace_sec: number }
-interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; price_zat: number; dispute_json: string | null }
+interface DealRow { id: number; seller_token: string; buyer_token: string; invite_code: string | null; created_by: string; status: string; kind: string; asset_ref: string | null; terms_json: string; seller_tg_id: string | null; buyer_tg_id: string | null; seller_accepted: number; buyer_accepted: number; price_zat: number; dispute_json: string | null }
 
 type Role = "seller" | "buyer";
 interface Msg { chatId: string; text: string; buttons?: TgButton[][] }
@@ -227,6 +227,7 @@ async function deliverPass(ctx: Ctx, row: OutboxRow, msg: PassMsg): Promise<bool
 const dealKeys = {
   answer: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.accept"), data: `d:acc:${token}` }, { text: t(lang, "btn.decline"), data: `d:dec:${token}` }]],
   delivered: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.delivered"), data: `d:dlv:${token}` }]],
+  username: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.username_set"), data: `d:usr:${token}` }]],
   received: (lang: Lang, token: string): TgButton[][] => [[{ text: t(lang, "btn.received"), data: `d:rcv:${token}` }, { text: t(lang, "btn.problem"), data: `d:prb:${token}` }]],
 };
 
@@ -236,6 +237,7 @@ function stepButtons(lang: Lang, d: DealRow, role: Role): TgButton[][] | undefin
   const accepted = role === "seller" ? d.seller_accepted : d.buyer_accepted;
   if (d.status === "offered" && !accepted) return dealKeys.answer(lang, token);
   if (d.status === "in_progress" && role === "seller" && d.kind === "service") return dealKeys.delivered(lang, token);
+  if (d.status === "awaiting_transfer" && role === "buyer" && d.kind === "tg_username") return dealKeys.username(lang, token);
   if (d.status === "delivered" && role === "buyer") return dealKeys.received(lang, token);
   return undefined;
 }
@@ -243,7 +245,7 @@ function stepButtons(lang: Lang, d: DealRow, role: Role): TgButton[][] | undefin
 // Each side is sent only its own token, to its own Telegram id. The creator is never sent the other side's token.
 // null: a deal_ kind this build does not know (the switch has a case for every member of OutboxMsg).
 function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<Record<Role, { text: string; buttons?: TgButton[][] }>> | null {
-  const v = { id: d.id, txid: "txid" in msg ? String(msg.txid ?? "") : "" };
+  const v = { id: d.id, name: d.asset_ref ?? "", txid: "txid" in msg ? String(msg.txid ?? "") : "" };
   const pl = (token: string) => links.deal(ctx, token);
   const both = (key: TextKey) => ({ seller: { text: t(lang, key, { ...v, pageLink: pl(d.seller_token) }) }, buyer: { text: t(lang, key, { ...v, pageLink: pl(d.buyer_token) }) } });
   switch (msg.kind) {
@@ -263,7 +265,7 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
     case "deal_accepted": return both("deal.accepted");
     case "deal_cancelled": return both("reason" in msg && msg.reason === "too_late" ? "deal.cancelled_too_late" : "deal.cancelled");
     case "deal_payment_seen": return both("deal.payment_seen");
-    case "deal_owner_confirmed": return both("deal.owner_confirmed");
+    case "deal_owner_confirmed": return d.kind === "tg_username" ? both("deal.username_owner_confirmed") : both("deal.owner_confirmed");
     case "deal_seller_still_admin": {
       // BOT-6: the buyer owns the channel but other admins remain. Both sides hear it: the buyer is the one who can dismiss them.
       const others = { ...v, others: "others" in msg && typeof msg.others === "number" ? msg.others : "?" };
@@ -275,6 +277,13 @@ function dealMessages(ctx: Ctx, msg: DealMsg, d: DealRow, lang: Lang): Partial<R
     case "deal_refunded": return both(v.txid ? "deal.refunded" : "deal.refunded_dust");
     case "deal_expired": return both("deal.expired");
     case "deal_funded": {
+      if (d.kind === "tg_username") {
+        const gap = t(lang, "deal.username_gap", v);
+        return {
+          seller: { text: `${t(lang, "deal.funded_seller_username", v)}\n\n${t(lang, "deal.username_steps_seller", v)}\n\n${gap}` },
+          buyer: { text: `${t(lang, "deal.funded_buyer", v)}\n\n${t(lang, "deal.username_steps_buyer", { ...v, button: t(lang, "btn.username_set") })}\n\n${gap}`, buttons: dealKeys.username(lang, d.buyer_token) },
+        };
+      }
       const sellerKey: TextKey = d.kind === "service" ? "deal.funded_seller_service" : "deal.funded_seller_channel";
       const steps = d.kind === "service" ? "" : `\n\n${t(lang, "deal.transfer_steps")}\n${t(lang, "deal.remove_old_owner_hint")}`;
       return {
