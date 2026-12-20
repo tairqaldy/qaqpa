@@ -6,7 +6,8 @@
 //   {quote.zec} {unit} · "2 000 ₸ · 30 days · Price held · 29:41" · "Pay {amount} {unit}" · …
 // Picking a period calls `onPeriods(n)`; the data shell posts the quote and sets `quoting` until it lands. The
 // control shows the pick at once, the amount shows a spinner while `quoting`, and the digits that change roll
-// when the new quote arrives. If the request fails (`quoting` ends with the old quote), the control goes back.
+// when the new quote arrives. If the request fails (`quoting` ends with the old quote), the control goes back and
+// `quoteError` puts one line under it saying why (QuoteError: wait a minute, the connection, or the generic line).
 // RateHold calls `onQuoteExpire` once at 0:00; the shell re-quotes and the footer says "New price…" for 3 s.
 // The pass page owns the motion around it: `rise` on load, the `pay-card` morph from /start and /join, and
 // the fold into the status card (the amount carries `layoutId`, default "pass-amount").
@@ -20,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { useCoinUnit } from "@/components/primitives/network";
 import { PayPanel, PriceFooter } from "@/components/primitives/pay-panel";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { QuoteError, type QuoteFailure } from "./notices";
 
 export interface PayCardProps {
   pass: PassDTO;
@@ -29,6 +31,8 @@ export interface PayCardProps {
   quoting?: boolean;
   /** The price hold reached 0:00 (called once per quote). */
   onQuoteExpire: () => void;
+  /** The last quote failed (not a paused plan): one line under the period control (above the amount without one). */
+  quoteError?: QuoteFailure | null;
   /** Controlled clock in ms (previews); the live page leaves it out. */
   now?: number;
   layoutId?: string;
@@ -45,7 +49,7 @@ function usePeriodWords(pass: PassDTO): string {
   return pass.quote.periods > 1 ? t("pay.times", { n: pass.quote.periods, period: one }) : one;
 }
 
-export function PayCard({ pass, onPeriods, quoting = false, onQuoteExpire, now, layoutId = "pass-amount", className }: PayCardProps) {
+export function PayCard({ pass, onPeriods, quoting = false, onQuoteExpire, quoteError = null, now, layoutId = "pass-amount", className }: PayCardProps) {
   const t = useT(passPay);
   const { lang } = useLang();
   const unit = useCoinUnit();
@@ -70,7 +74,7 @@ export function PayCard({ pass, onPeriods, quoting = false, onQuoteExpire, now, 
     onPeriods?.(n);
   };
 
-  const top = showPeriods ? (
+  const control = showPeriods ? (
     <ToggleGroup
       type="single"
       value={String(choice)}
@@ -89,7 +93,14 @@ export function PayCard({ pass, onPeriods, quoting = false, onQuoteExpire, now, 
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
-  ) : undefined;
+  ) : null;
+  const top =
+    control || quoteError ? (
+      <>
+        {control}
+        {quoteError && <QuoteError key={quoteError.n} error={quoteError.kind} className={control ? "mt-3" : undefined} />}
+      </>
+    ) : undefined;
 
   return (
     <div data-slot="pay-card" className={cn("surface rounded-hero p-6 md:p-8", className)}>

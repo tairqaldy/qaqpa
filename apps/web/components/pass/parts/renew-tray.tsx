@@ -17,9 +17,13 @@
 //            (onOpenChange(false)) with the `tray` motion. Latched until the next opening.
 //   paused   a quote answered 409 (PLAN_PAUSED, `paused`): the channel no longer sells passes. The pay body gives
 //            way to that one line (PausedNotice), with no period control, no skeleton and no retry.
-// Demo mode (`onSimulate`, the server's in-memory wallet): under the pay body, once a quote is on screen, the Demo
-// controls card ("Simulate payment", DemoPay `renewal`) pays the tray's quote, so a renewal can be shown without a
-// wallet; the seen and done phases follow from the page's polling as for a real payment.
+// Demo mode (`onSimulate`, the server's in-memory wallet): once a quote is on screen, the Demo controls card
+// ("Simulate payment", DemoPay `renewal`) sits right under the amount, before the pay button (PayPanel's `extra`), so
+// it shows without scrolling the tray at 390 (at 320 its bottom edge may meet the footer); it pays the tray's quote,
+// so a renewal can be shown without a wallet; the seen and done phases follow from the page's polling as for a real
+// payment.
+// A quote that fails for another reason than a paused plan (`quoteError`: 429, 500, no connection) leaves the period
+// control on the period on screen and puts one line under it saying why (QuoteError).
 // Footer, in pay and seen: the WatchLine (waiting with the block height, seen with the ring, or offline), pinned
 // under the scrolling body (§3.12 item 3). The data shell keeps polling while the tray is open and for 15 min
 // after it closes; that, the page's date roll and the gate moment (§3.12 item 5) are the screen's, not the tray's.
@@ -45,7 +49,7 @@ import { passInfo } from "@/lib/i18n/flow/pass-info";
 import { passPay } from "@/lib/i18n/flow/pass-pay";
 import { cn } from "@/lib/utils";
 import { DemoPay } from "./demo-pay";
-import { PausedNotice } from "./notices";
+import { PausedNotice, QuoteError, type QuoteFailure } from "./notices";
 import { SeenCard } from "./seen-card";
 
 /** How long "Renewed" stays before the tray closes (§3.12 item 5). */
@@ -82,9 +86,11 @@ export interface RenewTrayProps {
   accessOpen?: boolean;
   /** A quote answered 409 (PLAN_PAUSED): the pay body is the "no longer sells passes" line instead. */
   paused?: boolean;
+  /** The last quote failed otherwise (429, 500, no connection): one line under the period control. */
+  quoteError?: QuoteFailure | null;
   /**
    * Demo mode only: post a simulated payment of the current quote and read the pass again (the pass page's
-   * onSimulate). Shows the Demo controls under the pay body.
+   * onSimulate). Shows the Demo controls under the amount, before the pay button.
    */
   onSimulate?: (fraction: number) => Promise<void>;
 }
@@ -122,6 +128,7 @@ export function RenewTray({
   now,
   accessOpen = false,
   paused = false,
+  quoteError = null,
   onSimulate,
 }: RenewTrayProps) {
   const t = useT(passInfo);
@@ -208,7 +215,7 @@ export function RenewTray({
       value={String(choice)}
       onValueChange={pick}
       aria-label={tp("pay.period")}
-      className="mb-6 w-full"
+      className={cn("w-full", quoteError ? "mb-3" : "mb-6")}
       data-slot="period-control"
     >
       {options.map((n) => (
@@ -237,6 +244,7 @@ export function RenewTray({
       layoutId={LAYOUT_ID}
       busy={quoting}
       buttonLabel={tp("pay.button", { amount: formatZec(quote.zec), unit })}
+      extra={onSimulate ? <DemoPay renewal disabled={quoting} onSimulate={onSimulate} headingAs="h3" className="mt-1" /> : undefined}
     />
   ) : null;
 
@@ -272,10 +280,10 @@ export function RenewTray({
           {phase === "pay" && (
             <motion.div key="pay" className={wrap} {...fold}>
               {periodControl}
+              {quoteError && <QuoteError key={quoteError.n} error={quoteError.kind} className="mb-6" />}
               <Delayed show={quote === null} ready={payBody}>
                 <PaySkeleton label={t("renew.loading")} />
               </Delayed>
-              {onSimulate && quote && <DemoPay renewal disabled={quoting} onSimulate={onSimulate} className="mt-6" />}
             </motion.div>
           )}
           {phase === "paused" && (

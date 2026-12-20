@@ -44,6 +44,8 @@ const en = {
     button: "Delete my data",
     title: "Delete my data?",
     body: "Qaqpa unlinks your Telegram account from this pass, erases the payment memos and retires this link: it stops working here and in the bot. The creator's books keep each payment's amount, date and rate under the pass number, without your Telegram account. Payments on the chain stay there.",
+    /** The tray body for a pass no Telegram account holds (bought on the web, never opened in the bot): no account to unlink. */
+    bodyWeb: "Qaqpa erases the payment memos and retires this link: it stops working here. The creator's books keep each payment's amount, date and rate under the pass number. Payments on the chain stay there.",
     after: "Don't send anything to this address afterwards: it would be recorded and open nothing.",
     partial: "You've paid {amount} toward this pass. Once the link is gone, that amount can't be used.",
     delete: "Delete",
@@ -141,6 +143,7 @@ const ru: Strings<typeof en> = {
     button: "Удалить мои данные",
     title: "Удалить мои данные?",
     body: "Qaqpa отвяжет ваш Telegram от этого пропуска, сотрёт мемо платежей и отключит ссылку: она перестанет работать здесь и в боте. В учёте автора останутся сумма, дата и курс каждого платежа под номером пропуска, без вашего Telegram. Платежи в блокчейне останутся там.",
+    bodyWeb: "Qaqpa сотрёт мемо платежей и отключит ссылку: здесь она перестанет работать. В учёте автора останутся сумма, дата и курс каждого платежа под номером пропуска. Платежи в блокчейне останутся там.",
     after: "Не отправляйте больше на этот адрес: платёж будет учтён, но ничего не откроет.",
     partial: "По этому пропуску оплачено {amount}. Без ссылки этой суммой воспользоваться будет нельзя.",
     delete: "Удалить",
@@ -229,6 +232,8 @@ const kk: Strings<typeof en> = {
     button: "Деректерімді жою",
     title: "Деректеріңізді жоясыз ба?",
     body: "Qaqpa Telegram аккаунтыңызды осы рұқсатнамадан ажыратады, төлем мемоларын өшіреді және бұл сілтемені жабады: ол осында да, ботта да жұмыс істемейді. Автордың есебінде әр төлемнің сомасы, күні мен бағамы рұқсатнама нөмірімен, Telegram аккаунтыңызсыз сақталады. Блокчейндегі төлемдер сонда қалады.",
+    // KK: proofread
+    bodyWeb: "Qaqpa төлем мемоларын өшіреді және бұл сілтемені жабады: ол осында жұмыс істемейді. Автордың есебінде әр төлемнің сомасы, күні мен бағамы рұқсатнама нөмірімен сақталады. Блокчейндегі төлемдер сонда қалады.",
     after: "Бұдан кейін бұл мекенжайға ештеңе жібермеңіз: төлем есепке алынады, бірақ ештеңе ашпайды.",
     partial: "Бұл рұқсатнамаға {amount} төленді. Сілтеме жойылғаннан кейін бұл соманы пайдалану мүмкін болмайды.",
     delete: "Жою",

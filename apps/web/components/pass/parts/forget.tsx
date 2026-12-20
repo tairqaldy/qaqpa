@@ -57,6 +57,12 @@ export interface DeleteMyDataProps {
    * which speak of "your Telegram account", or the web variants for a pass bought here and never opened in the bot).
    */
   held?: boolean;
+  /**
+   * The Mini App: the pass belongs to this Telegram account, so the tray says Qaqpa unlinks it. Only the tray body
+   * reads it (the refusal lines keep following `held`). Without it the body follows `held`: the web page opens the
+   * tray only for a pass no Telegram account holds, whose body has no account to unlink (forget.bodyWeb).
+   */
+  telegram?: boolean;
   /** PassView.paidZec, for the partly-paid warning. */
   paidZec: string;
   /** The pass is partly paid (status "partial"): the tray warns that the paid amount can't be used afterwards. */
@@ -97,6 +103,7 @@ export function DeleteMyData({
   canForget,
   reason,
   held = false,
+  telegram,
   paidZec,
   partial = false,
   forget,
@@ -228,7 +235,7 @@ export function DeleteMyData({
         }
       >
         <div className="grid gap-4 pt-1">
-          <p className="text-body text-pretty text-ink">{t("forget.body")}</p>
+          <p className="text-body text-pretty text-ink">{t((telegram ?? held) ? "forget.body" : "forget.bodyWeb")}</p>
           <p className="grid grid-cols-[0.875rem_minmax(0,1fr)] items-start gap-2 text-small text-ink-2" data-forget-after="">
             <AlertCircle aria-hidden className="mt-[0.2rem] size-3.5 shrink-0" />
             <span>{t("forget.after")}</span>

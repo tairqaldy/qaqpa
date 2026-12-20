@@ -11,7 +11,7 @@ import passPartial from "@/mocks/pass-partial.json";
 import passSeen from "@/mocks/pass-seen.json";
 import plans from "@/mocks/plans.json";
 import { markGatePlayed, readPassMemory, writePassMemory, type MemoryStorage, type PassMemory } from "./pass-memory";
-import { accessUntil, derivePass, forgetLineOf, zatToZec, type DeriveOptions, type PassView } from "./pass-view";
+import { accessUntil, derivePass, forgetLineOf, REQUEST_ERROR_KEY, requestErrorOf, zatToZec, type DeriveOptions, type PassView } from "./pass-view";
 import { YOURE_IN_MS } from "./status";
 
 // ---------- the §3.18 fixtures, built on mocks/pass-*.json with the table's overrides
@@ -397,6 +397,17 @@ describe("rules", () => {
     expect(forgetLineOf("telegram", true)).toBe("telegram");
     expect(forgetLineOf("confirming", false)).toBe("confirming");
     expect(forgetLineOf(null, true)).toBeNull();
+  });
+
+  it("requestErrorOf: 429 says wait, no answer says connection, anything else is generic", () => {
+    expect(requestErrorOf({ status: 429, code: "rate_limited" })).toBe("rateLimited");
+    expect(requestErrorOf({ code: "rate_limited" })).toBe("rateLimited");
+    expect(requestErrorOf({ status: 0, code: "unavailable" })).toBe("network");
+    expect(requestErrorOf(new TypeError("Failed to fetch"))).toBe("network");
+    expect(requestErrorOf({ status: 500, code: "internal" })).toBe("generic");
+    expect(requestErrorOf(null)).toBe("generic");
+    expect(requestErrorOf(undefined)).toBe("generic");
+    expect(REQUEST_ERROR_KEY.rateLimited).toBe("error.rateLimited");
   });
 
   it("accessUntil: lifetime and not-yet-open passes have none; fractional grace days count", () => {

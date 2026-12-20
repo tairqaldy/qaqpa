@@ -1,6 +1,7 @@
 "use client";
 
 import { formatKzt, formatKztApprox, formatZec, zatToZec } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useCoinUnit } from "./network";
 
@@ -67,9 +68,14 @@ export function Money({
   );
 }
 
-/** Tenge: "12 450 ₸" with thin no-break spaces. `approx` prefixes "≈" and hides itself when the rate is missing. */
+/**
+ * Tenge: "12 450 ₸" with thin no-break spaces. `approx` prefixes "≈" and hides itself when the rate is missing.
+ * `tiyn` keeps two decimals with the reader's decimal mark (formatKzt `lang`): "15 803.65 ₸" in EN, "15 803,65 ₸" in
+ * RU and KK.
+ */
 export function Tenge({ kzt, approx = false, tiyn = false, className }: { kzt: string | number | null | undefined; approx?: boolean; tiyn?: boolean; className?: string }) {
-  const text = approx ? formatKztApprox(kzt) : formatKzt(kzt, { tiyn });
+  const { lang } = useLang();
+  const text = approx ? formatKztApprox(kzt) : formatKzt(kzt, { tiyn, lang });
   if (!text) return null;
   return <span className={cn("whitespace-nowrap tabular-nums", className)}>{text}</span>;
 }

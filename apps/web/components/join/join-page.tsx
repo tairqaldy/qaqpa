@@ -297,12 +297,17 @@ const LINK =
   "inline-flex min-h-11 max-w-full items-center justify-center rounded-chip px-2 text-center text-small font-medium text-pretty text-ink underline decoration-stroke-strong underline-offset-4 transition-colors duration-(--dur-ui) ease-q hover:decoration-ink";
 const LINK_ICON = "ml-1 inline size-3.5 align-[-0.125em]";
 
-/** §1.3 `rise`: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. */
+/**
+ * §1.3 `rise`: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. The initial state is the same on the
+ * server and the client: the server can't know the reader's reduced-motion setting, so a reduced branch here rendered
+ * a different transform than the server's HTML and failed hydration (the dev overlay's "1 Issue"). Under reduced
+ * motion, MotionConfig reducedMotion="user" (components/providers.tsx) skips the y move and only the fade runs.
+ */
 function Rise({ delay = 0, reduced, className, children }: { delay?: number; reduced: boolean; className?: string; children: ReactNode }) {
   return (
     <motion.div
       className={className}
-      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? REDUCED_S : ENTER_S, delay: reduced ? 0 : delay, ease: EASE }}
     >

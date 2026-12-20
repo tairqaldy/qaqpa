@@ -188,6 +188,27 @@ export function forgetLineOf(reason: ForgetReason | null, held: boolean): Forget
   return reason;
 }
 
+/**
+ * A failed request from the pass page (a period's quote, a simulated payment), as one of the common error lines:
+ * "network" (lib/api.ts throws status 0 when nothing answers; fetch itself throws a TypeError), "rateLimited" (429,
+ * the shared POST limit: wait a minute) or "generic". Reads `status` and `code` (ApiError's shape) without importing it.
+ */
+export type RequestError = "network" | "rateLimited" | "generic";
+
+export function requestErrorOf(e: unknown): RequestError {
+  const { status, code } = (e ?? {}) as { status?: unknown; code?: unknown };
+  if (status === 429 || code === "rate_limited") return "rateLimited";
+  if (status === 0 || e instanceof TypeError) return "network";
+  return "generic";
+}
+
+/** The common.ts key for each RequestError. */
+export const REQUEST_ERROR_KEY = {
+  network: "error.network",
+  rateLimited: "error.rateLimited",
+  generic: "error.generic",
+} as const satisfies Record<RequestError, string>;
+
 /** §3.2 */
 export function derivePass(pass: PassDTO, prev: PassMemory | null, now: number, opts: DeriveOptions = {}): PassView {
   const status = pass.status;

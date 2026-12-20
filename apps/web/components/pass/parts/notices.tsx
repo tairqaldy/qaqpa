@@ -1,6 +1,6 @@
 "use client";
 
-// Two plain lines of the pass page, in the attention style of the forget tray's notes (white text on glass-strong,
+// Three plain lines of the pass page, in the attention style of the forget tray's notes (white text on glass-strong,
 // AlertCircle; no hue):
 //   TransparentNotice  once near the top while the pass gives access, when a payment came from a transparent address
 //                      (PaymentDTO.transparent, G24). Each such payment row says it too (payments.tsx); the bot DMs the
@@ -8,10 +8,14 @@
 //   PausedNotice       a quote answered 409 (packages/core/src/passes.ts PLAN_PAUSED): the channel no longer sells
 //                      passes. Shown in the pay or partial card's place, in the renew tray and on a member card in
 //                      Renew's place, with no retry.
+//   QuoteError         a quote that failed otherwise (429, 500, no connection): the old amount and period stay, and
+//                      this line under the period control says why the pick didn't take.
 
 import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { AlertCircle } from "lucide-react";
+import { REQUEST_ERROR_KEY, type RequestError } from "@/lib/flow/pass-view";
 import { useT } from "@/lib/i18n";
+import { common } from "@/lib/i18n/common";
 import { passInfo } from "@/lib/i18n/flow/pass-info";
 import { passPay } from "@/lib/i18n/flow/pass-pay";
 import { cn } from "@/lib/utils";
@@ -25,7 +29,7 @@ function Notice({
   children,
 }: {
   slot: string;
-  role?: "status";
+  role?: "status" | "alert";
   ref?: Ref<HTMLParagraphElement>;
   tabIndex?: number;
   className?: string;
@@ -80,6 +84,27 @@ export function PausedNotice({ takeFocus, className }: { takeFocus?: "fromCard" 
   return (
     <Notice ref={ref} slot="plan-paused" role="status" tabIndex={takeFocus ? -1 : undefined} className={className}>
       {t("paused")}
+    </Notice>
+  );
+}
+
+/** A failed quote, from the pass page (`quoteError`). Announced on mount; the screen remounts it for each new failure. */
+export interface QuoteFailure {
+  kind: RequestError;
+  /** Counts the failures, as the line's key: the same error twice is announced twice. */
+  n: number;
+}
+
+/**
+ * A quote that failed for a reason other than a paused plan: the period control went back to the period on screen
+ * and the amount stayed, so this says why ("Too many tries. Wait a minute and try again.", the connection, or the
+ * generic line). Under the period control of the pay card and the renew tray; gone once a quote lands.
+ */
+export function QuoteError({ error, className }: { error: RequestError; className?: string }) {
+  const tc = useT(common);
+  return (
+    <Notice slot="quote-error" role="alert" className={className}>
+      {tc(REQUEST_ERROR_KEY[error])}
     </Notice>
   );
 }

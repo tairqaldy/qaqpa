@@ -140,6 +140,21 @@ export function PayStep({
     };
   }, [token, check]);
 
+  // Back after "Make a test payment": begin() keeps the button busy until the pass page takes over, and Next keeps
+  // this page mounted but hidden (React Activity) once it has, so busy would survive and the button would read
+  // "Creating your pass…" for good. Hiding the page runs this cleanup; a restore from the back-forward cache runs no
+  // effects, so pageshow covers it (join-page.tsx does the same).
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("pageshow", onShow);
+      setBusy(false);
+    };
+  }, []);
+
   async function begin() {
     setBusy(true);
     setError(false);

@@ -40,10 +40,11 @@
 //             (smooth; reduced motion: at once), so the fold, the coin and the moment play where they are seen.
 // One live canvas at most (D4): the chrome gate coin. Expired and the done face show the closed still.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, ViewTransition, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, ViewTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotionConfig, type Transition } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion, MotionConfigContext, useReducedMotionConfig, type Transition } from "motion/react";
 import { Coin } from "@/components/coin/coin";
+import { usePrefersReducedMotion } from "@/components/coin/use-coin-env";
 import { NAV_FORWARD } from "@/components/flow/page-transition";
 import { StatusChip } from "@/components/primitives/status-chip";
 import { TxidChip } from "@/components/primitives/txid-chip";
@@ -55,7 +56,7 @@ import { ApiError } from "@/lib/api";
 import type { PassDTO } from "@/lib/dto";
 import type { CoinHandle } from "@/lib/coin/coin";
 import { markGatePlayed, type PassMemory } from "@/lib/flow/pass-memory";
-import { derivePass, heldByTelegram, type PassCard as PassCardKind, type PassCoin } from "@/lib/flow/pass-view";
+import { derivePass, heldByTelegram, requestErrorOf, type PassCard as PassCardKind, type PassCoin } from "@/lib/flow/pass-view";
 import type { PassStatusKey } from "@/lib/flow/status";
 import { defineDict, useT } from "@/lib/i18n";
 import { passPay } from "@/lib/i18n/flow/pass-pay";
@@ -66,8 +67,8 @@ import { Coach } from "./parts/coach";
 import { DemoPay, PAYABLE } from "./parts/demo-pay";
 import { DataDeleted, DeleteMyData } from "./parts/forget";
 import { MemberCard } from "./parts/member-card";
-import { useAfterClose } from "./parts/after-close";
-import { PausedNotice, TransparentNotice } from "./parts/notices";
+import { focusIfLost, useAfterClose } from "./parts/after-close";
+import { PausedNotice, TransparentNotice, type QuoteFailure } from "./parts/notices";
 import { PartialCard } from "./parts/partial-card";
 import { PassFacts } from "./parts/pass-facts";
 import { PayCard } from "./parts/pay-card";
@@ -293,6 +294,9 @@ export function PassScreen({
   const [paused, setPaused] = useState(initialPaused);
   // The keyboard was in the state card when that quote was asked (the period control): the paused line takes it.
   const [pausedFocus, setPausedFocus] = useState(false);
+  // Any other failed quote (429, 500, no connection): the old quote stays, and a line under the period control (the
+  // pay card's, the renew tray's) says why, until a quote lands. `n` counts failures, so each one is announced.
+  const [quoteError, setQuoteError] = useState<QuoteFailure | null>(null);
   const ask = useCallback(
     async (periods: number, renew: boolean) => {
       if (!onQuote || paused) {
@@ -304,13 +308,18 @@ export function PassScreen({
       const inCard = document.activeElement?.closest("[data-frame]") != null;
       try {
         await onQuote(periods);
+        setQuoteError(null);
       } catch (e) {
         // 409 (the only conflict a quote answers): the plan is paused, so say so and stop asking.
         if (e instanceof ApiError && (e.status === 409 || e.code === "conflict")) {
           setPausedFocus(inCard);
           setPaused(true);
+          setQuoteError(null);
+        } else {
+          // Otherwise the old quote stays; the period control goes back to it (PayCard follows the quote), and the
+          // line under it says why.
+          setQuoteError((prev) => ({ kind: requestErrorOf(e), n: (prev?.n ?? 0) + 1 }));
         }
-        // Otherwise the old quote stays; the period control goes back to it (PayCard follows the quote).
       } finally {
         setQuoting(false);
         // A failed first quote shows the pass's current one rather than a skeleton that never ends.
@@ -328,6 +337,8 @@ export function PassScreen({
       if (open) {
         setRenewQuoted(!onQuote);
         setRenewClosedAt(null);
+        // An earlier failure belongs to an earlier ask: the tray's own first quote decides its line.
+        setQuoteError(null);
       } else setRenewClosedAt(now);
     },
     [now, onQuote],
@@ -371,6 +382,19 @@ export function PassScreen({
     if (box.top >= headerBottom() && box.top <= window.innerHeight - IN_VIEW_ROOM) return;
     return scrollUnderHeader(root.top, reduced);
   }, [card, renewOpen, reduced]);
+
+  // The tray gives focus back to the button that opened it. A renewal from grace or expired replaces that card (and
+  // its Renew) while the tray is open, so once the tray has gone the keyboard would be left on <body>: it goes to the
+  // new card's Renew instead (else its first control). A tray closed over the same card keeps Radix's return.
+  const renewClosing = useRef(false);
+  useEffect(() => {
+    if (renewOpen) renewClosing.current = true;
+    else if (renewSettled && renewClosing.current) {
+      renewClosing.current = false;
+      const box = cardRef.current;
+      focusIfLost(box?.querySelector<HTMLElement>("button[aria-haspopup=dialog]") ?? box?.querySelector<HTMLElement>("a[href], button:not(:disabled)") ?? null);
+    }
+  }, [renewOpen, renewSettled]);
 
   if (deleted) {
     return (
@@ -434,6 +458,7 @@ export function PassScreen({
                 reduced={reduced}
                 onPeriods={onPeriods}
                 onQuoteExpire={onQuoteExpire}
+                quoteError={quoteError}
                 onRenew={() => onRenewOpenChange(true)}
                 renewPaused={paused && renewSettled ? (renewClosedAt !== null ? "focus" : "line") : null}
                 pausedFocus={pausedFocus}
@@ -507,6 +532,7 @@ export function PassScreen({
             now={now}
             accessOpen={accessOpen}
             paused={paused}
+            quoteError={quoteError}
             onSimulate={simulate}
           />
         )}
@@ -539,10 +565,20 @@ function useDesktop(): boolean {
  * then must not be lost. A coin that mounts already open (a later visit) snaps to its settled pose; during the
  * moment it plays the gate (Coin.setState("confirmed") replays it from closed).
  * "still" (expired, the done face) is the closed still with no canvas. Reduced motion: the closed still while
- * waiting or seen, the open-gate still once in (§3.8); no three.js loads.
+ * waiting or seen, the open-gate still once in (§3.8), and no canvas. Which art shows reads two things:
+ *   - a MotionConfig reducedMotion="always" above (?rm=1 in a preview): the same on the server and the client, so the
+ *     stills render from the first HTML and three.js never loads;
+ *   - the OS setting, through a hook that says false on the server and in the hydrating render (the canvas or not,
+ *     the open still or not, would otherwise differ from the server's HTML and fail hydration), then follows the
+ *     real value. So on a server-rendered page (the style guide's previews) the hydrating render mounts the canvas
+ *     and may start loading three.js before the stills replace it. /p and the Mini App mount this screen only after
+ *     a client-side load, where the hook already has the real value.
  */
 function CoinSlot({ coin, playing, reduced }: { coin: PassCoin; playing: boolean; reduced: boolean }) {
   const desktop = useDesktop();
+  const forced = useContext(MotionConfigContext).reducedMotion === "always";
+  const prefers = usePrefersReducedMotion();
+  const still = forced || prefers;
   const latest = useRef({ coin, playing });
   useLayoutEffect(() => {
     latest.current = { coin, playing };
@@ -557,14 +593,14 @@ function CoinSlot({ coin, playing, reduced }: { coin: PassCoin; playing: boolean
 
   let art: ReactNode;
   if (coin === "still") art = <ClosedStill />;
-  else if (reduced && coin === "confirmed") art = <OpenStill />;
+  else if (still && coin === "confirmed") art = <OpenStill />;
   else
     art = (
       <Coin
         state={coin}
         mark="gate"
         pointerTilt={desktop ? 0.3 : 0}
-        reducedMotion={reduced}
+        reducedMotion={still}
         onHandle={onHandle}
         className={COIN_BOX}
       />
@@ -695,6 +731,7 @@ function StateCard({
   reduced,
   onPeriods,
   onQuoteExpire,
+  quoteError,
   onRenew,
   renewPaused,
   pausedFocus,
@@ -712,6 +749,8 @@ function StateCard({
   reduced: boolean;
   onPeriods: (n: number) => void;
   onQuoteExpire: () => void;
+  /** The last quote failed (not a paused plan): the pay card's line under its period control. */
+  quoteError: QuoteFailure | null;
   onRenew: () => void;
   /** The plan no longer sells passes: the member cards show that line in place of Renew ("focus": after the tray). */
   renewPaused: "line" | "focus" | null;
@@ -728,7 +767,7 @@ function StateCard({
     case "pay":
       return (
         <ViewTransition name="pay-card" share="morph" default="none">
-          <PayCard pass={pass} onPeriods={onPeriods} quoting={quoting} onQuoteExpire={onQuoteExpire} now={now} layoutId={PASS_AMOUNT_ID} />
+          <PayCard pass={pass} onPeriods={onPeriods} quoting={quoting} onQuoteExpire={onQuoteExpire} quoteError={quoteError} now={now} layoutId={PASS_AMOUNT_ID} />
         </ViewTransition>
       );
     case "partial":
@@ -861,7 +900,12 @@ function Collapse({ show, gap, reduced, slot, children }: { show: boolean; gap: 
   );
 }
 
-/** §1.3 `rise` on page load: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. `skip`: none. */
+/**
+ * §1.3 `rise` on page load: y 8 → 0 and opacity, 320 ms; reduced motion: opacity, 150 ms. `skip`: none.
+ * The initial state is the same on the server and the client (a reduced-motion branch here would render a different
+ * transform than the server's HTML and fail hydration); under reduced motion, MotionConfig reducedMotion="user"
+ * (components/providers.tsx) skips the y move and only the fade runs.
+ */
 function Rise({
   delay = 0,
   reduced,
@@ -881,7 +925,7 @@ function Rise({
     <motion.div
       ref={ref}
       className={className}
-      initial={skip ? false : reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      initial={skip ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? REDUCED_S : ENTER_S, delay: reduced ? 0 : delay, ease: EASE }}
     >
