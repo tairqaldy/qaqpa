@@ -296,7 +296,13 @@ export function forgetDeal(token: string): DealForgetResponse {
 
 // ---------- creator / operator
 
-export const getSummary = (): SummaryDTO => clone(summary as SummaryDTO);
+/** The sample payments are all in one month, so any other month answers with zeros, as the server does for an empty one. */
+export function getSummary(month: string = summary.month): SummaryDTO {
+  const s = clone(summary as SummaryDTO);
+  if (month === s.month) return s;
+  const none = { zat: "0", zec: "0", tiyn: "0", kzt: "0.00" };
+  return { ...s, month, revenue: none, dealFees: { ...none }, renewals: 0, newMembers: 0, aiSpendCents: 0, aiShareOfRevenuePct: 0 };
+}
 /**
  * GET /api/admin/ledger. `renewal` is derived here, as the server sends it: every pass row in mocks/ledger.json is a
  * different pass's first payment (no renewal, like the Esep mock's computed.renewals 0); fee rows carry null.

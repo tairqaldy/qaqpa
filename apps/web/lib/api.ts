@@ -168,7 +168,7 @@ export const api = {
     verifyToken: (token: string) =>
       USE_MOCKS ? fromMock(() => undefined) : http<PlanDTO[]>(`/api/admin/plans`, { admin: true, token }).then(() => undefined),
     summary: (month: string) =>
-      USE_MOCKS ? fromMock((m) => m.getSummary()) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
+      USE_MOCKS ? fromMock((m) => m.getSummary(month)) : http<SummaryDTO>(`/api/admin/summary?month=${enc(month)}`, { admin: true }),
     /** Both dates are required by the server (YYYY-MM-DD, inclusive). Rows come oldest first. */
     ledger: (from: string, to: string) =>
       USE_MOCKS
