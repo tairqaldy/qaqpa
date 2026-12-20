@@ -7,7 +7,7 @@
 Demo video (3 min):
 VIDEO_LINK
 
-Walkthrough of the live site, recorded on 20 Dec (3:24, no sound): landing, creator setup, a pass page, a deal page, the dashboard and the Mini App on sample data, Esep and the status page. [Watch it](docs/media/demo/qaqpa-web-walkthrough.mp4).
+Walkthrough recorded on 20 Dec (3:55, no sound): the live site (landing, creator setup, a pass page, a deal page, the dashboard and the Mini App on sample data, Esep, the status page), then Kepil deal №2 in Telegram, from terms to refund, and `pnpm verify` passing 10 of 10. [Watch it](docs/media/demo/qaqpa-web-walkthrough.mp4).
 
 [![Recorded walkthrough of the live site](docs/media/demo/qaqpa-web-walkthrough.jpg)](docs/media/demo/qaqpa-web-walkthrough.mp4)
 
@@ -59,7 +59,7 @@ Tests and checks, measured on 20 December before submission:
 
 - `pnpm test`: 1429 tests in 90 files pass.
 - `pnpm typecheck` and `pnpm lint:web`: no errors.
-- `pnpm verify`: 8 of 8 live testnet transactions pass on two public explorers.
+- `pnpm verify`: 10 of 10 live testnet transactions pass on two public explorers.
 - CI runs the type checks, tests and a production build on every push: [Actions](https://github.com/tairqaldy/qaqpa/actions).
 
 ## Submitted version
@@ -139,7 +139,8 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | --- | --- | --- |
 | Pass: quote, payment, activation | **Live**, 19 Dec 17:32 | 0.00641309 TAZ (2,000 ₸) to pass 1001, tx [`67a41354…79ae30`](https://testnet.zcashexplorer.app/transactions/67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30); the pass went active about 12 s after the send (note 1) |
 | Kepil service deal: funding and payout | **Live**, 19 Dec | Deal №1: 0.02 TAZ in, tx [`60c1e1c2…2a3ae3`](https://testnet.zcashexplorer.app/transactions/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3); after 10 confirmations 0.0198 TAZ to the seller, tx [`e06a17d9…481483`](https://testnet.zcashexplorer.app/transactions/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483); the 1% fee stayed in escrow (note 2) |
-| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | Eight transactions: seven in our two wallet listings from 19 Dec, and the Esep-for-hire payment in the explorer JSON only; `pnpm verify` re-checks all eight ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
+| Kepil in Telegram with two real accounts: invite, payment, delivery, dispute, refund | **Live**, 20 Dec 16:17–16:38 | Deal №2, a code review for 0.01 TAZ. Tair opened it with `/deal` (the AI was down, so the bot read the terms itself); Amina joined from her own account through the one-time invite and gave a refund address; 0.01 TAZ in, tx [`1698c6d4…9abc06`](https://testnet.zcashexplorer.app/transactions/1698c6d448008e20f8463acbed0aec2403b5127810699f53486743946f9abc06); Tair sent `/delivered`, Amina tapped «Есть проблема», the operator chose refund in `/api/admin/deals/2/resolve`; after 10 confirmations 0.0099 TAZ back to her, tx [`a5b5bb6c…39fc8c`](https://testnet.zcashexplorer.app/transactions/a5b5bb6cbdd8d1455759cb8d7c5ef78a10af800fea5c30e9b9e71a761439fc8c). Screens: [docs/media/demo/](docs/media/demo/) |
+| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | Ten transactions: seven in our two wallet listings from 19 Dec; the Esep-for-hire payment and deal №2's funding and refund in the explorer JSON; `pnpm verify` re-checks all ten ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
 | Esep and deal terms through Overpay | **Live**: 16 model calls, 11.82 ¢ in all | 14 Esep reports and 2 deal-terms drafts ([overpay-live-runs.json](docs/api-examples/overpay-live-runs.json); note 3) |
 | Esep for hire | **Live**: order №1, 19 Dec 23:22 | Five made-up payments, 0.001 TAZ paid in tx [`4a96510e…297869`](https://testnet.zcashexplorer.app/transactions/4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869) (block 4,763,223, Ironwood, checked by `pnpm verify`), report through Overpay for 0.77 ¢ in one attempt, totals checked by hand ([esep-for-hire-live.json](docs/api-examples/esep-for-hire-live.json); note 4) |
 | Wallet reconciliation | **Live**: December, 19 Dec 23:27 | 3 received outputs and 2,721,309 zat in both the watch-only wallet and the ledger: the pass, deal №1's payout (it went to the creator's wallet) and the Esep-for-hire order ([reconcile-live.json](docs/api-examples/reconcile-live.json)) |
@@ -148,7 +149,7 @@ The first page compiles once, which can take a minute. Ctrl-C stops both servers
 | Deal terms when the AI is down | **Live**, 20 Dec 16:21 | Overpay rejected every model that afternoon ("upstream_unavailable", nothing charged). The bot read the price and deadline from the text itself, said so, and opened deal №2 (0.01 TAZ). Code: `localTerms` in [packages/core/src/terms.ts](packages/core/src/terms.ts) |
 | Form 910.00 draft (Kazakhstan's half-year simplified declaration) | Tests and sample data | Built by code from the ledger, no AI: lines 001 to 004, the months and the due dates; lines 005 to 010 are left for the person. Web: `/dashboard/esep/form910`; code: [packages/core/src/tax-form.ts](packages/core/src/tax-form.ts) |
 | AI assistant in the bot (plain words: "what deals do I have?", "I want to sell a logo") | Tests; off on the live bot | Its tools only read the asker's own passes and deals or open a screen; every money step still needs a tap. Off unless `OPENAI_API_KEY` or `OVERPAY_ASSISTANT_MODEL` is set; Overpay could not serve models on 20 Dec. Code: [apps/server/src/bot/assistant.ts](apps/server/src/bot/assistant.ts) |
-| Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
+| Kepil channel sale with the owner check | Demo mode (`pnpm demo:deal`) and tests | Not run live: it needs a second account that owns a channel |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
 | Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | Tests cover the signature check, each route and other accounts' data; the bot's menu button opens https://qaqpa.vercel.app/tg ([docs/miniapp.md](docs/miniapp.md)) |
 | AI dispute summary, username deals, "Ask the channel", mainnet | Not built | Section 7 |
@@ -235,7 +236,7 @@ pnpm lint:web     # ESLint on the web app
 pnpm verify       # re-check the live testnet transactions on two explorers (needs internet)
 ```
 
-**Expected results:** all tests pass, the type checks report no errors, and `pnpm verify` ends with "8 of 8 transactions pass". The counts at the submitted commit are under "Status and evidence" above. The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. The CI result for the submitted commit is in the same place.
+**Expected results:** all tests pass, the type checks report no errors, and `pnpm verify` ends with "10 of 10 transactions pass". The counts at the submitted commit are under "Status and evidence" above. The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. The CI result for the submitted commit is in the same place.
 
 **On testnet by hand.** Get TAZ from the [faucet](https://faucet.testnet.valargroup.dev) into a testnet wallet such as Zingo, set up the two wallets and the bot ([docs/deploy.md](docs/deploy.md)), then pay a pass from its join link or from `/start`. Every live run so far is listed in [What works now](#what-works-now).
 

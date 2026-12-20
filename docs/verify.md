@@ -10,7 +10,7 @@ This page is for a judge who wants to check what the README says about Zcash, an
 
 ## 2. The transactions
 
-Eight transactions, all on Zcash testnet (seven on 19 Dec 2026, the Esep-for-hire payment too but listed on 20 Dec). The table with what each one was, its block and both explorers' JSON is in [api-examples/ironwood/](api-examples/ironwood/README.md). The six named in [zcash.md](zcash.md), three of them also in the README:
+Ten transactions, all on Zcash testnet: seven on 19 Dec 2026, the Esep-for-hire payment (made on 19 Dec, listed on 20 Dec), and Kepil deal №2's funding and refund on 20 Dec. The table with what each one was, its block and both explorers' JSON is in [api-examples/ironwood/](api-examples/ironwood/README.md). The six named in [zcash.md](zcash.md), three of them also in the README:
 
 | Tx | What | zcashexplorer | CipherScan |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Eight transactions, all on Zcash testnet (seven on 19 Dec 2026, the Esep-for-hir
 | `60c1e1c2…2a3ae3` | Kepil deal №1 funded | [page](https://testnet.zcashexplorer.app/transactions/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3) | [page](https://testnet.cipherscan.app/tx/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3) |
 | `e06a17d9…481483` | Kepil deal №1 paid out | [page](https://testnet.zcashexplorer.app/transactions/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483) | [page](https://testnet.cipherscan.app/tx/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483) |
 
-The seventh, `3c2bb4ab…af8690`, funded the escrow wallet for the smoke tests. The eighth, `4a96510e…297869`, is the 0.001 TAZ payment for Esep-for-hire order №1 (block 4,763,223); it is in the evidence README and the explorer JSON, but not in our two wallet listings, which were taken earlier.
+The seventh, `3c2bb4ab…af8690`, funded the escrow wallet for the smoke tests. The eighth, `4a96510e…297869`, is the 0.001 TAZ payment for Esep-for-hire order №1 (block 4,763,223); it is in the evidence README and the explorer JSON, but not in our two wallet listings, which were taken earlier. The ninth and tenth are Kepil deal №2 on 20 Dec: `1698c6d4…9abc06` funded it with 0.01 TAZ (block 4,765,715) and `a5b5bb6c…39fc8c` refunded 0.0099 TAZ to the buyer after a dispute (block 4,765,728).
 
 ## 3. Check claim 1 without running our code
 
@@ -37,32 +37,34 @@ curl -s https://api.testnet.cipherscan.app/api/tx/$T                            
 
 ## 4. Check claim 1 with the script
 
-[`scripts/verify.ts`](../scripts/verify.ts) takes every txid in the README, `docs/zcash.md` and [`api-examples/ironwood/README.md`](api-examples/ironwood/README.md), which together name all eight (or the ones you give it), asks both explorers, and checks version 6, no transparent inputs or outputs, not coinbase, and an Ironwood bundle with at least one action. Every explorer that answers must pass, and when both answer they must agree; an explorer that does not answer is named under the table, and the transaction fails only if neither answers. It needs Node 22 and the repo's `tsx`, nothing else, and it only reads.
+[`scripts/verify.ts`](../scripts/verify.ts) takes every txid in the README, `docs/zcash.md` and [`api-examples/ironwood/README.md`](api-examples/ironwood/README.md), which together name all ten (or the ones you give it), asks both explorers, and checks version 6, no transparent inputs or outputs, not coinbase, and an Ironwood bundle with at least one action. Every explorer that answers must pass, and when both answer they must agree; an explorer that does not answer is named under the table, and the transaction fails only if neither answers. It needs Node 22 and the repo's `tsx`, nothing else, and it only reads.
 
 ```bash
 pnpm install                                   # once, for tsx
-node --import tsx scripts/verify.ts            # all eight txids, named in README.md, docs/zcash.md and the evidence README
+node --import tsx scripts/verify.ts            # all ten txids, named in README.md, docs/zcash.md and the evidence README
 node --import tsx scripts/verify.ts <txid> ... # only these
 node --import tsx scripts/verify.ts --files    # the committed JSON instead of the network
 ```
 
-Output on 19 Dec 2026 (`--no-zecd`, both explorers live):
+Output on 20 Dec 2026, 16:39 Astana (no zecd set, both explorers live):
 
 ```
-Checking 7 transaction(s) on Zcash testnet from api.testnet.cipherscan.app and testnet.zcashexplorer.app, 2026-12-19T17:27:21.488Z
+Checking 10 transaction(s) on Zcash testnet from api.testnet.cipherscan.app and testnet.zcashexplorer.app, 2026-12-20T11:39:43.577Z
 Rule: tx version 6, no transparent inputs or outputs, an Ironwood bundle; every source that answers must pass and agree.
 
 txid                 source                    ver  t-in  t-out  shielded actions  fee zat  height   result
 67a413540168…79ae30  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762404  ok
 60c1e1c2c226…2a3ae3  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762462  ok
 e06a17d99425…481483  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762522  ok
+4a96510e937c…297869  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4763223  ok
 7224b5db94bb…577850  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762418  ok
 553a38620112…234c8c  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762422  ok
 a7c20ebe8a43…47430f  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762435  ok
 3c2bb4ab6cba…af8690  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762406  ok
-4a96510e937c…297869  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4763223  ok
+1698c6d44800…9abc06  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4765715  ok
+a5b5bb6cbdd8…39fc8c  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4765728  ok
 
-8 of 8 transactions pass.
+10 of 10 transactions pass.
 ```
 
 Exit code 0 means every check passed, 1 that one failed (the reasons are printed under the table), 2 a usage error. `--any-pool` accepts an Orchard or Sapling bundle in place of Ironwood; `--source cipherscan` or `--source zcashexplorer` asks only one explorer.
