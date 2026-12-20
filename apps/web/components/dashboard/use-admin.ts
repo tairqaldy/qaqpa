@@ -23,7 +23,7 @@ import { USE_MOCKS } from "@/lib/config";
 import type { AdminPayoutDTO, AdminPlanDTO, DealStatus, HealthDTO, LedgerRowDTO, PlanDTO, SummaryDTO } from "@/lib/dto";
 import type { EsepParams } from "@/lib/esep";
 import { usePoll } from "@/lib/use-poll";
-import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun } from "@/lib/view-types";
+import type { AdminCreditsDTO, AdminDealRow, EsepPayload, EsepRun, Form910 } from "@/lib/view-types";
 import type { ReconcileDTO } from "./ledger-reconcile";
 
 // ---------- what a page can ask for
@@ -55,6 +55,8 @@ export interface AdminGet {
   deals(): Promise<AdminDealRow[]>;
   /** GET /api/admin/esep/payload: exactly what Esep would send to the AI. */
   esepPayload(p: EsepParams): Promise<EsepPayload>;
+  /** GET /api/admin/esep/form910: form 910.00 for a half-year, filled in by code. */
+  form910(q: { year: number; half: 1 | 2; rateBps?: number }): Promise<Form910>;
   /** GET /api/admin/reconcile: the period's ledger against the watch-only wallet. */
   reconcile(q: { month: string } | { from: string; to: string }): Promise<ReconcileDTO>;
   /** GET /api/admin/export.csv?from&to[&format=auditor], as text. Sample mode has no txids: the auditor CSV is its header. */
@@ -191,6 +193,11 @@ const LIVE_GET: AdminGet = {
   plans: live(() => LIVE_ADMIN.plans() as Promise<AdminPlanRow[]>),
   deals: live(() => LIVE_ADMIN.deals()),
   esepPayload: live((p: EsepParams) => LIVE_ADMIN.esepPayload(p)),
+  form910: live(async (q: { year: number; half: 1 | 2; rateBps?: number }) => {
+    const params = new URLSearchParams({ year: String(q.year), half: String(q.half), ...(q.rateBps ? { rateBps: String(q.rateBps) } : {}) });
+    const res = await adminFetch(`/api/admin/esep/form910?${params}`);
+    return (await res.json()) as Form910;
+  }),
   reconcile: live(async (q: { month: string } | { from: string; to: string }) => {
     const res = await adminFetch(`/api/admin/reconcile?${new URLSearchParams(q)}`);
     return (await res.json()) as ReconcileDTO;
@@ -286,6 +293,10 @@ const SAMPLE_GET: AdminGet = {
   async esepPayload(p) {
     const { esep } = await fixtures();
     return esep.esepPayloadFor(p);
+  },
+  async form910(q) {
+    const { esep } = await fixtures();
+    return esep.form910For(q);
   },
   async reconcile(q) {
     const { dash } = await fixtures();

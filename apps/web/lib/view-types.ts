@@ -45,6 +45,27 @@ export interface EsepReport {
   disclaimer: string;
 }
 
+/** GET /api/admin/esep/form910 (core/tax-form.ts buildForm910). valueKzt null: the person fills it in. */
+export type Form910LineCode =
+  | "910.00.001" | "910.00.002" | "910.00.003" | "910.00.004" | "910.00.005"
+  | "910.00.006" | "910.00.007" | "910.00.008" | "910.00.009" | "910.00.010";
+export interface Form910 {
+  form: "910.00";
+  year: number;
+  half: 1 | 2;
+  from: string;
+  to: string;
+  closed: boolean;
+  testnet: boolean;
+  rate: number;
+  payments: number;
+  months: { month: string; incomeKzt: number }[];
+  lines: { code: Form910LineCode; valueKzt: number | null; source: "ledger" | "computed" | "you" }[];
+  appendix: { rate: number; incomeKzt: number; sharePct: number; reductionKzt: number; baseKzt: number; taxKzt: number };
+  due: { file: string; pay: string };
+  flags: string[];
+}
+
 /** POST /api/admin/esep/report (core/esep.ts runEsepReport). */
 export interface EsepRun {
   report: EsepReport;
