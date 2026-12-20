@@ -1,6 +1,6 @@
 # How Qaqpa works
 
-Qaqpa is one server with three jobs: sell passes to private Telegram channels, hold money for safe deals (Kepil), and explain a creator's income (Esep). Everything is paid in shielded ZEC. Each flow below has a diagram and a short walk-through. The money rules and the state machines follow. For the Zcash details see [zcash.md](zcash.md); for who sees what see [privacy.md](privacy.md).
+Qaqpa is one server with three jobs: sell passes to private Telegram channels, hold the money in deals between two people (Kepil), and explain a creator's income (Esep). Everything is paid in shielded ZEC. Each flow below has a diagram and a short walk-through. The money rules and the state machines follow. For the Zcash details see [zcash.md](zcash.md); for who sees what see [privacy.md](privacy.md).
 
 The web app (`apps/web`) shows the same flows as pages: the pass page `/p/<token>`, a deal side's page `/d/<token>` and the creator's dashboard with Esep; the README (section 5) lists every page. The pages read and write through the API, so this page describes what the server, the bot and the API do.
 
@@ -31,7 +31,7 @@ sequenceDiagram
 
 The subscriber taps "Request to join" on the channel's invite link. The bot creates a pass with its own shielded address and sends the price in tenge with two buttons: "Pay for access", which opens the pass page, and "Pay right here". "Pay right here" shows the exact ZEC amount, fixed for 30 minutes, and the pass's address, each with a copy button. The pass page shows the same as a ZIP-321 QR code (the link comes from `GET /api/passes/:token`), with copy buttons and the live status. The subscriber pays from any shielded wallet. The server polls zecd every 10 seconds. At 0 confirmations the bot says it has seen the payment. At 1 confirmation it approves the join request and sends the expiry date. The bot approves a join request only for the Telegram account that holds a pass giving access to that channel. If it cannot send the checkout message, it declines the request so the person can ask again. The payment is matched by the address it arrived at, so no memo has to survive the wallet. A pass made through the API can be paid first and claimed later: the owner opens the bot with `/start <token>` and gets a direct invite. It lets one person in, works for at most an hour and never past the pass's end, and a pass gets at most 3; after that the bot gives the channel's join-request link, which it approves only for that account. An account already in the channel gets no new link. Anyone else who joins through a pass's invite is removed. A paid plan works only on a private channel: the bot refuses to set one up on a public one.
 
-## 2. Kepil: a safe deal
+## 2. Kepil: a deal through escrow
 
 ```mermaid
 sequenceDiagram

@@ -9,11 +9,11 @@ import { defineDict, type Strings } from "./core";
 const en = {
   intro: {
     title: "Qaqpa is the gate",
-    lead: "Private channels, safe deals and tax reports, paid in shielded ZEC.",
+    lead: "Private channels, escrow deals and tax reports, paid in shielded ZEC.",
     passName: "Passes",
     pass: "Pay for a private channel in shielded ZEC. The bot lets you in after 1 confirmation.",
     kepilName: "Kepil",
-    kepil: "Make a safe deal. Kepil holds the money until both sides are done.",
+    kepil: "Make a deal through escrow. Kepil holds the money until both sides are done.",
     esepName: "Esep",
     esep: "Turns your income into a tenge report.",
     testnet: "Zcash testnet: test coins, no real money.",
@@ -323,11 +323,11 @@ const en = {
 const ru: Strings<typeof en> = {
   intro: {
     title: "Qaqpa — это ворота",
-    lead: "Закрытые каналы, безопасные сделки и налоговые отчёты, оплата экранированными ZEC.",
+    lead: "Закрытые каналы, сделки через эскроу и налоговые отчёты, оплата экранированными ZEC.",
     passName: "Пропуски",
     pass: "Оплатите закрытый канал экранированными ZEC. Бот впустит вас после 1 подтверждения.",
     kepilName: "Kepil",
-    kepil: "Заключите безопасную сделку. Kepil держит деньги, пока обе стороны не закончат.",
+    kepil: "Сделка через эскроу: Kepil держит деньги, пока обе стороны не закончат.",
     esepName: "Esep",
     esep: "Превращает ваш доход в отчёт в тенге.",
     testnet: "Тестовая сеть Zcash: тестовые монеты, не настоящие деньги.",
@@ -632,11 +632,11 @@ const ru: Strings<typeof en> = {
 const kk: Strings<typeof en> = {
   intro: {
     title: "Qaqpa — бұл қақпа",
-    lead: "Жабық арналар, қауіпсіз мәмілелер және салық есептері, төлем қорғалған ZEC-пен.",
+    lead: "Жабық арналар, эскроу арқылы мәмілелер және салық есептері, төлем қорғалған ZEC-пен.", // KK: proofread
     passName: "Рұқсатнамалар",
     pass: "Жабық арнаға қорғалған ZEC-пен төлеңіз. Бот 1 растаудан кейін сізді кіргізеді.",
     kepilName: "Kepil",
-    kepil: "Қауіпсіз мәміле жасаңыз. Екі жақ та аяқтағанша Kepil ақшаны ұстап тұрады.",
+    kepil: "Эскроу арқылы мәміле: екі жақ та аяқтағанша Kepil ақшаны ұстап тұрады.", // KK: proofread
     esepName: "Esep",
     esep: "Табысыңызды теңгедегі есепке айналдырады.",
     testnet: "Zcash тестілік желісі: тест монеталары, нақты ақша емес.",

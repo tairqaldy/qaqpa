@@ -26,7 +26,7 @@ What the code does:
 
 ## Kepil deals (escrow)
 
-Kepil is custodial: while a deal is open, the operator's escrow wallet holds the buyer's money. That is the trade-off for a safe deal between strangers, and every page says so.
+Kepil is custodial: while a deal is open, the operator's escrow wallet holds the buyer's money. That is the trade-off: two strangers trust the operator instead of each other, and every page says so.
 
 | Party | Sees | Does not see |
 | --- | --- | --- |
