@@ -77,6 +77,7 @@ No code from these is in the repo, and their own terms apply. Recorded responses
 - Zcash testnet lightwalletd (`testnet.zec.rocks`), read by zecd.
 - National Bank of Kazakhstan USD/KZT rate and CoinGecko ZEC/USD price, fetched at run time.
 - Overpay (model `openai/gpt-5-mini`), through `@overpay/sdk`.
+- OpenAI API (model `gpt-4.1-mini`), for the bot's assistant when `OPENAI_API_KEY` is set.
 - Telegram Bot API, through grammY.
 
 ## Licence texts

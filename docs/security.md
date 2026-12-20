@@ -10,7 +10,7 @@ This page lists what Qaqpa protects, who can do what, which code enforces each r
 | Who paid for which pass | `passes.tg_user_id` in SQLite, from the join request until the pass expires (a never-paid pass: until the retention job clears it; a partially paid pass keeps it) | It links a Telegram account to a paid channel and an amount |
 | The creator's income | Receipts, the ledger and Esep reports in SQLite | It shows what the creator earns |
 | Links | The token in `/p/<token>` (pass) and `/d/<token>` (one side of a deal); the deal's invite code | A link is the key to its page |
-| Keys and passwords | `.env` on the server; inside the two zecd instances | `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, `OVERPAY_TOKEN` and the zecd RPC passwords come from the environment (`packages/core/src/config.ts`). The config has no setting for a seed, a spending key or the viewing key. The creator's viewing key (UFVK) is loaded into the watch-only zecd at `init`; it shows every payment the creator receives, so it is a secret too. The escrow seed stays in the escrow zecd |
+| Keys and passwords | `.env` on the server; inside the two zecd instances | `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, `OVERPAY_TOKEN`, `OPENAI_API_KEY` and the zecd RPC passwords come from the environment (`packages/core/src/config.ts`). The config has no setting for a seed, a spending key or the viewing key. The creator's viewing key (UFVK) is loaded into the watch-only zecd at `init`; it shows every payment the creator receives, so it is a secret too. The escrow seed stays in the escrow zecd |
 
 ## 2. Actors
 
