@@ -358,7 +358,7 @@ const kk: Strings<typeof en> = {
       card: {
         waitOther: "Екінші тарапты күтеміз",
         accept: "Шарттарды тексеріңіз",
-        deliver: "{date} дейін тапсырыңыз",
+        deliver: "Тапсыру мерзімі: {date}",
         verdict: "Сатушы тапсырылды деп белгіледі",
       },
       none: {

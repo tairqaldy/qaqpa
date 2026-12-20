@@ -197,14 +197,14 @@ const kk: Strings<typeof en> = {
     label: "Kepil-ге салыңыз",
     button: "{amount} {unit} төлеу",
     addressNote: "Тек осы мәміле үшін жасалған. Мемо қажет емес.",
-    payBy: "{time} дейін төлеңіз ({relative})",
+    payBy: "Төлеу мерзімі: {time} ({relative})",
     inBot: "Немесе ботта «Осы жерде төлеу» батырмасын басыңыз.",
   },
   partial: {
     title: "Kepil-ге қалғанын төлеу",
     label: "Төлеу керек",
     button: "Қалғанын төлеу · {amount} {unit}",
-    note: "Қалғанын {time} дейін төлеңіз ({relative}). Уақыт өтіп кетсе, Kepil келген соманы желі комиссиясын шегеріп қайтарады.",
+    note: "Қалғанын төлеңіз, мерзімі: {time} ({relative}). Уақыт өтіп кетсе, Kepil келген соманы желі комиссиясын шегеріп қайтарады.",
   },
   seen: {
     title: "Төлеміңіз жолда",
@@ -216,7 +216,7 @@ const kk: Strings<typeof en> = {
   },
   wait: {
     title: "Сатып алушының төлемін күтеміз",
-    body: "{time} дейін {price} {unit}. Ақша Kepil-ге түскенде осы жерде және ботта хабарлаймыз.",
+    body: "Мерзімге ({time}) дейін {price} {unit}. Ақша Kepil-ге түскенде осы жерде және ботта хабарлаймыз.",
     bodyNoTime: "{price} {unit}. Ақша Kepil-ге түскенде осы жерде және ботта хабарлаймыз.",
     partial: "Әзірге Kepil-де {price} {unit} ішінен {funded} бар.",
   },
