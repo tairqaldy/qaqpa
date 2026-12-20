@@ -342,7 +342,7 @@ export const common = defineDict({
       signIn: "Кіру",
       signOut: "Шығу",
       openTelegram: "Telegram-ды ашу",
-      viewOnExplorer: "Эксплорерде қарау",
+      viewOnExplorer: "Блок шолушысында қарау",
       learnMore: "Толығырақ",
       getStarted: "Бастау",
     },
@@ -372,7 +372,7 @@ export const common = defineDict({
     tx: {
       label: "Транзакция",
       simulated: "Симуляция, блокчейнде жоқ",
-      opensExplorer: "Транзакцияны Zcash тестілік желісінің эксплорерінде ашады",
+      opensExplorer: "Транзакцияны Zcash тестілік желісінің блок шолушысында ашады",
     },
     loading: "Жүктелуде…",
     dashboard: {
