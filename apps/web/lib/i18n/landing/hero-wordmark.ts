@@ -51,7 +51,7 @@ export const heroWordmark = defineDict({
     // Amina: proofread. ЖИ-бухгалтер as on /esep (lib/i18n/content.ts).
     // KK: proofread. "кастодиалды" as in the Kepil section, the bot and the deal pages; "эскроу мәмілелері" as in the
     // site description (lib/i18n/common.ts), which still says "кастодиалдық" there: the team should keep one form.
-    lead: "Ақылы Telegram-\u2060арналар, адамдар арасындағы кастодиалды эскроу мәмілелері және ЖИ-\u2060бухгалтер. Төлем экрандалған Zcash-пен, есеп теңгемен.",
+    lead: "Ақылы Telegram арналары, адамдар арасындағы кастодиалды эскроу мәмілелері және ЖИ-\u2060бухгалтер. Төлем экрандалған Zcash-пен, есеп теңгемен.",
     see: "Төлемді көру",
     creators: "Авторларға",
     card: {
