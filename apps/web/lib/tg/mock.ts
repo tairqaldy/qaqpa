@@ -13,6 +13,7 @@ import type { MockPersona } from "./api";
 import { TgFailure } from "./api";
 import type { TgBottomButton, TgBottomButtonParams, TgEvent, TgEventHandler, TgHeaderButton, TgScheme, TgWebApp } from "./bridge";
 import { MOCK_NOW, type MockForce } from "./nav";
+import { getMockPlanOverride } from "./setup";
 import type {
   TgCreatorDTO,
   TgDealAction,
@@ -34,6 +35,7 @@ export const MOCK_USERS: Record<MockPersona, { id: number; first_name: string; l
   creator: { id: 100001, first_name: "Dana", language_code: "en" },
   subscriber: { id: 100002, first_name: "Aru", language_code: "en" },
   empty: { id: 100003, first_name: "Timur", language_code: "en" },
+  newcreator: { id: 100004, first_name: "Aigerim", language_code: "en" },
 };
 
 const BOT = { username: "atd_zcash_bot", url: "https://t.me/atd_zcash_bot" };
@@ -298,7 +300,55 @@ function creatorDeals(): Side[] {
   return [working, released];
 }
 
+/** The sample plan the website tour can reprice (?price=&period=, mock mode only: lib/tg/setup.ts). */
+function withPlanOverride<P extends TgCreatorDTO["plans"][number]>(p: P): P {
+  const o = getMockPlanOverride();
+  if (!o) return p;
+  const kzt = o.priceKzt ?? Number(p.price.kzt);
+  const periodDays = o.period === undefined ? p.periodDays : o.period === "lifetime" ? null : 30;
+  return {
+    ...p,
+    price: { tiyn: String(kzt * 100), kzt: kzt.toFixed(2) },
+    periodDays,
+    graceDays: periodDays === null ? 0 : p.graceDays || 2,
+    maxPeriods: periodDays === null ? 1 : p.maxPeriods > 1 ? p.maxPeriods : 12,
+  };
+}
+
+/** A channel that is connected with its first plan but nobody has paid yet. */
+/** The sample rate the creator fixtures use: 2 000 ₸ = 0.00641309 ZEC. */
+const SAMPLE_KZT_PER_ZEC = 2000 / 0.00641309;
+
+function newCreatorView(): TgCreatorDTO {
+  const zero = { zat: "0", zec: "0", tiyn: "0", kzt: "0.00" };
+  const plan = withPlanOverride({ slug: "insider", title: "Insider KZ", price: { tiyn: "200000", kzt: "2000.00" }, periodDays: 30, graceDays: 2, maxPeriods: 12, joinUrl: "https://t.me/+practicePreview", members: 0 });
+  // After "Play a payment" on /creators: the first subscriber has paid this plan's price, seen at 1 confirmation.
+  const paid = getMockPlanOverride()?.paid === true;
+  const kzt = Number(plan.price.kzt);
+  const zat = Math.round((kzt / SAMPLE_KZT_PER_ZEC) * 1e8);
+  const zec = (zat / 1e8).toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+  const first = { zat: String(zat), zec, tiyn: String(Math.round(kzt * 100)), kzt: kzt.toFixed(2) };
+  return {
+    testnet: true,
+    demo: false,
+    month: "2026-12",
+    activeMembers: paid ? 1 : 0,
+    newMembers: paid ? 1 : 0,
+    renewals: 0,
+    revenue: paid ? first : zero,
+    dealFees: zero,
+    recent: paid ? [{ at: at(0), plan: plan.title, passNumber: 1001, zec, kzt: first.kzt, confirmations: 1, simulated: false, transparentFunded: false }] : [],
+    plans: [paid ? { ...plan, members: 1 } : plan],
+    dashboardUrl: "/dashboard",
+  };
+}
+
 function creatorView(): TgCreatorDTO {
+  const v = creatorViewBase();
+  return { ...v, plans: v.plans.map(withPlanOverride) };
+}
+
+function creatorViewBase(): TgCreatorDTO {
   return {
     testnet: true,
     demo: false,
@@ -415,7 +465,7 @@ export function mockApi(persona: MockPersona, lang: TgLang = "en") {
       const u = MOCK_USERS[persona];
       return {
         user: { id: String(u.id), firstName: u.first_name, lang: "en" },
-        isCreator: persona === "creator",
+        isCreator: persona === "creator" || persona === "newcreator",
         counts: {
           passes: s.passes.length,
           activePasses: s.passes.filter((p) => p.status === "active" || p.status === "grace").length,
@@ -488,8 +538,8 @@ export function mockApi(persona: MockPersona, lang: TgLang = "en") {
       s.paidAt.set(n, Date.now());
     },
     creator(): TgCreatorDTO {
-      if (persona !== "creator") throw new TgFailure("forbidden", "Only the creator of this Qaqpa sees this", 403);
-      const v = creatorView();
+      if (persona !== "creator" && persona !== "newcreator") throw new TgFailure("forbidden", "Only the creator of this Qaqpa sees this", 403);
+      const v = persona === "newcreator" ? newCreatorView() : creatorView();
       return {
         ...v,
         recent: v.recent.map((r) => ({ ...r, plan: sampleText(r.plan, lang) })),

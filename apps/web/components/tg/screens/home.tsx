@@ -6,19 +6,20 @@
 // inside its own card; an account with nothing linked (and not the creator) gets the "not linked yet" state.
 // Pure: props in, UI out.
 
-import { ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Link2, Settings, ShieldCheck } from "lucide-react";
-import { EmptyState } from "@/components/primitives/empty-state";
+import { ArrowUpRight, BarChart3, FileSpreadsheet, KeyRound, Settings, ShieldCheck } from "lucide-react";
 import { Money } from "@/components/primitives/money";
 import { useCoinUnit } from "@/components/primitives/network";
 import { StatusChip } from "@/components/primitives/status-chip";
 import { Button } from "@/components/ui/button";
 import { clockDate } from "@/lib/flow/time";
-import { formatZec } from "@/lib/format";
+import { formatKzt, formatZec, periodLabel } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
-import type { TgDealItem, TgMeDTO, TgPassItem } from "@/lib/tg/types";
+import { setupProgress, type SetupStepId } from "@/lib/tg/setup";
+import type { TgCreatorDTO, TgDealItem, TgMeDTO, TgPassItem } from "@/lib/tg/types";
 import { cn } from "@/lib/utils";
 import { LinkCard, ListGroup, ListRow, RowMark } from "../parts/list-row";
+import { SetupChecklist } from "../parts/setup-checklist";
 
 export interface HomeScreenProps {
   me: TgMeDTO;
@@ -30,6 +31,13 @@ export interface HomeScreenProps {
   onCreator: () => void;
   onEsep: () => void;
   onBot: () => void;
+  /** The site's /start (a testnet wallet), for the empty account's first step. */
+  onWallet?: () => void;
+  /** The creator's own numbers (null for others, or still loading): they drive the set-up checklist. */
+  creator?: TgCreatorDTO | null;
+  /** The creator copied or shared the join link on this device. */
+  linkShared?: boolean;
+  onSetupStep?: (id: SetupStepId) => void;
   /** Clients without Telegram's SettingsButton (before 7.0) get a gear here. */
   onSettings?: () => void;
 }
@@ -64,7 +72,7 @@ const ROW_CHIP =
 /** Esep for hire's price per report (the server's DEFAULT_REPORT_PRICE_ZAT), in the network's unit. */
 const ESEP_PRICE_ZEC = "0.001";
 
-export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, onEsep, onBot, onSettings }: HomeScreenProps) {
+export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, onEsep, onBot, onWallet, creator = null, linkShared = false, onSetupStep, onSettings }: HomeScreenProps) {
   const t = useT(tg);
   const unit = useCoinUnit();
   const notLinked = !me.isCreator && me.counts.passes + me.counts.deals === 0 && (passes?.length ?? 0) === 0 && (deals?.length ?? 0) === 0;
@@ -79,6 +87,19 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
     if (p.expiresAt && p.status === "active") return t("home.until", { date: clockDate(p.expiresAt, t.lang, now) });
     return null;
   };
+
+  const setup = me.isCreator && creator ? setupProgress(creator, linkShared) : null;
+  const plan = creator?.plans[0];
+  const priceLine = plan
+    ? plan.periodDays === null
+      ? t("creator.once", { price: formatKzt(plan.price.kzt, { lang: t.lang }) })
+      : t("creator.perPeriod", { price: formatKzt(plan.price.kzt, { lang: t.lang }), period: periodLabel(1, plan.periodDays, t.lang) })
+    : null;
+  const guide: [string, string, (() => void) | undefined][] = [
+    [t("home.guide1"), t("home.guide1Body"), onWallet],
+    [t("home.guide2"), t("home.guide2Body"), undefined],
+    [t("home.guide3"), t("home.guide3Body"), undefined],
+  ];
 
   const gear = onSettings ? (
     <Button variant="ghost" size="icon" className="-mt-1 -mr-2 rounded-full" aria-label={t("a11y.settings")} onClick={onSettings}>
@@ -103,23 +124,46 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
         {gear}
       </header>
 
+      {setup && !setup.complete && onSetupStep && <SetupChecklist progress={setup} priceLine={priceLine} onStep={onSetupStep} />}
+
       {me.isCreator && (
         <LinkCard onClick={onCreator} icon={<BarChart3 strokeWidth={1.75} />} title={t("home.creatorTitle")} body={t("home.creatorBody")} />
       )}
 
       {notLinked ? (
-        <EmptyState
-          icon={Link2}
-          level={2}
-          title={t("home.notLinkedTitle")}
-          body={t("home.notLinkedBody")}
-          className="min-h-0 py-7"
-          action={
+        <section aria-labelledby="tg-guide" className="glass grid min-w-0 gap-4 rounded-card p-4">
+          <div className="grid gap-1">
+            <h2 id="tg-guide" className="text-h3 text-ink">
+              {t("home.guideTitle")}
+            </h2>
+            <p className="text-small text-ink-2">{t("home.guideLead")}</p>
+          </div>
+          <ol className="grid gap-3">
+            {guide.map(([title, body, go], i) => (
+              <li key={title} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+                <span aria-hidden className="grid size-7 place-items-center rounded-full border border-stroke-strong text-small font-semibold text-ink tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="text-body font-medium text-ink">{title}</span>
+                  <span className="text-small text-pretty text-ink-2">{body}</span>
+                  {go && (
+                    <button type="button" onClick={go} className="mt-1 inline-flex w-fit items-center gap-1 rounded-control text-small font-medium text-ink underline underline-offset-4">
+                      {t("home.guide1Cta")}
+                      <ArrowUpRight aria-hidden className="size-3.5" />
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div className="grid gap-2 border-t border-stroke pt-3">
+            <p className="text-small text-pretty text-ink-2">{t("home.notLinkedBody")}</p>
             <Button variant="secondary" size="lg" onClick={onBot}>
               {t("home.notLinkedCta")}
             </Button>
-          }
-        />
+          </div>
+        </section>
       ) : (
         <>
           {showPasses && (

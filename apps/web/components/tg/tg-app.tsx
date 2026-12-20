@@ -19,6 +19,7 @@ import { TraySheetOnly } from "@/components/primitives/tray";
 import { Button } from "@/components/ui/button";
 import { useLang, useT } from "@/lib/i18n";
 import { tg } from "@/lib/i18n/tg";
+import { setMockPlanOverride, type MockPlanOverride } from "@/lib/tg/setup";
 import { fetchBot, isBadSignIn, isSessionOld, type MockPersona } from "@/lib/tg/api";
 import {
   closeApp,
@@ -59,7 +60,7 @@ import { SettingsSheet } from "./sheets/settings";
 import { ShellContext, type ChromeSpec, type ShellValue } from "./shell-context";
 
 export interface TgAppProps {
-  /** ?mock=creator|subscriber|empty: sample data and a fake Telegram, no server calls. */
+  /** ?mock=creator|subscriber|empty|newcreator: sample data and a fake Telegram, no server calls. */
   mock: MockPersona | null;
   /** ?screen= (mock only): the screen or state to open. */
   screen: string | null;
@@ -69,9 +70,13 @@ export interface TgAppProps {
   frame: boolean;
   /** ?open=p_<n>|d_<id>|creator: a screen to open, like the bot's start parameter. */
   open: string | null;
+  /** ?price=&period= (mock only): the sample plan the website tour shows. */
+  plan?: MockPlanOverride | null;
 }
 
-export function TgApp({ mock, screen, theme, frame, open }: TgAppProps) {
+export function TgApp({ mock, screen, theme, frame, open, plan = null }: TgAppProps) {
+  // Before the first render of any child: the mock API reads it on every call. Cleared outside mock mode.
+  setMockPlanOverride(mock ? plan : null);
   const parsed = useMemo(() => (mock ? parseMockScreen(screen) : null), [mock, screen]);
   const force = parsed?.force ?? null;
   const mockConfig = useMemo(() => (mock ? { persona: mock, force } : null), [mock, force]);

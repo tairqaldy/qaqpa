@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Compass, FileText, Handshake, Info, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowRight, Compass, FileText, Handshake, KeyRound, RefreshCw } from "lucide-react";
 import { NAV_FORWARD } from "@/components/flow/page-transition";
 import { Tenge } from "@/components/primitives/money";
 import { useCoinUnit } from "@/components/primitives/network";
@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { groupDigits } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { content } from "@/lib/i18n/content";
-import { ContentHeader, ContentPage, ContentSection, KeepReading, OutLink } from "./blocks";
-import { DOCS } from "./links";
+import { ContentHeader, ContentPage, ContentSection, KeepReading } from "./blocks";
+import { CreatorSetup } from "./creator-setup";
 
 const GET = [
   { key: "passes", icon: KeyRound },
@@ -20,7 +20,6 @@ const GET = [
   { key: "esep", icon: FileText },
   { key: "kepil", icon: Handshake },
 ] as const;
-const START = ["open", "add", "price", "share"] as const;
 const PRICING = ["passes", "kepil", "esep", "caps"] as const;
 
 /**
@@ -43,15 +42,10 @@ export function Creators() {
   return (
     <ContentPage>
       <ContentHeader label={t("creators.label")} title={t("creators.title")} lead={t("creators.lead")}>
-        {/* The demo bot already has its creator (setup.ts, mayCreate), so the honest first step is your own server. */}
-        <p className="flex items-start gap-2.5 text-body prose-width">
-          <Info className="mt-[3px] size-4 shrink-0" aria-hidden />
-          <span>{t("creators.demo")}</span>
-        </p>
         <div className="flex flex-wrap gap-2 pt-2">
           <Button asChild size="xl">
-            <a href={DOCS.deploy} target="_blank" rel="noopener noreferrer">
-              {t("creators.start.deploy")} <ArrowUpRight aria-hidden />
+            <a href="#setup">
+              {t("creators.setup.cta")} <ArrowDown aria-hidden />
             </a>
           </Button>
           <Button asChild size="xl" variant="secondary">
@@ -76,25 +70,12 @@ export function Creators() {
         </ul>
       </ContentSection>
 
-      <ContentSection id="start" title={t("creators.start.title")} lead={t("creators.start.lead")}>
-        <ol className="grid gap-3 md:grid-cols-4">
-          {START.map((k, i) => (
-            <li key={k} className="surface grid content-start gap-3 p-5">
-              <span
-                aria-hidden
-                className="grid size-7 place-items-center rounded-full border border-stroke-strong text-small font-medium text-ink tabular-nums"
-              >
-                {i + 1}
-              </span>
-              <h3 className="text-h3">{t(`creators.start.steps.${k}.title`)}</h3>
-              <p className="text-body text-ink-2">{t(`creators.start.steps.${k}.body`)}</p>
-            </li>
-          ))}
-        </ol>
-        <p className="text-small prose-width">
-          {t("creators.start.one")} <OutLink href={DOCS.deploy}>{t("creators.start.deploy")}</OutLink>
-        </p>
-      </ContentSection>
+      {/* #start is the old anchor (the dashboard's setup checklist links to /creators#start). */}
+      <div id="start" className="scroll-mt-20">
+        <ContentSection id="setup" title={t("creators.setup.title")} lead={t("creators.setup.lead")}>
+          <CreatorSetup />
+        </ContentSection>
+      </div>
 
       <ContentSection id="pricing" title={t("creators.pricing.title")} lead={t("creators.pricing.lead")}>
         <dl className="surface grid">

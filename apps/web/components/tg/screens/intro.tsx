@@ -11,7 +11,7 @@ import { tg } from "@/lib/i18n/tg";
 import { CoinStill } from "../parts/coin-still";
 import { RowMark } from "../parts/list-row";
 
-export function IntroScreen({ testnet = true }: { testnet?: boolean }) {
+export function IntroScreen({ testnet = true, role = null }: { testnet?: boolean; role?: "creator" | "member" | null }) {
   const t = useT(tg);
   const lines = [
     { icon: KeyRound, name: t("intro.passName"), body: t("intro.pass") },
@@ -28,6 +28,7 @@ export function IntroScreen({ testnet = true }: { testnet?: boolean }) {
         <div className="grid justify-items-center gap-2">
           <h1 className="max-w-[16ch] text-h1 text-ink">{t("intro.title")}</h1>
           <p className="max-w-[34ch] text-body text-pretty text-ink-2 [@media(max-height:760px)]:text-small">{t("intro.lead")}</p>
+          {role && <p className="max-w-[34ch] text-body font-medium text-pretty text-ink [@media(max-height:760px)]:text-small">{t(role === "creator" ? "intro.roleCreator" : "intro.roleMember")}</p>}
         </div>
       </div>
       <ul className="grid gap-3 [@media(max-height:760px)]:gap-2">

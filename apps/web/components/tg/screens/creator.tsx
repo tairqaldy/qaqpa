@@ -6,6 +6,7 @@
 // dashboard" is wired by the app. No Telegram ids, tokens, addresses, memos or txids: the API sends none.
 // Pure: props in, UI out.
 
+import { useEffect, useRef } from "react";
 import { AlertCircle, Copy, Share2, Users } from "lucide-react";
 import { CountUp } from "@/components/primitives/count-up";
 import { useCoinUnit } from "@/components/primitives/network";
@@ -27,6 +28,8 @@ export interface CreatorScreenProps {
   countUp: boolean;
   onShare: (plan: TgCreatorDTO["plans"][number]) => void;
   onCopy: (url: string) => void;
+  /** Come from the checklist's "Share your link": scroll to the link and focus its Copy button. */
+  focusLink?: boolean;
 }
 
 function Tile({ value, label }: { value: React.ReactNode; label: string }) {
@@ -43,8 +46,15 @@ function decimalsOf(zec: string): number {
   return Math.min(8, Math.max(2, frac.replace(/0+$/, "").length));
 }
 
-export function CreatorScreen({ view, now, countUp, onShare, onCopy }: CreatorScreenProps) {
+export function CreatorScreen({ view, now, countUp, onShare, onCopy, focusLink = false }: CreatorScreenProps) {
   const t = useT(tg);
+  const linkRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusLink || !linkRef.current) return;
+    linkRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
+    linkRef.current.focus({ preventScroll: true });
+  }, [focusLink]);
+  const firstLink = view.plans.find((p) => p.joinUrl)?.slug;
   const unit = useCoinUnit();
   const revenue = Number(view.revenue.zec);
   const dec = decimalsOf(view.revenue.zec);
@@ -143,7 +153,7 @@ export function CreatorScreen({ view, now, countUp, onShare, onCopy }: CreatorSc
                         <Share2 aria-hidden />
                         <span className="truncate">{t("creator.share")}</span>
                       </Button>
-                      <Button variant="ghost" size="lg" className="min-w-0 border border-stroke px-3" onClick={() => onCopy(p.joinUrl!)}>
+                      <Button ref={p.slug === firstLink ? linkRef : undefined} variant="ghost" size="lg" className="min-w-0 border border-stroke px-3" onClick={() => onCopy(p.joinUrl!)}>
                         <Copy aria-hidden />
                         <span className="truncate">{t("creator.copy")}</span>
                       </Button>

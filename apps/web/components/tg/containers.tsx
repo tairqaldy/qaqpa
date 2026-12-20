@@ -5,7 +5,7 @@
 // screens in ./screens. Polling follows .loop/web/miniapp-spec.md §1.3: a pass while it waits for money, a
 // deal while it can still change, every 3 s, never while Telegram is in the background.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useCoinUnit } from "@/components/primitives/network";
 import { spendConfsOf } from "@/lib/flow/deal-view";
@@ -16,6 +16,7 @@ import { tg } from "@/lib/i18n/tg";
 import { isBadSignIn, isForbidden, isNotFound, isSessionOld, type TgApi } from "@/lib/tg/api";
 import { confirmNative, setClosingConfirmation, supports, type MainButtonSpec } from "@/lib/tg/bridge";
 import { INTRO_KEY, screenKey } from "@/lib/tg/nav";
+import { markLinkShared, readLinkShared, requestHint, sharedKey, subscribeShared, takeHint, type SetupStepId } from "@/lib/tg/setup";
 import { TG_DESTRUCTIVE } from "@/lib/tg/theme";
 import type { TgCreatorDTO, TgDealActionId, TgDealDetailDTO, TgDealItem, TgPassItem } from "@/lib/tg/types";
 import { useTelegram } from "@/lib/tg/use-telegram";
@@ -77,6 +78,7 @@ export function IntroContainer() {
   const t = useT(tg);
   const s = useShell();
   const { frame } = useTelegram();
+  const isCreator = s.me?.isCreator ?? null;
   useChrome("intro", {
     main: {
       text: t("intro.cta"),
@@ -88,12 +90,14 @@ export function IntroContainer() {
             /* private mode: the intro shows again next time */
           }
         }
+        // A creator who is not set up lands on home with the checklist in view.
+        if (isCreator) requestHint("checklist");
         s.replace({ kind: "home" });
       },
     },
     secondary: null,
   });
-  return <IntroScreen testnet={s.me?.testnet ?? true} />;
+  return <IntroScreen testnet={s.me?.testnet ?? true} role={isCreator === null ? null : isCreator ? "creator" : "member"} />;
 }
 
 // ---------- home
@@ -102,25 +106,29 @@ interface HomeData {
   passes: TgPassItem[] | null;
   deals: TgDealItem[] | null;
   failed: unknown;
+  creator: TgCreatorDTO | null;
 }
 
 export function HomeContainer() {
   const s = useShell();
-  const { api, openWeb, openTelegram, app } = useTelegram();
+  const { api, openWeb, openTelegram, app, mock } = useTelegram();
   const cached = s.cache.get("home") as HomeData | undefined;
-  const [data, setData] = useState<HomeData>(cached ?? { passes: null, deals: null, failed: null });
+  const [data, setData] = useState<HomeData>(cached ?? { passes: null, deals: null, failed: null, creator: null });
   const [attempt, setAttempt] = useState(0);
   useChrome("home", NO_CHROME);
 
   useEffect(() => {
     let off = false;
-    Promise.allSettled([api.passes(), api.deals()]).then(([p, d]) => {
+    // Only a creator has a channel to set up; the same call the creator screen makes (the API does not change).
+    const asCreator = s.me?.isCreator ? api.creator() : Promise.resolve(null);
+    Promise.allSettled([api.passes(), api.deals(), asCreator]).then(([p, d, c]) => {
       if (off) return;
       const failed = p.status === "rejected" ? p.reason : d.status === "rejected" ? d.reason : null;
       setData((prev) => {
         const next: HomeData = {
           passes: p.status === "fulfilled" ? p.value : prev.passes,
           deals: d.status === "fulfilled" ? d.value : prev.deals,
+          creator: c.status === "fulfilled" ? c.value : prev.creator,
           failed,
         };
         if (!failed) s.cache.set("home", next);
@@ -130,7 +138,14 @@ export function HomeContainer() {
     return () => {
       off = true;
     };
-  }, [api, s.beat, s.cache, attempt]);
+  }, [api, s.beat, s.cache, attempt, s.me?.isCreator]);
+
+  const sharedK = sharedKey(data.creator);
+  const linkShared = useSyncExternalStore(
+    subscribeShared,
+    () => readLinkShared(sharedK, !mock),
+    () => false,
+  );
 
   useAuthFailure(data.failed);
 
@@ -150,6 +165,14 @@ export function HomeContainer() {
       onCreator={() => s.push({ kind: "creator" })}
       onEsep={() => openWeb(me.links.esep)}
       onBot={() => openTelegram(me.bot.url)}
+      onWallet={() => openWeb("/start")}
+      creator={data.creator}
+      linkShared={linkShared}
+      onSetupStep={(id: SetupStepId) => {
+        if (id === "price" && (data.creator?.plans.length ?? 0) === 0) return openTelegram(me.bot.url);
+        if (id === "link") requestHint("link");
+        s.push({ kind: "creator" });
+      }}
       onSettings={supports(app, "settings") ? undefined : () => s.openSheet({ kind: "settings" })}
     />
   );
@@ -410,12 +433,13 @@ let creatorCounted = false;
 export function CreatorContainer() {
   const t = useT(tg);
   const s = useShell();
-  const { api, openWeb, openTelegram } = useTelegram();
+  const { api, openWeb, openTelegram, mock } = useTelegram();
   const [state, setState] = useState<{ view: TgCreatorDTO | null; error: unknown }>(() => ({
     view: (s.cache.get("creator") as TgCreatorDTO | undefined) ?? null,
     error: null,
   }));
   const [countUp] = useState(() => !creatorCounted);
+  const [focusLink] = useState(() => takeHint("link"));
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -457,13 +481,21 @@ export function CreatorContainer() {
       view={view}
       now={s.now}
       countUp={countUp}
-      onShare={(plan) => plan.joinUrl && openTelegram(shareUrl(plan.joinUrl, t("creator.shareText", { title: plan.title })))}
+      onShare={(plan) => {
+        if (!plan.joinUrl) return;
+        markLinkShared(sharedKey(view), !mock);
+        openTelegram(shareUrl(plan.joinUrl, t("creator.shareText", { title: plan.title })));
+      }}
       onCopy={(url) => {
         void navigator.clipboard
           ?.writeText(url)
-          .then(() => toast(t("toasts.copied")))
+          .then(() => {
+            markLinkShared(sharedKey(view), !mock);
+            toast(t("toasts.copied"));
+          })
           .catch(() => toast.error(t("toasts.failed")));
       }}
+      focusLink={focusLink}
     />
   );
 }

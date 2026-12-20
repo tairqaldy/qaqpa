@@ -1,6 +1,6 @@
 // /tg: the Mini App's one route (.loop/web/miniapp-spec.md §1.1, §5.1). Screens are client state, so
 // Telegram's launch data in the URL fragment stays where the SDK reads it.
-//   ?mock=creator|subscriber|empty   sample data and a fake Telegram (any build, no server calls)
+//   ?mock=creator|subscriber|empty|newcreator   sample data and a fake Telegram (any build, no server calls)
 //   &screen=…  &theme=light|dark  &frame=1   (mock only; see lib/tg/nav.ts parseMockScreen)
 //   ?open=p_<n>|d_<id>|creator       a screen to open, like the bot's start parameter
 // Telegram's script loads only outside mock mode, as an async script: React 19 hoists it into <head> and loads it
@@ -13,10 +13,11 @@ import { TgApp } from "@/components/tg/tg-app";
 import type { MockPersona } from "@/lib/tg/api";
 import type { TgScheme } from "@/lib/tg/bridge";
 import { TG_SDK_URL } from "@/lib/tg/sdk";
+import { parseMockPlan } from "@/lib/tg/setup";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-const PERSONAS: readonly MockPersona[] = ["creator", "subscriber", "empty"];
+const PERSONAS: readonly MockPersona[] = ["creator", "subscriber", "empty", "newcreator"];
 
 function one(v: string | string[] | undefined, max = 40): string | null {
   const s = Array.isArray(v) ? v[0] : v;
@@ -34,7 +35,7 @@ async function Entry({ searchParams }: { searchParams: Promise<SearchParams> }) 
   return (
     <>
       {!mock && <script async src={TG_SDK_URL} />}
-      <TgApp mock={mock} screen={mock ? one(q.screen) : null} theme={theme} frame={Boolean(mock) && one(q.frame) === "1"} open={one(q.open)} />
+      <TgApp mock={mock} screen={mock ? one(q.screen) : null} theme={theme} frame={Boolean(mock) && one(q.frame) === "1"} open={one(q.open)} plan={mock ? parseMockPlan(one(q.price, 8), one(q.period, 10), one(q.paid, 2)) : null} />
     </>
   );
 }

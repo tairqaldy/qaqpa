@@ -195,7 +195,7 @@ export function fetchBot(fetchImpl: Fetch = (...a) => fetch(...a)): Promise<TgBo
   return send<TgBotDTO>(fetchImpl, "/api/tg/bot", { method: "GET", headers: { accept: "application/json" } });
 }
 
-export type MockPersona = "creator" | "subscriber" | "empty";
+export type MockPersona = "creator" | "subscriber" | "empty" | "newcreator";
 
 /**
  * The mock client: fixtures from lib/tg/mock.ts, loaded on demand so production bundles don't carry them. `lang`:
