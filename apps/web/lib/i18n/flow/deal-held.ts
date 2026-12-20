@@ -69,7 +69,7 @@ const en = {
       body: "They do it by {deliverBy}. The bot checks every 10 seconds that you own the channel, the bot is still an admin, the username is unchanged and the seller has left the admins. Then Kepil pays the seller.",
       admins:
         "Kepil pays only when no one but you and {bot} is an admin, other bots included. If others remain, dismiss them in the channel's Administrators, and add your own admins back after the payout.",
-      username: "The seller moves the username {asset} to your account by {deliverBy}.",
+      username: "The seller frees the username {asset} by {deliverBy}. Set it on your account right away and message the bot from that account: Kepil pays the seller once the bot sees it there.",
     },
     /** Placeholders when the DTO has no @username (an unexpected DTO still renders). */
     fallback: { channel: "the channel", username: "the username" },
@@ -136,7 +136,7 @@ const en = {
       note: "The seller gets four steps in order, then the two-step verification rule. The bot checks the channel by itself every 10 seconds, so there is no button. The buyer's card names the four checks.",
       seller: "Seller · channel sale · 5 blocks to go",
       buyer: "Buyer · channel sale",
-      username: "Seller · username sale (not offered by the bot; the card still renders)",
+      username: "Seller · username sale",
     },
     delivered: {
       title: "Delivered",
@@ -214,7 +214,7 @@ const ru: Strings<typeof en> = {
       body: "Срок — {deliverBy}. Бот каждые 10 секунд проверяет, что канал ваш, бот остаётся администратором, юзернейм не изменился, а продавец вышел из администраторов. Затем Kepil заплатит продавцу.",
       admins:
         "Kepil заплатит, только когда администраторов, кроме вас и {bot}, не останется, включая других ботов. Если они есть, снимите их в разделе «Администраторы» канала, а своих администраторов добавьте обратно после выплаты.",
-      username: "Продавец передаёт юзернейм {asset} на ваш аккаунт до {deliverBy}.",
+      username: "Продавец освобождает юзернейм {asset} до {deliverBy}. Сразу поставьте его на свой аккаунт и напишите боту с этого аккаунта: Kepil заплатит продавцу, когда бот увидит его у вас.",
     },
     fallback: { channel: "канал", username: "юзернейм" },
     demo: "Демо: здесь нет ни настоящего канала, ни бота. Кнопка «{button}» ниже заменяет эти шаги. На рабочем сервере {bot} сам проверяет канал.",
@@ -270,7 +270,7 @@ const ru: Strings<typeof en> = {
       note: "Продавец видит четыре шага по порядку, затем правило двухэтапной проверки. Бот сам проверяет канал каждые 10 секунд, поэтому кнопки нет. Карточка покупателя называет четыре проверки.",
       seller: "Продавец · продажа канала · ещё 5 блоков",
       buyer: "Покупатель · продажа канала",
-      username: "Продавец · продажа юзернейма (бот её не предлагает; карточка всё равно отрисуется)",
+      username: "Продавец · продажа юзернейма",
     },
     delivered: {
       title: "Передано",
@@ -347,7 +347,7 @@ const kk: Strings<typeof en> = {
       body: "Мерзімі — {deliverBy}. Бот әр 10 секунд сайын арна сіздікі екенін, бот әлі әкімші екенін, юзернейм өзгермегенін және сатушы әкімшілерден шыққанын тексереді. Содан кейін Kepil сатушыға төлейді.",
       admins:
         "Сіз бен {bot} ботынан басқа әкімші, басқа боттарды қоса, қалмағанда ғана Kepil төлейді. Басқалары қалса, оларды арнаның «Әкімшілер» бөлімінен алып тастаңыз, ал өз әкімшілеріңізді төлемнен кейін қайта қосыңыз.",
-      username: "Сатушы {asset} юзернеймін мерзімге ({deliverBy}) дейін сіздің аккаунтыңызға өткізеді.",
+      username: "Сатушы {asset} юзернеймін {deliverBy} дейін босатады. Оны бірден өз аккаунтыңызға қойып, сол аккаунттан ботқа жазыңыз: бот оны сізден көргенде, Kepil сатушыға төлейді.",
     },
     fallback: { channel: "арна", username: "юзернейм" },
     // KK: proofread
@@ -404,7 +404,7 @@ const kk: Strings<typeof en> = {
       note: "Сатушы төрт қадамды ретімен, содан кейін екі қадамды растау ережесін көреді. Бот арнаны әр 10 секунд сайын өзі тексереді, сондықтан батырма жоқ. Сатып алушының карточкасы төрт тексерісті атайды.",
       seller: "Сатушы · арна сату · тағы 5 блок",
       buyer: "Сатып алушы · арна сату",
-      username: "Сатушы · юзернейм сату (бот оны ұсынбайды; карточка бәрібір көрсетіледі)",
+      username: "Сатушы · юзернейм сату",
     },
     delivered: {
       title: "Тапсырылды",

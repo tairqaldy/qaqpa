@@ -77,11 +77,15 @@ export type DealNoteKey =
   | "ownership"
   | "otherAdmins"
   | "ownerUnreadable"
-  | "notWithSeller";
+  | "notWithSeller"
+  | "usernameBuyer"
+  | "usernameUnclear"
+  | "usernameUnreadable"
+  | "usernameNotWithSeller";
 
 /** The server's notes, word for word, per event type. Anything else is shown as written. */
 export const DEAL_NOTES: Readonly<Partial<Record<DealEventType, Readonly<Record<string, DealNoteKey>>>>> = {
-  owner_checked: { "new owner: buyer": "ownerBuyer", simulated: "simulated" },
+  owner_checked: { "new owner: buyer": "ownerBuyer", "the buyer holds the username": "usernameBuyer", simulated: "simulated" },
   cancelled: { "deadline passed": "deadlinePassed", "deadline too close to accept": "tooClose" },
   expired: { "too small to send": "tooSmall" },
   disputed: {
@@ -93,6 +97,9 @@ export const DEAL_NOTES: Readonly<Partial<Record<DealEventType, Readonly<Record<
     "other admins remain at the deadline": "otherAdmins",
     "channel owner unreadable before the refund": "ownerUnreadable",
     "channel not with the seller before the refund": "notWithSeller",
+    "username holder unclear at the deadline": "usernameUnclear",
+    "username holder unreadable before the refund": "usernameUnreadable",
+    "username not with the seller before the refund": "usernameNotWithSeller",
   },
 };
 

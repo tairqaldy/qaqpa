@@ -61,6 +61,9 @@ describe("view helpers", () => {
     expect(nextStep({ ...base, status: "offered", actions: [{ id: "accept", via: "bot" }] })).toMatchObject({ parts: [{ key: "acceptInBot" }], strong: true });
     expect(nextStep({ ...base, status: "awaiting_payment", awaitingYourPayment: true, payBy: "2026-12-20T15:00:00Z" })?.parts[0]).toEqual({ key: "payBy", date: "2026-12-20T15:00:00Z" });
     expect(nextStep({ ...base, status: "in_progress", role: "seller", actions: [{ id: "delivered", via: "api" }] })).toMatchObject({ parts: [{ key: "deliverBy" }], strong: true });
+    const username = { ...base, status: "awaiting_transfer" as const, terms: { ...base.terms, kind: "tg_username" as const } };
+    expect(nextStep({ ...username, role: "seller" })?.parts[0].key).toBe("usernameSeller");
+    expect(nextStep({ ...username, role: "buyer" })?.parts[0].key).toBe("usernameBuyer");
     const delivered = nextStep({
       ...base,
       status: "delivered",
