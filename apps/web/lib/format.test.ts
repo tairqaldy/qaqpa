@@ -20,6 +20,22 @@ import {
 // Intl uses no-break spaces for grouping; compare with plain spaces.
 const plain = (s: string) => s.replace(/[  ]/g, " ");
 
+describe("formatKzt with a language", () => {
+  it("uses a decimal dot in English and a comma in Russian and Kazakh", () => {
+    expect(plain(formatKzt("15803.65", { tiyn: true, lang: "en" }))).toBe("15 803.65 ₸");
+    expect(plain(formatKzt("15803.65", { tiyn: true, lang: "ru" }))).toBe("15 803,65 ₸");
+    expect(plain(formatKzt("15803.65", { tiyn: true, lang: "kk" }))).toBe("15 803,65 ₸");
+    expect(plain(formatKzt("15803.65", { tiyn: true }))).toBe("15 803,65 ₸");
+  });
+  it("keeps whole tenge, zero, negatives, large amounts and junk the same in every language", () => {
+    expect(plain(formatKzt("2000", { lang: "en" }))).toBe("2 000 ₸");
+    expect(plain(formatKzt(0, { tiyn: true, lang: "en" }))).toBe("0.00 ₸");
+    expect(plain(formatKzt(-157.57, { tiyn: true, lang: "en" }))).toBe("−157.57 ₸");
+    expect(plain(formatKzt(1234567.8, { tiyn: true, lang: "ru" }))).toBe("1 234 567,80 ₸");
+    expect(plain(formatKzt("abc", { lang: "en" }))).toBe("— ₸");
+  });
+});
+
 describe("formatKzt", () => {
   it("groups thousands ru-KZ style with the tenge sign", () => {
     expect(plain(formatKzt("2000.00"))).toBe("2 000 ₸");

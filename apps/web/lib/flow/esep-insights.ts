@@ -151,8 +151,7 @@ export function esepInsights(p: InsightPayload): EsepInsight[] {
  * narrow no-break space in every language, as formatKzt does; whole tenge are the same everywhere.
  */
 export function formatKztIn(lang: Lang, kzt: string | number | null | undefined, opts: { tiyn?: boolean } = {}): string {
-  const s = formatKzt(kzt, opts);
-  return lang === "en" ? s.replace(/,(\d+)(?=\u00A0₸$)/, ".$1") : s;
+  return formatKzt(kzt, { ...opts, lang });
 }
 
 // ---------- tenge amounts in the AI's text

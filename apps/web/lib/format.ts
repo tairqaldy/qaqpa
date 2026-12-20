@@ -25,14 +25,20 @@ export function groupDigits(int: string): string {
 /**
  * "2000.00" → "2 000 ₸" (whole tenge; tiyn only with { tiyn: true }, "15 803,65 ₸").
  * Thin no-break spaces group the digits. Anything that isn't a number gives "— ₸".
+ * The decimal mark follows `lang`: a dot in English ("15 803.65 ₸", where a comma would read as grouping), a comma
+ * in Russian and Kazakh and when no lang is given.
  */
-export function formatKzt(kzt: string | number | null | undefined, opts: { tiyn?: boolean } = {}): string {
+export function formatKzt(
+  kzt: string | number | null | undefined,
+  opts: { tiyn?: boolean; lang?: "en" | "ru" | "kk" } = {},
+): string {
   const n = toNumber(kzt);
   if (n === null) return `—${NBSP}₸`;
   const neg = n < 0;
   const fixed = Math.abs(n).toFixed(opts.tiyn ? 2 : 0);
   const [int, frac] = fixed.split(".");
-  return `${neg ? "−" : ""}${groupDigits(int)}${frac ? "," + frac : ""}${NBSP}₸`;
+  const mark = opts.lang === "en" ? "." : ",";
+  return `${neg ? "−" : ""}${groupDigits(int)}${frac ? mark + frac : ""}${NBSP}₸`;
 }
 
 /**

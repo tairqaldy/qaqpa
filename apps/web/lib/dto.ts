@@ -147,17 +147,18 @@ export interface LedgerRowDTO {
 /** GET /api/admin/health (Bearer ADMIN_TOKEN): with balances and the Overpay credit. */
 export interface HealthDTO extends Flags {
   network: Network;
-  zecd: { ok: boolean; height: number | null; lag: number | null };
-  escrow: { ok: boolean; spendableZec: string; openDealsZec: string } | null;
-  overpay: { ok: boolean; creditCents: number | null };
+  // simulated: the part is in-memory (pnpm demo:all), per part, not the DEMO_MODE flag. Optional for old mocks.
+  zecd: { ok: boolean; height: number | null; lag: number | null; simulated?: boolean };
+  escrow: { ok: boolean; spendableZec: string; openDealsZec: string; simulated?: boolean } | null;
+  overpay: { ok: boolean; creditCents: number | null; simulated?: boolean };
 }
 
 /** GET /api/health for anyone: whether each part works, never balances or credit. */
 export interface PublicHealthDTO extends Flags {
   network: Network;
-  zecd: { ok: boolean; height: number | null; lag: number | null };
-  escrow: { ok: boolean } | null;
-  overpay: { ok: boolean };
+  zecd: { ok: boolean; height: number | null; lag: number | null; simulated?: boolean };
+  escrow: { ok: boolean; simulated?: boolean } | null;
+  overpay: { ok: boolean; simulated?: boolean };
 }
 
 // ---------- additions (v1.1, 17:00): used by the server routes
