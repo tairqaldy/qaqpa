@@ -32,7 +32,7 @@ const RU = {
   /** To the creator, at most once a day per channel, while Telegram refuses to remove members whose pass ended (BOT-3). */
   "pass.removal_blocked": "Не получилось убрать из «{title}» подписчиков, у которых закончился пропуск: Telegram отказал. Дайте боту право «Блокировка пользователей» (настройки канала → Администраторы → бот). Я пробую снова каждый час.",
   // onboarding
-  "welcome.text": "Qaqpa принимает оплату в приватном ZEC прямо в Telegram.\n\n<b>Доступ к каналу</b>: назначьте цену за закрытый канал. Подписчик платит в shielded ZEC, и бот впускает его.\n<b>Сделка Kepil</b>: продайте или купите канал, @username или услугу. Qaqpa держит деньги, пока обе стороны не выполнят свою часть.\n<b>Esep</b>: черновик налоговой декларации по списку платежей.\n\nЭто тестнет: тестовые монеты без реальной ценности. Выберите кнопку ниже.",
+  "welcome.text": "Qaqpa принимает оплату в приватном ZEC прямо в Telegram.\n\n<b>Доступ к каналу</b>: назначьте цену за закрытый канал. Подписчик платит в shielded ZEC, и бот впускает его.\n<b>Сделка Kepil</b>: продайте или купите канал, юзернейм или услугу. Qaqpa держит деньги, пока обе стороны не выполнят свою часть.\n<b>Esep</b>: черновик налоговой декларации по списку платежей.\n\nЭто тестнет: тестовые монеты без реальной ценности. Выберите кнопку ниже.",
   "btn.monetize": "Сделать канал платным",
   "btn.make_deal": "Начать сделку Kepil",
   "btn.how": "Как это работает",
@@ -242,7 +242,7 @@ const EN: Record<TextKey, string> = {
   "pass.join_failed": "I could not prepare the payment for \"{title}\" right now. Please send the join request again in a few minutes.",
   "pass.removal_blocked": "I could not remove members whose pass for \"{title}\" has ended: Telegram refused. Give the bot the \"Ban Users\" right (channel settings → Administrators → the bot). I try again every hour.",
   // onboarding
-  "welcome.text": "Qaqpa takes payments in private ZEC, right in Telegram.\n\n<b>Channel access</b>: put a price on your private channel. A subscriber pays in shielded ZEC and the bot lets them in.\n<b>Kepil deal</b>: sell or buy a channel, a @username or a service. Qaqpa holds the money until both sides do their part.\n<b>Esep</b>: a tax draft from your list of payments.\n\nThis is testnet: test coins with no real value. Pick a button below.",
+  "welcome.text": "Qaqpa takes payments in private ZEC, right in Telegram.\n\n<b>Channel access</b>: put a price on your private channel. A subscriber pays in shielded ZEC and the bot lets them in.\n<b>Kepil deal</b>: sell or buy a channel, a username or a service. Qaqpa holds the money until both sides do their part.\n<b>Esep</b>: a tax draft from your list of payments.\n\nThis is testnet: test coins with no real value. Pick a button below.",
   "btn.monetize": "Sell access to my channel",
   "btn.make_deal": "Start a Kepil deal",
   "btn.how": "How it works",
@@ -440,7 +440,7 @@ const KK: Record<TextKey, string> = {
   "pass.join_failed": "«{title}» арнасына төлемді қазір дайындай алмадым. Бірнеше минуттан кейін кіру өтінімін қайта жіберіңіз.",
   "pass.removal_blocked": "Рұқсатнамасы біткен жазылушыларды «{title}» арнасынан шығара алмадым: Telegram рұқсат бермеді. Ботқа «Пайдаланушыларды бұғаттау» құқығын беріңіз (арна баптаулары → Әкімшілер → бот). Мен әр сағат сайын қайталап көремін.",
   // onboarding
-  "welcome.text": "Qaqpa Telegram-да жеке ZEC арқылы төлем қабылдайды.\n\n<b>Арнаға кіру</b>: жабық арнаңызға баға қойыңыз. Жазылушы shielded ZEC-пен төлейді, бот оны арнаға кіргізеді.\n<b>Kepil мәмілесі</b>: арнаны, @username-ді немесе қызметті сатыңыз не сатып алыңыз. Екі жақ өз бөлігін орындағанша Qaqpa ақшаны ұстап тұрады.\n<b>Esep</b>: төлемдер тізімі бойынша салық декларациясының жобасы.\n\nБұл тестнет: нақты құны жоқ тест монеталары. Төмендегі батырманы таңдаңыз.",
+  "welcome.text": "Qaqpa Telegram-да жеке ZEC арқылы төлем қабылдайды.\n\n<b>Арнаға кіру</b>: жабық арнаңызға баға қойыңыз. Жазылушы shielded ZEC-пен төлейді, бот оны арнаға кіргізеді.\n<b>Kepil мәмілесі</b>: арнаны, юзернеймді немесе қызметті сатыңыз не сатып алыңыз. Екі жақ өз бөлігін орындағанша Qaqpa ақшаны ұстап тұрады.\n<b>Esep</b>: төлемдер тізімі бойынша салық декларациясының жобасы.\n\nБұл тестнет: нақты құны жоқ тест монеталары. Төмендегі батырманы таңдаңыз.",
   "btn.monetize": "Арнамды ақылы ету",
   "btn.make_deal": "Kepil мәмілесін бастау",
   "btn.how": "Бұл қалай жұмыс істейді",

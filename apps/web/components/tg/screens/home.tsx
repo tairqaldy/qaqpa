@@ -222,10 +222,10 @@ export function HomeScreen({ me, passes, deals, now, onPass, onDeal, onCreator, 
                     </span>
                   }
                   title={
-                    // its own nowrap: text-body's text-wrap: pretty would undo the row's truncate. `relative` keeps the
-                    // sr-only "Needs you" inside the clipped title (else it sits past the long text and widens the page).
-                    <span className="relative block truncate">
-                      {d.what}
+                    // Up to two lines, then "…": one line cut "code review of a small PR" to "code review of a…", and the
+                    // row said too little (team feedback, 20 Dec). `relative` keeps the sr-only "Needs you" inside the clamp.
+                    <span className="relative line-clamp-2 whitespace-normal">
+                      {d.what.charAt(0).toUpperCase() + d.what.slice(1)}
                       {d.needsYou && <span className="sr-only">. {t("home.needsYou")}</span>}
                     </span>
                   }
