@@ -25,12 +25,14 @@
 }
 
 :8080 {
-	# tailscaled adds Tailscale-Funnel-Request to every Funnel request and drops copies a client sends. Admin, demo and
-	# dashboard paths are therefore reachable only from tailnet devices (and the admin API still needs ADMIN_TOKEN).
-	# Prefix matches on purpose: /dashboard*, /api/admin*, /api/demo* (Caddy matches the decoded, cleaned path).
+	# tailscaled adds Tailscale-Funnel-Request to every Funnel request and drops copies a client sends. The admin and
+	# demo APIs are therefore reachable only from tailnet devices (and the admin API still needs ADMIN_TOKEN).
+	# Prefix matches on purpose: /api/admin*, /api/demo* (Caddy matches the decoded, cleaned path).
+	# /dashboard* is public on purpose: the page holds none of the creator's data, and every call for it goes to /api/admin.
+	# From the internet its sign-in gets this 404 and offers sample data; /dashboard?sample=1 renders bundled fixtures.
 	@funnel_private {
 		header Tailscale-Funnel-Request *
-		path /dashboard* /api/admin* /api/demo*
+		path /api/admin* /api/demo*
 	}
 
 	# `route` keeps this literal order. Without it Caddy sorts `respond` after the proxies and the 404 never runs.

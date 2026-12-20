@@ -11,7 +11,7 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
 - **URL.** `https://homeserver.<tailnet>.ts.net` on Funnel port 443 (recommended, gate 2), or `:8443` if the home server's public status page must stay on 443.
 - **What moves.** The bot @atd_zcash_bot, its database (`live.db`, the file the live server uses) and both wallets, as one snapshot taken with everything stopped. The bot token is revoked at cutover, so no stale copy can steal the poll.
 - **When.** Tonight: insurance footage on the Mac, then a dress rehearsal on the server. Sunday: cutover 08:30. **11:00 is the last point to roll back**, before the server sees any payment.
-- **Private, always.** The dashboard and admin API (tailnet devices only), API port 3101, both zecd RPCs (own network), the escrow mnemonic (paper), the env file, the database.
+- **Private, always.** The admin API and with it the creator's real dashboard data (tailnet devices only, `ADMIN_TOKEN` on top), API port 3101, both zecd RPCs (own network), the escrow mnemonic (paper), the env file, the database. The `/dashboard` page itself is public but holds none of the creator's data: from the internet it shows the sign-in card, whose "Look around with sample data" works (as does `/dashboard?sample=1`); signing in gets a 404, and the card then says the dashboard is private (section 4).
 - **Never mainnet.** The server refuses `NETWORK=mainnet` with escrow on, and compose pins `testnet`.
 - **Fallback.** Not green by 11:00: the Mac stays live, we record there and submit without a URL. Judges score the repo, README and video; a URL helps but is not required.
 - **Domain.** Not needed (Funnel serves only `*.ts.net`). Deferred until after submission; if bought, `qaqpa.cash`.
@@ -48,7 +48,7 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
  WSL + Docker, compose project "qaqpa"                                     |
   network "default"                                                        |
    edge   Caddy :8080, the only published port (127.0.0.1:${PORT})         |
-            Funnel requests to /dashboard, /api/admin, /api/demo -> 404    |
+            Funnel requests to /api/admin, /api/demo -> 404                |
             /api/*  -> server:3101        everything else -> web:3000      |
    web    Next :3000, pages                                                |
    server Hono API :3101, grammY bot, jobs, SQLite /data/qaqpa.db ---------+
@@ -58,14 +58,16 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
    zecd-watch :18232 (UFVK, cannot spend)   zecd-escrow :18232 (spending key, testnet)
             both out to testnet.zec.rocks:443 (lightwalletd)
  Tailnet devices: https://homeserver.<tailnet>.ts.net/dashboard. MagicDNS sends them
- straight over Tailscale, so no Funnel header and the admin block does not apply.
+ straight over Tailscale, so no Funnel header: the admin API answers them (token required).
+ Internet visitors get the same /dashboard page, but its admin calls get 404: sample data only.
 ```
 
 | Address | What | Reachable from |
 | --- | --- | --- |
 | `https://homeserver.<tailnet>.ts.net` (443 or 8443) | Funnel → edge | The internet |
 | `127.0.0.1:${PORT}` on the server | edge | The server, and tailnet devices at `http://homeserver:${PORT}` |
-| `/dashboard`, `/api/admin/*` | Admin | Tailnet devices only (404 on Funnel requests), and the admin token on top |
+| `/dashboard` | The dashboard page: code, none of the creator's data; `/dashboard?sample=1` renders sample data bundled in the web app | The internet. The creator's data comes only from `/api/admin/*` (next row), so from the internet only the sample data shows |
+| `/api/admin/*` | Admin API: the creator's real numbers | Tailnet devices only (404 on Funnel requests), and the admin token on top |
 | `/api/demo/*` | Simulated payments | Nobody: 404 at the edge, and 404 in the server with `DEMO_MODE=0` |
 | `web:3000`, `server:3101` | Next, API | The compose network only |
 | `zecd-watch:18232`, `zecd-escrow:18232` | Wallet RPC, plaintext Basic auth; the escrow can spend | Its own network, shared only with the server. Never published |
@@ -99,8 +101,9 @@ How to run Qaqpa anywhere: [deploy.md](deploy.md). Who can do what: [security.md
 - **Known gap, accepted for testnet:** the nightly backup archives `~/projects` with the env file and the `server-data` volume (the database: Telegram ids, payout addresses until retention clears them), both **unencrypted**, and `hs backup pull` copies them to the Mac. Both wallet volumes are left out (label above). `infra/backup.sh` makes the encrypted copies. At launch: `age`- or `sops`-encrypted secrets and database dumps, outside code backups.
 
 **Admin over Tailscale only.**
-- The edge answers 404 for `/api/admin*`, `/api/demo/*` and `/dashboard*` on every request carrying `Tailscale-Funnel-Request`. tailscaled sets it on Funnel traffic and strips copies a client sends ([serve.go](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go)). The matcher checks only that the header is present, whatever its value, and the smoke test sends it (`FUNNEL=header`) or goes through a real relay (`FUNNEL=relay`).
-- Tair opens `https://homeserver.<tailnet>.ts.net/dashboard` from a tailnet device: HTTPS makes it a secure context, so the copy buttons work (`http://homeserver:${PORT}` is not one). The token stays required; the dashboard keeps it in `sessionStorage`.
+- The edge answers 404 for `/api/admin*` and `/api/demo*` on every request carrying `Tailscale-Funnel-Request`. tailscaled sets it on Funnel traffic and strips copies a client sends ([serve.go](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go)). The matcher checks only that the header is present, whatever its value, and the smoke test sends it (`FUNNEL=header`) or goes through a real relay (`FUNNEL=relay`).
+- **The dashboard page is public, on purpose** (changed 20 Dec; it takes effect when the edge is redeployed, and the sample needs a web image built from 0027ad2 or later). `/dashboard*` is the web app's page code: it holds none of the creator's data, and every call for that data goes to `/api/admin`, which the line above closes (the public `/api/health`, which every page reads, is the same for everyone). From the internet the page first shows the sign-in card, which always offers "Look around with sample data"; signing in gets that 404, which the card reads as "This server's dashboard is private. Look around with sample data." `/dashboard?sample=1` renders fixtures bundled in the web app with no call to the admin API. So judges can see the dashboard on the live URL, and nobody on the internet reaches the creator's numbers, with a token or without.
+- Tair opens `https://homeserver.<tailnet>.ts.net/dashboard` from a tailnet device for the real data: HTTPS makes it a secure context, so the copy buttons work (`http://homeserver:${PORT}` is not one). The token stays required; the dashboard keeps it in `sessionStorage`.
 
 **Headers.** Next sends a CSP (`default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `form-action 'self'`; scripts still `'unsafe-inline'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and no `X-Powered-By`. The API adds `Cache-Control: no-store`; the edge adds `nosniff` to `/api`.
 - **HSTS is stripped at the edge** for this host. Next sends one year with `includeSubDomains` (`apps/web/next.config.ts`), and HSTS ignores ports: it would force every `http://homeserver.<tailnet>.ts.net:<port>` link to the server's other tools (Kuma, Portainer, Beszel) to HTTPS and break them. Funnel listens only on HTTPS anyway. HSTS comes back with `qaqpa.cash`.
@@ -131,10 +134,10 @@ The kit is in the working tree (section 11), tested on the home server on 19 Dec
    - `homeserver.backup: "no"` on both wallet volumes; `stop_grace_period: 30s`; json-file logs 3 × 10 MB; health checks for web and server (the server's on `/api/health`); `restart: unless-stopped`; `mem_limit` and `pids_limit` on every service; `cap_drop: [ALL]` and `no-new-privileges` on every service (the edge runs as uid 65534 with no capabilities).
    - A header comment that lists the env keys the server needs (names only).
    - No `${TELEGRAM_BOT_TOKEN:?}` or `${OVERPAY_TOKEN:?}` guard, deliberately: the rehearsal runs this same file without tokens. The runbook's start check refuses to continue unless the "qaqpa server up" log line shows `telegram: "@atd_zcash_bot"` and `ai: "overpay"`.
-2. **`infra/homeserver/Caddyfile`**: `admin off`; trusted proxies (private ranges, strict) and `client_ip_headers X-Forwarded-For`; a filtered default logger (`request>uri` and `request>headers` deleted); the Funnel-header 404 rule; `request_body max_size 64KB`; `/api/*` to `server:3101` with `nosniff`; the rest to `web:3000` with `header_down -Strict-Transport-Security`; both proxies with `header_up X-Forwarded-For {client_ip}`; an access log without URI and headers. It must pass `caddy validate` in the pinned image (the draft passed on 2.11.9, checked by the reviewer).
+2. **`infra/homeserver/Caddyfile`**: `admin off`; trusted proxies (private ranges, strict) and `client_ip_headers X-Forwarded-For`; a filtered default logger (`request>uri` and `request>headers` deleted); the Funnel-header 404 rule for `/api/admin*` and `/api/demo*`; `request_body max_size 64KB`; `/api/*` to `server:3101` with `nosniff`; the rest to `web:3000` with `header_down -Strict-Transport-Security`; both proxies with `header_up X-Forwarded-For {client_ip}`; an access log without URI and headers. It must pass `caddy validate` in the pinned image (the draft passed on 2.11.9, checked by the reviewer; the 20 Dec version with a public `/dashboard` passed too).
 3. **`infra/web.Dockerfile`** with `infra/web.Dockerfile.dockerignore`: two stages on `node:22-slim`; build args `API_HOST=server`, `API_PORT=3101` and `PUBLIC_BASE_URL` (baked into `metadataBase` at build, so changing the URL means rebuilding web); `NEXT_PUBLIC_USE_MOCKS=0`; runs as `node` with `next start -H 0.0.0.0 -p 3000`. The ignore file keeps out `.env*`, `.secrets`, data folders, `node_modules`, `.next` and `.loop`.
 4. **`infra/Dockerfile`** (the server image, already in git): `node:22-slim` pinned by the same digest as the web image.
-5. **`infra/smoke.sh <URL>`**: on a `*.ts.net` URL it pins curl to a Funnel relay through public DNS, so the request takes the public path even from a tailnet device. It always checks the landing page, `/api/health` (testnet, not demo, zecd and escrow ok, bot and jobs fresh), the CSP and other headers, the **absence** of HSTS, 404 for `/dashboard`, `/api/admin/*` and `/api/demo/*` on Funnel requests, and the body cap. Opt-in, by environment variable: `RATE=1` (the forged-`X-Forwarded-For` test), `HOST_CHECK` (3101 and 18232 not listening on the host, the edge on 127.0.0.1 only), `PLAN=<slug>` (one unpaid pass) and `EDGE_LOGS` (no URI or token in the edge log).
+5. **`infra/smoke.sh <URL>`**: on a `*.ts.net` URL it pins curl to a Funnel relay through public DNS, so the request takes the public path even from a tailnet device. It always checks the landing page, `/api/health` (testnet, not demo, zecd and escrow ok, bot and jobs fresh), the CSP and other headers, the **absence** of HSTS, 404 for `/api/admin/*` and `/api/demo/*` and 200 for the `/dashboard` page on Funnel requests, the sample mode in the dashboard's scripts (a web image older than 0027ad2 has none), and the body cap. Opt-in, by environment variable: `RATE=1` (the forged-`X-Forwarded-For` test), `HOST_CHECK` (3101 and 18232 not listening on the host, the edge on 127.0.0.1 only), `PLAN=<slug>` (one unpaid pass) and `EDGE_LOGS` (no URI or token in the edge log).
 6. **The old Docker path retired.** `infra/docker-compose.yml` (with `infra/docker-compose.chain.yml`) is project `qaqpa-local` now, so its volumes never collide with the root file's, and [deploy.md](deploy.md) points at the root file.
 7. **Every file the app imports is in git.** On 19 Dec at 21:19, `apps/web` had untracked pages (`creators`, `how-it-works`, `privacy`, `start`, `status`, `terms`), `error.tsx`, `not-found.tsx`, `global-error.tsx`, `proxy.ts`, `public/` (the coin assets), `components/coin`, `lib/coin`, `lib/i18n` and more. A build from git would fail. The freeze check builds from a clean clone.
 
@@ -219,7 +222,7 @@ Avoid premium names (simsim.fun: $687.50, then $2,750 a year) and renewal jumps 
   - a fresh `/p/` link with a real `utest1` address and QR code;
   - an already paid pass link, first bound to a team Telegram account so nobody can claim it;
   - deal №1's released page, with links to testnet.zcashexplorer.app;
-  - "The dashboard is private (Tailscale only): see the video at m:ss, or run `pnpm demo`."
+  - the dashboard on sample data, `/dashboard?sample=1` (no token; the creator's real data stays behind the admin API, tailnet only; only once the edge is redeployed and checked, section 4), or run `pnpm demo:all` for a dashboard on demo data.
 - **R6.** [deploy.md](deploy.md) points Docker users at the root `compose.yaml`.
 - **R7.** [privacy.md](privacy.md): the edge logs visitor IPs (no paths), and Tailscale's Funnel relays, outside Kazakhstan, see them too (done 20 Dec: privacy.md says so, and the access log no longer keeps the IP). Still open: a one-line notice in the bot's `/start` and on the pass page: "Testnet demo. We keep your Telegram ID until your pass ends."
 
@@ -259,7 +262,7 @@ The kit from section 5 is `compose.yaml` at the repo root plus `infra/` (19 Dec,
 | --- | --- |
 | `compose.yaml` | The stack, run from the repo root with plain `docker compose` (what project.sh does) |
 | `infra/compose.demo.yaml` | Override with in-memory wallets, bot and AI, project `qaqpa-demo`, its own `demo-data` volume, no env file. Private tests only, never behind Funnel |
-| `infra/homeserver/Caddyfile` | The edge: the Funnel-header 404s, the body cap, `/api` straight to the server, HSTS stripped, logs without URIs or headers |
+| `infra/homeserver/Caddyfile` | The edge: the Funnel-header 404s (admin and demo APIs), the body cap, `/api` straight to the server, HSTS stripped, logs without URIs or headers |
 | `infra/web.Dockerfile`, `.dockerignore` | The web image: `PUBLIC_BASE_URL` and the `/api` target are fixed at build time |
 | `infra/production.env.example` | The `.env` template, placeholders only |
 | `infra/smoke.sh` | `infra/smoke.sh <URL>`, configured by environment variables (header) |

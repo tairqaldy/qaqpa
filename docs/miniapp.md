@@ -164,7 +164,7 @@ Mock mode never calls the server. A fake Telegram draws the header and bottom ba
 
    `pnpm demo:deal` (in a second terminal) also gives 100001 and 100002 a deal each.
 
-In a plain browser the page shows live data and rows open their screens, but Telegram's Back, main and settings buttons do not appear, because Telegram's own app draws them (expected; not checked in this session). Reload to go back, and use mock mode (5.1) to click through the buttons.
+In a plain browser (no Telegram client around the page) the Mini App opens at home with no intro and draws Telegram's controls in the page: Back at the top of a screen, the settings gear on home, the main button pinned to the bottom of the screen (and in a sheet's footer), and "Report a problem" as a page button. Links open in a new tab; there is no "Close Qaqpa". Mock mode (5.1) draws Telegram's own header and bottom bar instead. With the demo key the bot is the demo API's fake, @qaqpa_demo_bot, which is not on Telegram, so the buttons that hand over to the bot ("Get an invite link", "Open in the bot", "Open the bot") cannot finish there.
 
 `node --env-file=.env --import tsx scripts/tg-initdata.ts sign --user <your Telegram id>` signs with the real bot token instead. That string works as your account on that instance for a day, like the token itself: keep it local and never paste it anywhere.
 
@@ -227,7 +227,7 @@ See also the Mini App section of [privacy.md](privacy.md).
 
 - **Telegram learns** that this account opened @atd_zcash_bot's Mini App, when and from which app, and the start parameter of a link it followed, as for any Mini App. It made the launch data, so it knows what is in it. Its script loads from telegram.org on each launch. The page and its API calls go from the device to our server over HTTPS; Telegram does not carry them.
 - **Our server receives** the whole launch data on each request: the account's id, first and last name, username, language, photo link and Premium flag, the time, the hash and the signature, and depending on how the Mini App was opened, the chat type and the start parameter. It reads the id, first name and language, stores none of it, and logs nothing about it. Rate-limit counters, keyed by Telegram id and client address, live in memory.
-- **Our edge and Funnel see the visitor's address.** The edge's access log keeps the client address, status and time, with no URL and no headers. Tailscale's Funnel relays see the address too ([production.md](production.md), section 4).
+- **Our edge and Funnel see the visitor's address.** The edge passes it to the API for rate limits; its access log keeps each request's method, status and duration, with no URL, no headers and no client address. Tailscale's Funnel relays see the address too ([production.md](production.md), section 4).
 - **Answers go only to their owner** (4.4): no other account's Telegram id, address or page link, no deal invite codes, no memos, no pass-payment txids. The creator's numbers go to `CREATOR_TG_ID` alone and carry no Telegram ids, addresses, memos or txids.
 - **On the device:** `sessionStorage` holds the launch fragment while the Mini App is open; `localStorage` holds only whether the intro was seen; the `qaqpa-lang` cookie holds the language. No analytics and no scripts besides our own and Telegram's.
 
@@ -236,7 +236,7 @@ See also the Mini App section of [privacy.md](privacy.md).
 - **No payment** (section 2). The policy risk of linking out stays open.
 - **Fresh launch data is a bearer credential.** Whoever copies it from a device can read that account's passes and deals for up to `MINIAPP_MAX_AGE_SEC` (1 day) and take deal steps for an hour.
 - **The creator screen needs `CREATOR_TG_ID`.** Without it nobody gets the screen.
-- **"Open dashboard"** opens `/dashboard` in the browser. On the Funnel deployment the edge answers 404 there unless the phone is on the tailnet; on the tailnet the dashboard asks for the admin token.
+- **"Open dashboard"** opens `/dashboard` in the browser: a sign-in card that asks for the admin token and always offers "Look around with sample data". On the Funnel deployment the page opens anywhere, but the admin API it signs in to answers only tailnet devices: from the internet, signing in gets a 404 and the card then says the dashboard is private.
 - **Lists show the newest 50** passes and 50 deals. Expired and forgotten passes are not listed: they no longer carry a Telegram id.
 - **Accepting a deal and paying** happen in the bot and on the web.
 - **Shared addresses.** Mini App POSTs also count toward the API's 30 POSTs a minute per client address. Behind the edge with `TRUST_PROXY=1` that is per visitor; with `TRUST_PROXY=0` behind a proxy, everyone shares one budget.

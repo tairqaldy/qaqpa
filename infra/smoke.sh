@@ -15,7 +15,7 @@
 #             takes the public path even from a tailnet device (MagicDNS would send it straight over Tailscale).
 #     header  private test of the edge rules: sends "Tailscale-Funnel-Request: ?1" as tailscaled does on Funnel requests.
 #     off     default otherwise: a tailnet request. Admin paths then answer 401 without a token instead of 404.
-#   PLAN=<slug>           create one unpaid pass and open its page (demo plans: insider, forever, demo10)
+#   PLAN=<slug>           create one unpaid pass and open its page (demo plans: insider, forever, demo10, practice)
 #   RATE=1                X-Forwarded-For test against the API's POST limit; run it last
 #   HOST_CHECK=local|<ssh target>   on the Docker host: nothing listens on 3101 or 18232/18233, the edge on 127.0.0.1 only
 #   EDGE_PORT=<port>      the edge's host port for HOST_CHECK (default: the port in BASE_URL)
@@ -84,14 +84,18 @@ ahdr=$(get -D - -o /dev/null "$BASE/api/health" | tr -d '\r')
 grep -qi '^x-content-type-options: *nosniff' <<<"$ahdr" && ok "api nosniff" || bad "api nosniff missing"
 grep -qi '^cache-control: *no-store' <<<"$ahdr" && ok "api cache-control no-store" || bad "api cache-control missing"
 
-# 3. Private paths
+# 3. Private paths. The dashboard page is public: it holds none of the creator's data, and every call for that data goes
+#    to /api/admin, which the edge closes on Funnel requests (from the internet only its sample data works).
 if [ "$public" = 1 ]; then
-  for p in /dashboard /dashboard/esep /dashboard/ /api/admin /api/admin/health /api/admin/summary /api/demo/simulate \
-           /api/%61dmin/health //api/admin/health /DASHBOARD /api/Admin/health; do
+  for p in /api/admin /api/admin/health /api/admin/summary /api/demo/simulate \
+           /api/%61dmin/health //api/admin/health /api/Admin/health /API/admin/health; do
     c=$(code "$BASE$p"); [ "$c" = 404 ] && ok "public GET $p -> 404" || bad "public GET $p -> $c (must be 404)"
   done
   c=$(code -X POST -H 'content-type: application/json' -d '{}' "$BASE/api/demo/simulate")
   [ "$c" = 404 ] && ok "public POST /api/demo/simulate -> 404" || bad "public POST /api/demo/simulate -> $c"
+  for p in /dashboard /dashboard/esep; do
+    c=$(code "$BASE$p"); [ "$c" = 200 ] && ok "public GET $p -> 200 (page served)" || bad "public GET $p -> $c (want 200)"
+  done
 else
   c=$(code "$BASE/api/admin/health"); [ "$c" = 401 ] && ok "tailnet /api/admin/health without token -> 401" || bad "tailnet /api/admin/health -> $c (want 401)"
   c=$(code "$BASE/dashboard"); [ "$c" = 200 ] && ok "tailnet /dashboard -> 200" || bad "tailnet /dashboard -> $c"
@@ -100,6 +104,15 @@ else
     [ "$c" = 404 ] && ok "demo routes off (DEMO_MODE=0) -> 404" || bad "POST /api/demo/simulate -> $c (want 404)"
   fi
 fi
+# The browser reads ?sample=1, so a 200 for /dashboard?sample=1 proves nothing. The sample flag in the dashboard's
+# scripts does: a web image built before 0027ad2 has no sample mode.
+dhtml=$(get "$BASE/dashboard" 2>/dev/null); sample=0
+for s in $(grep -oE '/_next/static/[^"'"'"'\\ ]+\.js' <<<"$dhtml" | sort -u); do
+  get "$BASE$s" 2>/dev/null | grep -q 'qaqpa:sample' && { sample=1; break; }
+done
+if [ "$sample" = 1 ]; then ok "dashboard sample mode in the web build (/dashboard?sample=1)"
+elif [ -z "$dhtml" ]; then bad "sample mode not checked: /dashboard sent no page"
+else bad "no sample mode in the dashboard's scripts: rebuild web from 0027ad2 or later"; fi
 
 # 4. Body cap, plans
 c=$(head -c 70000 /dev/zero | tr '\0' a | code -X POST -H 'content-type: application/json' --data-binary @- "$BASE/api/passes")

@@ -11,7 +11,7 @@ Qaqpa (қақпа, "the gate") sells access to private Telegram channels for shi
 | --- | --- |
 | Repository | https://github.com/tairqaldy/qaqpa |
 | Demo video | Link added at submission ([shot list](docs/demo-script.md)) |
-| Live app | Link added at submission. On it, `/dashboard` and the admin API are closed to the internet (they answer 404); the local demo below shows them |
+| Live app | Link added at submission. On it, the admin API, which holds the creator's real data, answers 404 to the internet. The local demo below shows the creator dashboard: with its printed token on demo data, or at `/dashboard?sample=1` on sample data with no token |
 | CI | Type checks, tests, ESLint and the web build on every push to `main`: [GitHub Actions](https://github.com/tairqaldy/qaqpa/actions/workflows/ci.yml) |
 | Network | Zcash testnet only. Test coins (TAZ) have no value |
 
@@ -27,11 +27,21 @@ pnpm demo:all    # API in demo mode on 127.0.0.1:3101, web app on http://localho
 In a second terminal:
 
 ```bash
-pnpm demo:deal   # a Kepil channel sale from payment to "released"; prints the seller's and the buyer's page
+pnpm demo:deal                  # a Kepil channel sale from payment to "released"; prints the seller's and the buyer's page
+pnpm demo:deal service --open   # a service deal that waits for payment: walk it yourself from the two pages
 curl -s -X POST 127.0.0.1:3101/api/passes -H 'content-type: application/json' -d '{"planSlug":"insider"}'   # a new pass and its page link
 ```
 
-Then open the pass link and press "Simulate payment" (seen, then active within about 15 s); `http://localhost:3100/dashboard` with the printed token (ledger, Esep with "What the AI sees", deals); `http://localhost:3100/esep` for Esep for hire; and the two deal links. `http://localhost:3100/d/sample` shows our live deal №1 as its seller saw it, and `http://localhost:3100/tg?mock=subscriber` (or `?mock=creator`) clicks through the Telegram Mini App on sample data ([docs/miniapp.md](docs/miniapp.md), section 5, also signs real launch data for the demo API). Skip `/start`, which the banner lists: it needs the live server's `practice` plan, and demo mode has none. The first page compiles once, which can take a minute. Ctrl-C stops both servers and deletes the demo database.
+Then open, on `http://localhost:3100`:
+
+- the pass link, and press "Simulate payment" (seen, then active within about 15 s);
+- `/start`, a first payment step by step: in demo mode step 3 makes a practice pass, and its page's "Simulate payment" pays it;
+- `/dashboard` with the printed token (ledger, Esep with "What the AI sees", deals), or `/dashboard?sample=1` for the same pages on sample data with no token;
+- `/esep` for Esep for hire;
+- the seller's and the buyer's page that each `pnpm demo:deal` run prints. Without `--open` the deal ends at "Released". With `pnpm demo:deal service --open` the pages show the pay QR, "Held by Kepil", delivery and the buyer's answer, through their Demo controls: Simulate payment, Delivered, then Received, all good or There's a problem. A dispute is settled in `/dashboard/deals`, release or refund;
+- `/d/sample`, our live deal №1 as its seller saw it, and `/tg?mock=subscriber` (or `?mock=creator`), the Telegram Mini App on sample data ([docs/miniapp.md](docs/miniapp.md), section 5, also signs real launch data for the demo API).
+
+The first page compiles once, which can take a minute. Ctrl-C stops both servers and deletes the demo database.
 
 The live testnet runs, with links to each transaction, are in [What works now](#what-works-now). `pnpm verify` checks those transactions again on two public explorers ([docs/verify.md](docs/verify.md)).
 
@@ -79,7 +89,7 @@ Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.m
 | Wallet reconciliation | **Live**: December, 19 Dec 23:27 | 3 received outputs and 2,721,309 zat in both the watch-only wallet and the ledger: the pass, deal №1's payout (it went to the creator's wallet) and the Esep-for-hire order ([reconcile-live.json](docs/api-examples/reconcile-live.json)) |
 | Creator setup in the bot (add the bot, price, period, join link) | Tested by hand on testnet, 19 Dec | With @atd_zcash_bot and a private test channel; no record of it is in this repo |
 | Renewals, reminders, grace, expiry, partial payments, prepaying several periods | Demo mode and tests | Not run live: it takes days of clock time |
-| Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode and tests (`pnpm demo:deal`) | Not run live |
+| Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
 | Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | 68 tests cover the signature check, each route and other accounts' data; not yet registered with BotFather or opened in a real Telegram client ([docs/miniapp.md](docs/miniapp.md)) |
 | AI dispute summary, username deals, "Ask the channel", a job that tops up Overpay credits, mainnet | Not built | Section 7 |
@@ -135,11 +145,11 @@ cp .env.example .env   # read by pnpm demo and pnpm start; pnpm demo:all ignores
 **Configuration.** `.env.example` lists the main settings with their defaults. An empty service setting means "use the in-memory fake", so the same build runs the demo and the real testnet setup. For testnet you set `DEMO_MODE=0`, `ADMIN_TOKEN` (24 or more random characters, `openssl rand -hex 24`), `ZECD_URL`, `ESCROW_ZECD_URL`, both zecd RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. The server never reads the viewing key: it goes into the watch-only zecd once, at `init`. Both zecd wallets are light clients of the public testnet lightwalletd, so no full node is needed. Never put a seed phrase, spending key or bot token in the repo.
 
 ```bash
-pnpm demo:all              # demo API and web app together (Judge quick start); WEB_PORT and API_PORT change the ports
-pnpm demo:deal [service]   # walk a Kepil deal to "released": a channel sale, or a service deal
-pnpm demo                  # the API alone in demo mode on 127.0.0.1:3101
-pnpm --filter web dev      # the web app alone on http://127.0.0.1:3100, on sample data (pages show a banner)
-pnpm start                 # the real testnet server, after the wallet setup in docs/deploy.md
+pnpm demo:all                       # demo API and web app together (Judge quick start); WEB_PORT and API_PORT change the ports
+pnpm demo:deal [service] [--open]   # walk a Kepil deal to "released" (a channel sale, or a service deal); --open stops at payment for the pages' Demo controls
+pnpm demo                           # the API alone in demo mode on 127.0.0.1:3101
+pnpm --filter web dev               # the web app alone on http://127.0.0.1:3100, on sample data (pages show a banner)
+pnpm start                          # the real testnet server, after the wallet setup in docs/deploy.md
 ```
 
 The web app calls `/api` on its own address and Next forwards it to the server at `127.0.0.1:3101` (`API_HOST`, `API_PORT`). `next dev` uses the sample data in `apps/web/mocks` unless `NEXT_PUBLIC_USE_MOCKS=0`; a production build (`pnpm --filter web build`, then `pnpm --filter web start`) uses the API unless `NEXT_PUBLIC_USE_MOCKS=1`. Outside demo mode the server will not start without a strong `ADMIN_TOKEN`. The bot links to pages at `PUBLIC_BASE_URL`; Telegram refuses button links that are not https on a public host, so on localhost the bot sends the link as text. The whole stack (Caddy as the only published entry point, web, server and both wallets) is `compose.yaml` at the repo root; TLS ends in front of Caddy: [docs/deploy.md](docs/deploy.md) (pnpm and Docker), [docs/production.md](docs/production.md) (where the judges' copy runs).
@@ -152,8 +162,8 @@ The web app calls `/api` on its own address and Next forwards it to the server a
 | `/d/sample` | Live deal №1 as its seller saw it (real amounts and transactions), for anyone without Telegram |
 | `/tg` | The Telegram Mini App; `?mock=subscriber`, `?mock=creator` or `?mock=empty` for sample data in a plain browser |
 | `/esep`, `/esep/r/<token>` | Esep for hire: upload, pay, the report with "What the AI sees" |
-| `/dashboard` | After signing in with `ADMIN_TOKEN`: overview with health and Overpay credits, `/ledger` (CSV and auditor CSV), `/plans` (join links), `/deals`, `/esep` (What the AI sees, wallet check, report, print view) |
-| `/start` | A first testnet payment step by step. It needs a plan with the slug `practice`: the live server has one, demo mode does not |
+| `/dashboard` | After signing in with `ADMIN_TOKEN`: overview with health and Overpay credits, `/ledger` (CSV and auditor CSV), `/plans` (join links), `/deals`, `/esep` (What the AI sees, wallet check, report, print view). `/dashboard?sample=1`, or "Look around with sample data" on the sign-in card, shows the same pages on sample data with no token and no call to the admin API |
+| `/start` | A first testnet payment step by step. It needs a plan with the slug `practice`: the live server and demo mode both have one |
 | `/`, `/how-it-works`, `/privacy`, `/creators`, `/terms`, `/status`, `/styleguide` | Landing; content pages; live server status; the design style guide |
 
 ## 6. Testing
