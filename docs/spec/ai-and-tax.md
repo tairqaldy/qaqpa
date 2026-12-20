@@ -44,6 +44,23 @@ flags: per calendar month in the period, if self_employed and monthBase > 300 * 
        if network === 'testnet' → 'testnet_valuation'
 ```
 
+## 2a. Form 910.00, drafted by code
+
+`buildForm910` in `packages/core/src/tax-form.ts` fills in the half-year's simplified declaration from the ledger (`GET /api/admin/esep/form910?year&half&rateBps`). No AI call. It is shown at `/dashboard/esep/form910` (print, PDF, CSV) and, to the channel's owner, as a message in the bot.
+
+| Line | Filled with |
+| --- | --- |
+| 910.00.001 | Income of the half-year: the sum of six months, each rounded to whole tenge |
+| 910.00.002 | Reduction for employees' pay: 0, with a note that it is 0 only without employees |
+| 910.00.003 | 001 minus 002 |
+| 910.00.004 | Income tax: 003 times the rate (4%; 2 to 6% where the local council set another) |
+| 910.00.005 to 010 | The proprietor's own social payments (SO, OPV, OPVR, VOSMS): left empty, the ledger has no data for them |
+| Appendix 910.01, G to L | One place of business: rate, income, share 100%, reduction, taxed income, tax |
+
+Dates: file by 15 August and 15 February, pay by the 25th; a weekend moves the day to Monday (15 August 2026 is a Saturday, so 17 August). Public holidays are not checked.
+
+Sources: the lines were read on 20 Dec 2026 in [pro1c.kz's copy of the rules](https://pro1c.kz/articles/formy-nalogovoy-otchetnosti-na-2026-god/forma-910-00-blank-i-pravila-sostavleniya-formy-za-2026-god/) (Order no. 695 of 12 Nov 2025, appendix 27); the dates in [its overview](https://pro1c.kz/articles/nalogovye-formy/vse-pro-formu-910-00-v-2026-godu/). **UNVERIFIED** against the order's own text, as is rounding to whole tenge, which those pages do not state. Nothing is filed: the person copies the figures into the tax office's portal.
+
 ## 3. What the AI sees (payload)
 
 The payload is built by `buildEsepPayload(period, regime, lang)`. The dashboard shows it verbatim before sending (F-ESEP-1). Rows are capped at 200, and if there are more, only the aggregates go. Example with demo data:
