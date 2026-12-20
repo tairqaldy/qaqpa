@@ -64,6 +64,7 @@ import { cn } from "@/lib/utils";
 import type { EsepPayload, EsepRun } from "@/lib/view-types";
 import { EsepControls, esepCanDraft, esepMonthLabel, useEsepParams } from "./esep-controls";
 import { esepKzt } from "./esep-insights";
+import { Form910Card } from "./form910";
 import { EsepReport, type EsepEntrance } from "./esep-report";
 import { EsepSteps, type EsepRequestState, type EsepStepNumber } from "./esep-steps";
 import { downloadText, LedgerExportMenu } from "./ledger-export";
@@ -280,6 +281,7 @@ export function EsepPage() {
   return (
     <EsepWorkbench
       source={source}
+      extra={<Form910Card />}
       onDrafted={markDrafted}
       wallet={({ from, to }) =>
         admin.sample ? <SampleReconcile key={`${from}:${to}`} from={from} to={to} /> : <LiveReconcile key={`${from}:${to}`} from={from} to={to} />
@@ -321,6 +323,8 @@ export interface EsepWorkbenchProps {
   wallet?: (period: Period) => ReactNode;
   /** The title row's actions for that period (the export menu). */
   actions?: (period: Period) => ReactNode;
+  /** Under the report: the 910.00 form card (form910.tsx). */
+  extra?: ReactNode;
   /** A draft came back from the server. */
   onDrafted?: (run: EsepRun) => void;
 }
@@ -334,6 +338,7 @@ export function EsepWorkbench({
   entrance = "auto",
   wallet,
   actions,
+  extra,
   onDrafted,
 }: EsepWorkbenchProps) {
   const t = useT(esepPage);
@@ -598,6 +603,8 @@ export function EsepWorkbench({
         </section>
         <div className={cn("min-w-0 lg:col-span-5 lg:col-start-1", wallet ? "lg:row-start-3" : "lg:row-start-2")}>{tree}</div>
       </div>
+
+      {extra}
 
       <p className="text-small text-ink-2">
         {t("page.hireBefore")}
