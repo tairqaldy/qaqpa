@@ -3,13 +3,14 @@
 # Needs the API in demo mode with escrow on and its in-memory wallet: `pnpm demo:all` (or DEMO_MODE=1 ESCROW_ENABLED=1).
 #
 #   pnpm demo:deal                 # a Telegram channel sale (the bot checks the new owner, then releases)
+#   pnpm demo:deal username        # a personal @username sale (the bot checks that the buyer holds the name)
 #   pnpm demo:deal service         # a service deal (the seller marks it delivered, the buyer confirms)
 #   pnpm demo:deal service --open  # open the deal and stop: drive it from the two pages' Demo controls
 #   DEMO_LANG=ru pnpm demo:deal    # the deal's terms and its links in Russian (or kk); English by default
 #   API_PORT=3201 pnpm demo:deal   # or API_URL=http://127.0.0.1:3201
 #
 # Every step is an ordinary HTTP call; the two /api/demo routes stand in for the buyer's wallet payment and for the
-# seller handing the channel over in Telegram. They exist only in demo mode with the in-memory wallet.
+# seller handing the channel or the username over in Telegram. They exist only in demo mode with the in-memory wallet.
 set -euo pipefail
 
 API="${API_URL:-http://127.0.0.1:${API_PORT:-3101}}"
@@ -19,8 +20,9 @@ for a in "$@"; do case "$a" in --open) OPEN=1 ;; *) ARGS+=("$a") ;; esac; done
 KIND="${ARGS[0]:-channel}"
 case "$KIND" in
   channel | tg_channel) KIND=tg_channel ;;
+  username | tg_username) KIND=tg_username ;;
   service) ;;
-  *) echo "usage: demo-deal.sh [channel|service] [--open]" >&2; exit 2 ;;
+  *) echo "usage: demo-deal.sh [channel|username|service] [--open]" >&2; exit 2 ;;
 esac
 PRICE="${DEMO_PRICE:-0.05}"
 DEMO_LANG="${DEMO_LANG:-}" # en (default), ru or kk: the demo deal's terms and its links' ?lang=
@@ -110,7 +112,7 @@ if [ "$OPEN" = 1 ]; then
   esac
   echo
   echo "   The deal waits for payment. Open both pages and use their Demo controls:"
-  if [ "$KIND" = tg_channel ]; then
+  if [ "$KIND" != service ]; then
     echo "   $B_PAY on either page, then $B_TRANSFER once it says $B_HELD."
     echo "   Kepil then releases the money to the seller (once the payment is about 15 s old)."
   else
@@ -126,9 +128,13 @@ fi
 
 say "The buyer pays (simulated shielded payment into the in-memory escrow wallet)"
 call POST "/api/demo/deals/$BUYER_TOKEN/simulate" '{"step":"payment"}' >/dev/null
-if [ "$KIND" = tg_channel ]; then
+if [ "$KIND" != service ]; then
   wait_status "$SELLER_TOKEN" awaiting_transfer
-  say "The seller hands the channel over in Telegram (simulated); the bot checks the new owner"
+  if [ "$KIND" = tg_username ]; then
+    say "The seller frees the username and the buyer sets it (simulated); the bot checks who holds it"
+  else
+    say "The seller hands the channel over in Telegram (simulated); the bot checks the new owner"
+  fi
   call POST "/api/demo/deals/$SELLER_TOKEN/simulate" '{"step":"transfer"}' >/dev/null
 else
   wait_status "$SELLER_TOKEN" in_progress
