@@ -41,6 +41,7 @@ Qaqpa's own code, docs and brand assets are under the MIT licence in [LICENSE](.
 | [grammY](https://grammy.dev) (`grammy`) | 1.48.0 | MIT | The Telegram bot and its calls to the Bot API. |
 | [Zod](https://zod.dev) (`zod`) | 4.6.7 | MIT | Validates request bodies, configuration and the model's structured output (Esep, deal terms). |
 | `@overpay/sdk` | 0.0.2 | MIT | Overpay client for the AI calls (Esep income explanation, deal terms card); `packages/core/src/overpay.ts`. |
+| [BIP-39 English word list](https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt) | 2048 words, unchanged | MIT (BIP-39) | Spots a seed phrase before a message goes to the AI; copied into `packages/core/src/bip39-en.ts`. |
 | `node:sqlite` | built into Node.js 22.13 or later | MIT (Node.js); SQLite itself is in the public domain | The database (`packages/core/src/db.ts`). No separate package. |
 
 ## Development tools (not shipped)
