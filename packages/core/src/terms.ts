@@ -5,7 +5,7 @@ import type { DealKind, DealRole } from "./dto.ts";
 import { AppError, sha256 } from "./common.ts";
 import { all, kvGet, kvSet, one, run } from "./db.ts";
 import { almatyDate, zecToZat } from "./money.ts";
-import { looksLikeSeedPhrase } from "./seed-phrase.ts";
+import { secretKind } from "./seed-phrase.ts";
 import { t } from "./texts.ts";
 import { minDeadlineSec } from "./deals.ts";
 import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
@@ -131,12 +131,14 @@ export const draftMinDeadlineSec = (ctx: Ctx): number => Math.ceil((minDeadlineS
 
 /**
  * The price must equal a number the user typed; deliver_by in the future and ≤ 14 days; @username format; caps.
- * A text that seems to hold a seed phrase is refused whole, before any AI call or record: nothing is cut out and sent on.
+ * A text that seems to hold a seed phrase, a private key or a token is refused whole, before any AI call or record:
+ * nothing is cut out and sent on.
  * Refused with rate_limited (no AI call) once the whole server has spent AI_MAX_CENTS_PER_HOUR in the last hour.
  */
 export async function draftDealTerms(ctx: Ctx, p: { text: string; role: DealRole; lang: "ru" | "en" | "kk" }): Promise<TermsDraft> {
   // The whole text, before the cut below: a phrase lying across the cut must not go out in part.
-  if (looksLikeSeedPhrase(p.text)) throw new AppError("invalid", t(p.lang, "deal.seed"));
+  const secret = secretKind(p.text);
+  if (secret) throw new AppError("invalid", t(p.lang, secret === "seed" ? "deal.seed" : "deal.key"));
   const text = p.text.trim().slice(0, 1000);
   if (!text) throw new AppError("invalid", "Describe the deal first");
   const now = ctx.clock.now();

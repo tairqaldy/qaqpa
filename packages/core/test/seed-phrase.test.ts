@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BIP39_EN } from "../src/bip39-en.ts";
-import { looksLikeSeedPhrase } from "../src/seed-phrase.ts";
+import { looksLikeSeedPhrase, secretKind } from "../src/seed-phrase.ts";
 
 // Made-up phrases: every word is on the BIP-39 list, no checksum, no wallet behind them.
 const WORDS = [...BIP39_EN];
@@ -49,5 +49,30 @@ describe("seed phrases", () => {
       "Менің мәмілелерім бар ма және салыққа қанша бөлуім керек",
       phrase(8).join(" "), "", "   ", "12 18 24",
     ]) expect(looksLikeSeedPhrase(s), s).toBe(false);
+  });
+});
+
+describe("private keys and tokens", () => {
+  // Made-up values of the right shape: none of them is a real key.
+  const b58 = (n: number, first: string) => first + "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ123456789".repeat(4).slice(0, n - 1);
+  const keys = [
+    `secret-extended-key-test1${"q".repeat(60)}`, `my key SECRET-EXTENDED-KEY-MAIN1${"x".repeat(40)} ok?`,
+    `SK${b58(51, "a")}`, b58(52, "K"), b58(51, "5"), b58(52, "c"), `xprv${b58(107, "9")}`,
+    "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEE", `sk-proj-${"Ab3_".repeat(10)}`, `token 123456789:AA${"h".repeat(33)}`,
+    `ghp_${"a1".repeat(18)}`, "AKIAABCDEFGHIJKLMNOP",
+  ];
+  for (const k of keys) it(`stops ${k.slice(0, 24)}…`, () => expect(secretKind(k)).toBe("key"));
+
+  it("lets addresses, transaction IDs, viewing keys and ordinary words through", () => {
+    const fine = [
+      `utest1${"q".repeat(100)}`, "tmLSYQ5f2CkfQBZTq6Rxc2mL9hoHkJWkGjW", "a5b5bb6cbdd8d1455759cb8d7c5ef78a10af800fea5c30e9b9e71a761439fc8c",
+      `uviewtest1${"q".repeat(80)}`, "I want to sell a logo for 0.5 ZEC by Friday", "desk-lamp and task-runner",
+      "Price 1.25, deadline 2026-12-24, ask me in @omodotori",
+    ];
+    for (const s of fine) expect(secretKind(s), s).toBe(null);
+  });
+
+  it("names a seed phrase first", () => {
+    expect(secretKind(`${phrase(12).join(" ")} sk-proj-${"Ab3_".repeat(10)}`)).toBe("seed");
   });
 });

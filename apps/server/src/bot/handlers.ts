@@ -14,7 +14,7 @@ import {
   DEADLINE_TOO_CLOSE, DEAL_FORGET_REFUSED_OPEN, DEAL_FORGET_REFUSED_PAYOUT, DELIVERED_TOO_LATE, DEPOSIT_ADDRESS_REFUSED, forgetDealSide, isDeadlineTooCloseNew,
   markDelivered, minDeadlineSec, openDispute, tooLateToAccept, type DealTerms,
 } from "@qaqpa/core/deals";
-import { looksLikeSeedPhrase } from "@qaqpa/core/seed-phrase";
+import { secretKind } from "@qaqpa/core/seed-phrase";
 import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
@@ -444,9 +444,10 @@ export async function handleText(ctx: Ctx, i: Input & { text: string }): Promise
     if (conv.step === "text") {
       // With what was written before, so a phrase split over two answers is seen when it is joined. Nothing is sent, counted
       // or kept, the earlier words included: the person describes the deal again. draftDealTerms refuses it too.
-      if (looksLikeSeedPhrase(`${conv.text}\n${i.text}`)) {
+      const secret = secretKind(`${conv.text}\n${i.text}`);
+      if (secret) {
         s.convs.set(i.userId, { ...conv, text: "", at: now });
-        await say(ctx, i.chatId, t(lang, "deal.seed"));
+        await say(ctx, i.chatId, t(lang, secret === "seed" ? "deal.seed" : "deal.key"));
         return;
       }
       // Every draft is a paid AI call: cap them per conversation and per user per hour, counted before the call.

@@ -6,7 +6,7 @@ import { assistantAi } from "@qaqpa/core/openai";
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { askAssistant, redactForAi, type AssistantAction } from "@qaqpa/core/assistant";
 import { AppError } from "@qaqpa/core/common";
-import { looksLikeSeedPhrase } from "@qaqpa/core/seed-phrase";
+import { secretKind } from "@qaqpa/core/seed-phrase";
 import { dealDetail, dealSide, creatorTgId, passDetail } from "@qaqpa/core/miniapp";
 import { almatyDate } from "@qaqpa/core/money";
 import type { AiTurn } from "@qaqpa/core/overpay";
@@ -34,7 +34,7 @@ const AGREED_SEC = 24 * 3600;
 
 const TEXT: Record<Lang, {
   first: (to: string) => string; provider: { openai: string; overpay: string }; send: string; dont: string; more: string; kept: string;
-  hint: string; hourly: string; down: string; seed: string; notFound: string; nothing: string; notCreator: string; noForm: string;
+  hint: string; hourly: string; down: string; seed: string; key: string; notFound: string; nothing: string; notCreator: string; noForm: string;
   deal: (id: number, what: string, price: string, by: string) => string;
   pass: (n: number, title: string, until: string | null) => string;
   form: { title: (half: 1 | 2, year: number) => string; open: string; income: string; employees: string; base: string; tax: string; months: string;
@@ -48,6 +48,7 @@ const TEXT: Record<Lang, {
     hourly: "За последний час вы написали ассистенту очень много. Попробуйте позже или выберите команду: /help",
     down: "Ассистент сейчас не отвечает. Всё доступно командами:",
     seed: "Это похоже на seed-фразу кошелька. ИИ я её не передал. Удалите это сообщение и никому её не показывайте: по ней можно забрать все ваши деньги.",
+    key: "Это похоже на закрытый ключ или токен доступа. ИИ я его не передал. Удалите сообщение. Если ключ настоящий, считайте, что его видели: переведите деньги на новый кошелёк или замените ключ.",
     notFound: "Не нашёл такой номер среди ваших. Спросите, например: «какие у меня сделки?»",
     nothing: "Сейчас от вас ничего не нужно.",
     notCreator: "Это доступно только владельцу канала.",
@@ -72,6 +73,7 @@ const TEXT: Record<Lang, {
     hourly: "You have written to the assistant a lot in the last hour. Try later, or pick a command: /help",
     down: "The assistant is not answering right now. Everything is available as commands:",
     seed: "This looks like a wallet's seed phrase. I have not passed it on to the AI. Delete the message and never show it to anyone: whoever has it can take all your money.",
+    key: "This looks like a private key or an access token. I have not passed it on to the AI. Delete the message. If the key is real, treat it as seen: move the money to a new wallet or replace the key.",
     notFound: "I can't find that number among yours. Try asking: “what deals do I have?”",
     nothing: "Nothing is needed from you right now.",
     notCreator: "Only the channel's owner can see this.",
@@ -96,6 +98,7 @@ const TEXT: Record<Lang, {
     hourly: "Соңғы бір сағатта ассистентке тым көп жаздыңыз. Кейінірек қайталаңыз немесе команданы таңдаңыз: /help",
     down: "Ассистент қазір жауап бермей тұр. Барлығы командалар арқылы қолжетімді:",
     seed: "Бұл әмиянның seed-фразасына ұқсайды. Мен оны ЖИ-ге жіберген жоқпын. Хабарламаны өшіріңіз және оны ешкімге көрсетпеңіз: ол арқылы бүкіл ақшаңызды алып кетуге болады.",
+    key: "Бұл жабық кілтке немесе қолжетімділік токеніне ұқсайды. Мен оны ЖИ-ге жіберген жоқпын. Хабарламаны өшіріңіз. Егер кілт шын болса, оны біреу көрді деп санаңыз: ақшаны жаңа әмиянға аударыңыз немесе кілтті ауыстырыңыз.", // KK: proofread
     notFound: "Мұндай нөмір сіздікілердің арасында жоқ. Мысалы, былай сұраңыз: «қандай мәмілелерім бар?»",
     nothing: "Қазір сізден ештеңе керек емес.",
     notCreator: "Бұл тек арна иесіне қолжетімді.",
@@ -241,7 +244,8 @@ export async function handleAssistant(ctx: Ctx, i: AssistantInput, hooks: Assist
   const lang = langFromCode(i.langCode, ctx.cfg.DEFAULT_LANG);
   const x = TEXT[lang];
   const say = (text: string) => ctx.tg.sendMessage(i.chatId, text);
-  if (looksLikeSeedPhrase(i.text)) { await say(x.seed); return true; }
+  const secret = secretKind(i.text);
+  if (secret) { await say(secret === "seed" ? x.seed : x.key); return true; }
   if (!gateOf(ctx).agreed.has(i.userId)) { await askFirst(ctx, i, lang); return true; }
   if (!hooks.takeSlot()) { await say(x.hourly); return true; }
 

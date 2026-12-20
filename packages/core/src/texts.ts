@@ -121,6 +121,7 @@ const RU = {
   "deal.ai_cap_hour": "Слишком много черновиков сделок за последний час. Попробуйте позже.",
   "deal.ai_offline": "ИИ сейчас недоступен, поэтому я прочитал условия из вашего текста сам. Проверьте их.",
   "deal.seed": "Похоже, в описании есть seed-фраза кошелька. Я остановил отправку: в Overpay это описание не ушло, даже частично, и ни одна сделка не изменилась. Удалите сообщение с фразой и никому её не показывайте: по ней можно забрать все ваши деньги.\n\nОпишите сделку заново, без неё: что, цена в ZEC и срок. Если это была не seed-фраза, напишите другими словами. Такую фразу я узнаю не всегда, поэтому никогда не пишите её в чат.",
+  "deal.key": "Похоже, в описании есть закрытый ключ или токен доступа. Я остановил отправку: в Overpay это описание не ушло, даже частично, и ни одна сделка не изменилась. Удалите сообщение. Если ключ настоящий, считайте, что его видели: переведите деньги на новый кошелёк или замените ключ.\n\nОпишите сделку заново, без него: что, цена в ZEC и срок.",
   "deal.accept_prompt": "Сделка Kepil №{id}. Вам предлагают условия:\n• {what}\n• Цена: {price} ZEC\n• Срок: {deliverBy}\nВы {role}. Принять?",
   "deal.role.buyer": "покупатель",
   "deal.role.seller": "продавец",
@@ -310,6 +311,7 @@ const EN: Record<TextKey, string> = {
   "deal.ai_cap_hour": "Too many deal drafts in the last hour. Please try again later.",
   "deal.ai_offline": "The AI is unavailable right now, so I read the terms from your text myself. Please check them.",
   "deal.seed": "This description seems to hold a wallet's seed phrase. I stopped it: none of it was sent to Overpay, and no deal has changed. Delete the message with the phrase and never show it to anyone: whoever has it can take all your money.\n\nDescribe the deal again without it: what, the price in ZEC and the deadline. If it was not a seed phrase, use other words. I do not recognise every seed phrase, so never write one in the chat.",
+  "deal.key": "This description seems to hold a private key or an access token. I stopped it: none of it was sent to Overpay, and no deal has changed. Delete the message. If the key is real, treat it as seen: move the money to a new wallet or replace the key.\n\nDescribe the deal again without it: what, the price in ZEC and the deadline.",
   "deal.accept_prompt": "Kepil deal no. {id}. You are offered these terms:\n• {what}\n• Price: {price} ZEC\n• Deadline: {deliverBy}\nYou are the {role}. Accept?",
   "deal.role.buyer": "buyer",
   "deal.role.seller": "seller",
@@ -495,6 +497,7 @@ const KK: Record<TextKey, string> = {
   "deal.ai_cap_hour": "Соңғы бір сағатта мәміле жобалары тым көп болды. Кейінірек қайталап көріңіз.",
   "deal.ai_offline": "ЖИ қазір қолжетімсіз, сондықтан шарттарды мәтініңізден өзім оқыдым. Оларды тексеріңіз.",
   "deal.seed": "Сипаттамада әмиянның seed-фразасы бар сияқты. Мен жіберуді тоқтаттым: бұл сипаттама Overpay-ге жартылай да жіберілген жоқ, ешқандай мәміле өзгерген жоқ. Фраза жазылған хабарламаны өшіріңіз және оны ешкімге көрсетпеңіз: ол арқылы бүкіл ақшаңызды алып кетуге болады.\n\nМәмілені онсыз қайта сипаттаңыз: не, ZEC-пен бағасы және мерзімі. Егер бұл seed-фраза болмаса, басқа сөздермен жазыңыз. Мен мұндай фразаны әрқашан тани бермеймін, сондықтан оны чатқа ешқашан жазбаңыз.", // KK: proofread
+  "deal.key": "Сипаттамада жабық кілт немесе қолжетімділік токені бар сияқты. Мен жіберуді тоқтаттым: бұл сипаттама Overpay-ге жартылай да жіберілген жоқ, ешқандай мәміле өзгерген жоқ. Хабарламаны өшіріңіз. Егер кілт шын болса, оны біреу көрді деп санаңыз: ақшаны жаңа әмиянға аударыңыз немесе кілтті ауыстырыңыз.\n\nМәмілені онсыз қайта сипаттаңыз: не, ZEC-пен бағасы және мерзімі.", // KK: proofread
   "deal.accept_prompt": "Kepil №{id} мәмілесі. Сізге мына шарттар ұсынылды:\n• {what}\n• Бағасы: {price} ZEC\n• Мерзімі: {deliverBy}\nСіз: {role}. Қабылдайсыз ба?",
   "deal.role.buyer": "сатып алушы",
   "deal.role.seller": "сатушы",

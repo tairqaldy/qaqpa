@@ -133,7 +133,12 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
       else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
       else if (data.startsWith("p:")) await handlePassCallback(ctx, { ...i, data });
       else if (data.startsWith("f:")) await handleForgetCallback(ctx, { ...i, data });
-      else if (data.startsWith("a:")) await handleAssistantCallback(ctx, { ...i, data });
+      else if (data.startsWith("a:")) {
+        // "Send" or "Don't send" is answered once: the buttons go, the "Who sees what" link stays.
+        const link = c.callbackQuery.message?.reply_markup?.inline_keyboard.flat().filter((b) => "url" in b) ?? [];
+        await c.editMessageReplyMarkup({ reply_markup: { inline_keyboard: link.length ? [link] : [] } }).catch(() => undefined);
+        await handleAssistantCallback(ctx, { ...i, data });
+      }
     });
   });
 
