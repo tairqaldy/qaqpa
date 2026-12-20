@@ -47,7 +47,7 @@ export const heroWordmark = defineDict({
   },
   kk: {
     // Amina: proofread. "Доступ — приватно. Доход — доказуемо." in two short Kazakh sentences.
-    tagline: { a: "Кіру — құпия.", b: "Табыс — дәлелді." },
+    tagline: { a: "Жабық қолжетімділік.", b: "Дәлелденетін табыс." },
     // Amina: proofread. ЖИ-бухгалтер as on /esep (lib/i18n/content.ts).
     // KK: proofread. "кастодиалды" as in the Kepil section, the bot and the deal pages; "эскроу мәмілелері" as in the
     // site description (lib/i18n/common.ts), which still says "кастодиалдық" there: the team should keep one form.
