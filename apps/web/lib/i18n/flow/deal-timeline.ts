@@ -94,6 +94,10 @@ const en = {
     otherAdmins: "At the deadline other admins were still in the channel.",
     ownerUnreadable: "Before the refund the bot couldn't read the channel's owner.",
     notWithSeller: "Before the refund the channel was no longer the seller's.",
+    usernameBuyer: "The buyer has the username now.",
+    usernameUnclear: "At the deadline the bot couldn't tell who has the username.",
+    usernameUnreadable: "Before the refund the bot couldn't check who has the username.",
+    usernameNotWithSeller: "Before the refund the seller no longer had the username.",
   },
   /** The kit page /styleguide/flow/kit/deal-timeline. */
   kit: {
@@ -241,6 +245,10 @@ const ru: Strings<typeof en> = {
     otherAdmins: "К сроку в канале оставались другие администраторы.",
     ownerUnreadable: "Перед возвратом бот не смог узнать владельца канала.",
     notWithSeller: "Перед возвратом канал уже не принадлежал продавцу.",
+    usernameBuyer: "Юзернейм теперь у покупателя.",
+    usernameUnclear: "К сроку бот не смог определить, у кого юзернейм.",
+    usernameUnreadable: "Перед возвратом бот не смог проверить, у кого юзернейм.",
+    usernameNotWithSeller: "Перед возвратом юзернейма у продавца уже не было.",
   },
   kit: {
     eyebrow: "Стайлгайд · Компоненты потока",
@@ -387,6 +395,10 @@ const kk: Strings<typeof en> = {
     otherAdmins: "Мерзім біткенде арнада басқа әкімшілер қалды.",
     ownerUnreadable: "Қайтару алдында бот арнаның иесін анықтай алмады.",
     notWithSeller: "Қайтару алдында арна енді сатушыныкі емес еді.",
+    usernameBuyer: "Юзернейм енді сатып алушыда.",
+    usernameUnclear: "Мерзімде бот юзернейм кімде екенін анықтай алмады.",
+    usernameUnreadable: "Қайтару алдында бот юзернейм кімде екенін тексере алмады.",
+    usernameNotWithSeller: "Қайтару алдында юзернейм сатушыда болмады.",
   },
   kit: {
     eyebrow: "Стиль нұсқаулығы · Ағын компоненттері",

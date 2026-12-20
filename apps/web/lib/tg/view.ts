@@ -156,6 +156,8 @@ export type NextKey =
   | "sellerDelivers"
   | "channelSeller"
   | "channelBuyer"
+  | "usernameSeller"
+  | "usernameBuyer"
   | "deliveredBuyer"
   | "deliveredBuyerNote"
   | "deliveredSeller"
@@ -223,6 +225,7 @@ export function nextStep(d: NextDeal): NextStep | null {
     case "awaiting_transfer":
     case "in_progress":
       if (channel) return { parts: [{ key: seller ? "channelSeller" : "channelBuyer" }], icon: "hourglass", strong: seller };
+      if (d.terms.kind === "tg_username") return { parts: [{ key: seller ? "usernameSeller" : "usernameBuyer", date: d.terms.deliverBy }], icon: "hourglass", strong: true };
       return seller
         ? { parts: [{ key: "deliverBy", date: d.terms.deliverBy }], icon: "package", strong: hasAction(d.actions, "delivered") }
         : { parts: [{ key: "sellerDelivers", date: d.terms.deliverBy }], icon: "shield", strong: false };
