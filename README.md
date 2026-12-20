@@ -1,23 +1,71 @@
 # Qaqpa
 
-Qaqpa (қақпа, "the gate") sells access to private Telegram channels for shielded ZEC, holds money in escrow for deals between two people (Kepil), and turns shielded income into a tenge report and tax draft (Esep). Built at Zcash Build Weekend 2026 in Kazakhstan. It runs on Zcash testnet.
+**Private access. Provable income.** Qaqpa (қақпа, "the gate") sells access to private Telegram channels for shielded ZEC, holds the money in escrow for deals between two people (Kepil), and turns shielded income into a tenge report and tax draft (Esep). Built at Zcash Build Weekend 2026 in Kazakhstan. It runs on Zcash testnet.
 
-**Entries:** Category I, Payments, Finance & Commerce, plus the Overpay challenge "Open for Business".
-**Licence:** MIT ([LICENSE](LICENSE)). Reused code and its licences: [docs/licenses.md](docs/licenses.md).
+[Live app](https://qaqpa.vercel.app) · [Telegram bot](https://t.me/atd_zcash_bot) · [Code](https://github.com/tairqaldy/qaqpa) · [Docs index](docs/README.md) · [User guide](docs/guide.md) · [Research](docs/research.md)
 
-## Submitted version and demo
+Demo video (3 min):
+VIDEO_LINK
+
+![Qaqpa: landing page, creator dashboard on sample data, a Kepil deal page and the Telegram Mini App](docs/media/hero.jpg)
+
+**Entries:** Category I, Payments, Finance & Commerce, plus the Overpay challenge "Open for Business". **Licence:** MIT ([LICENSE](LICENSE)); reused code and its licences: [docs/licenses.md](docs/licenses.md).
+
+> **Testnet only, on purpose.** Test coins (TAZ) have no value. Kazakh law does not recognise unbacked digital assets such as ZEC as a means of payment, so real use there would need tenge settlement through a licensed provider ([section 7](#7-project-limitations)). The server refuses to run escrow on mainnet.
+>
+> **The live app can go offline.** Its web pages run on Vercel, but the API, bot, database and both wallets run on the team's own machine behind a tunnel ([docs/production.md](docs/production.md), section 0). After judging it may be down. `pnpm demo:all` always works on your machine and needs no wallet, bot or key.
+
+## 60-second judge path
+
+| # | Open or run | What it proves |
+| --- | --- | --- |
+| 1 | [qaqpa.vercel.app](https://qaqpa.vercel.app) and [/start](https://qaqpa.vercel.app/start) | The product, in three languages (EN, RU, KK), and a first testnet payment walked step by step |
+| 2 | [/d/sample](https://qaqpa.vercel.app/d/sample) | Our real Kepil deal №1: 0.02 TAZ in, 0.0198 TAZ paid out, with explorer links |
+| 3 | [/tg?mock=creator](https://qaqpa.vercel.app/tg?mock=creator) | The Telegram Mini App on sample data; the bot's menu button opens the live one |
+| 4 | [/dashboard](https://qaqpa.vercel.app/dashboard), then "Look around with sample data" | The creator's ledger, deals and Esep ("What the AI sees"), with no token |
+| 5 | `pnpm demo:all`, then `pnpm demo:deal` | The whole stack locally in demo mode: pass, deal, Esep, every simulated payment labelled |
+| 6 | `pnpm verify` | Re-checks our live testnet transactions on two public explorers ([docs/verify.md](docs/verify.md)) |
+
+## What it is
+
+- **Passes.** A creator sets a price in tenge. A subscriber opens the join link, pays ZEC from a shielded wallet to a pass-specific address, and the bot approves the join request at 1 confirmation. No Qaqpa fee on passes.
+- **Kepil.** Escrow for a channel sale or a service. The buyer pays the deal's own address; money is released to the seller or refunded. Custodial, so testnet only.
+- **Esep.** Income in ZEC becomes a tenge report and a tax draft. Code computes the numbers; an AI model (through Overpay) only writes the explanation, and the server checks its figures. Esep for hire (`/esep`) does the same for anyone's CSV.
+- **Mini App.** `/tg`: a Telegram account's passes and deals, and the creator's month.
+- **Creator setup.** Three steps in the bot: make it admin of a private channel, set a price in whole tenge, choose monthly or one payment forever. It replies with the join link. The live demo bot already has its creator (one creator per server), so a visitor cannot connect their own channel to it; to sell your own, run your own copy ([docs/deploy.md](docs/deploy.md)). Walkthrough: [docs/guide.md](docs/guide.md).
+
+Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.md), [who sees what](docs/privacy.md), [security model](docs/security.md), [run and self-host](docs/deploy.md), [check our claims](docs/verify.md), [research](docs/research.md).
+
+## Status and evidence
+
+Details and every txid are in [What works now](#what-works-now). In short:
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Pass payment and activation | Live on testnet | [pass-active.json](docs/api-examples/pass-active.json), [Ironwood evidence](docs/api-examples/ironwood/README.md) |
+| Kepil service deal, funding and payout | Live on testnet | [/d/sample](https://qaqpa.vercel.app/d/sample), [Ironwood evidence](docs/api-examples/ironwood/README.md) |
+| Esep for hire, paid and reported | Live on testnet | [esep-for-hire-live.json](docs/api-examples/esep-for-hire-live.json) |
+| Overpay AI calls and cost | Live, 16 calls | [overpay-live-runs.json](docs/api-examples/overpay-live-runs.json) |
+| Wallet reconciliation | Live | [reconcile-live.json](docs/api-examples/reconcile-live.json) |
+| Renewals, channel sale, refund, dispute | Demo mode and tests, not live | `pnpm demo:deal` |
+| Mini App | Live: the bot's menu button opens it; sample data at `/tg?mock=creator`; tests | [docs/miniapp.md](docs/miniapp.md) |
+
+Tests and CI at the submitted commit:
+
+TEST_COUNTS
+
+## Submitted version
 
 | | |
 | --- | --- |
 | Repository | https://github.com/tairqaldy/qaqpa |
-| Demo video | Link added at submission ([shot list](docs/demo-script.md)) |
-| Live app | **https://qaqpa.vercel.app**, on Zcash testnet: real passes, deals and Esep orders paid in TAZ, and the bot @atd_zcash_bot. The web app runs on Vercel; the API, bot, jobs, database and both wallets run on the team's machine in Kazakhstan, reached through a Cloudflare tunnel ([production.md](docs/production.md), section 0). The admin and demo APIs answer 404 to the internet, so the creator dashboard there shows sample data only: `/dashboard?sample=1`, or the local demo below with its printed token |
-| CI | Type checks, tests, ESLint and the web build on every push to `main`: [GitHub Actions](https://github.com/tairqaldy/qaqpa/actions/workflows/ci.yml) |
-| Network | Zcash testnet only. Test coins (TAZ) have no value |
+| Live app | https://qaqpa.vercel.app (see the offline note above) |
+| CI | [GitHub Actions](https://github.com/tairqaldy/qaqpa/actions/workflows/ci.yml): type checks, tests, ESLint and the web build on every push to `main` |
+| Network | Zcash testnet only |
 
-## Judge quick start
+## Quick start (local demo)
 
-You need Node.js 22.13 or newer and an internet connection (for the day's ZEC and tenge rates). You do not need a wallet, a Telegram bot or an AI key: demo mode uses an in-memory wallet, a fake bot and a scripted AI, and labels every simulated payment.
+You need Node.js 22.13 or newer and an internet connection (the server fetches the day's ZEC and tenge rates; it falls back to the last stored rate only if it has one). You do not need a wallet, a Telegram bot or an AI key: demo mode uses an in-memory wallet, a fake bot and a scripted AI, and labels every simulated payment.
 
 ```bash
 corepack enable && pnpm install
@@ -35,17 +83,13 @@ curl -s -X POST 127.0.0.1:3101/api/passes -H 'content-type: application/json' -d
 Then open, on `http://localhost:3100`:
 
 - the pass link, and press "Simulate payment" (seen, then active within about 15 s);
-- `/start`, a first payment step by step: in demo mode step 3 makes a practice pass, and its page's "Simulate payment" pays it;
-- `/dashboard` with the printed token (ledger, Esep with "What the AI sees", deals), or `/dashboard?sample=1` for the same pages on sample data with no token;
+- `/start`: a first payment step by step; in demo mode step 3 makes a practice pass;
+- `/dashboard` with the printed token (ledger, Esep with "What the AI sees", deals), or `/dashboard?sample=1` for sample data with no token;
 - `/esep` for Esep for hire;
-- the seller's and the buyer's page that each `pnpm demo:deal` run prints. Without `--open` the deal ends at "Released". With `pnpm demo:deal service --open` the pages show the pay QR, "Held by Kepil", delivery and the buyer's answer, through their Demo controls: Simulate payment, Delivered, then Received, all good or There's a problem. A dispute is settled in `/dashboard/deals`, release or refund;
-- `/d/sample`, our live deal №1 as its seller saw it, and `/tg?mock=subscriber` (or `?mock=creator`), the Telegram Mini App on sample data ([docs/miniapp.md](docs/miniapp.md), section 5, also signs real launch data for the demo API).
+- the seller's and the buyer's page that each `pnpm demo:deal` run prints. With `--open` the pages show the pay QR, "Held by Kepil", delivery and the buyer's answer through their Demo controls; a dispute is settled in `/dashboard/deals`;
+- `/d/sample` and `/tg?mock=subscriber` (or `?mock=creator`), the Mini App on sample data ([docs/miniapp.md](docs/miniapp.md), section 5).
 
-The first page compiles once, which can take a minute. Ctrl-C stops both servers and deletes the demo database.
-
-The live testnet runs, with links to each transaction, are in [What works now](#what-works-now). `pnpm verify` checks those transactions again on two public explorers ([docs/verify.md](docs/verify.md)).
-
-Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.md), [who sees what](docs/privacy.md), [security model](docs/security.md), [run and self-host](docs/deploy.md), [check our claims](docs/verify.md).
+The first page compiles once, which can take a minute. Ctrl-C stops both servers and deletes the demo database. `pnpm verify` needs internet.
 
 ## 1. Team
 
@@ -83,15 +127,15 @@ Read next: [how it works](docs/how-it-works.md), [how we use Zcash](docs/zcash.m
 | --- | --- | --- |
 | Pass: quote, payment, activation | **Live**, 19 Dec 17:32 | 0.00641309 TAZ (2,000 ₸) to pass 1001, tx [`67a41354…79ae30`](https://testnet.zcashexplorer.app/transactions/67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae30); the pass went active about 12 s after the send (note 1) |
 | Kepil service deal: funding and payout | **Live**, 19 Dec | Deal №1: 0.02 TAZ in, tx [`60c1e1c2…2a3ae3`](https://testnet.zcashexplorer.app/transactions/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3); after 10 confirmations 0.0198 TAZ to the seller, tx [`e06a17d9…481483`](https://testnet.zcashexplorer.app/transactions/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483); the 1% fee stayed in escrow (note 2) |
-| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | The seven transactions in our two wallets on 19 Dec, up to our wallet listings ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
+| Live transactions fully shielded, in the Ironwood pool | **Live**, checked on two explorers | Seven transactions in our two wallets on 19 Dec, up to our wallet listings, plus the Esep-for-hire payment (an eighth, in the explorer JSON only) ([explorer JSON and listings](docs/api-examples/ironwood/README.md); how to check them: [docs/verify.md](docs/verify.md), section 3) |
 | Esep and deal terms through Overpay | **Live**: 16 model calls, 11.82 ¢ in all | 14 Esep reports and 2 deal-terms drafts ([overpay-live-runs.json](docs/api-examples/overpay-live-runs.json); note 3) |
-| Esep for hire | **Live**: order №1, 19 Dec 23:22 | Five made-up payments, 0.001 TAZ paid, report through Overpay for 0.77 ¢ in one attempt, totals checked by hand ([esep-for-hire-live.json](docs/api-examples/esep-for-hire-live.json); note 4) |
+| Esep for hire | **Live**: order №1, 19 Dec 23:22 | Five made-up payments, 0.001 TAZ paid in tx [`4a96510e…297869`](https://testnet.zcashexplorer.app/transactions/4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869) (block 4,763,223, Ironwood, checked by `pnpm verify`), report through Overpay for 0.77 ¢ in one attempt, totals checked by hand ([esep-for-hire-live.json](docs/api-examples/esep-for-hire-live.json); note 4) |
 | Wallet reconciliation | **Live**: December, 19 Dec 23:27 | 3 received outputs and 2,721,309 zat in both the watch-only wallet and the ledger: the pass, deal №1's payout (it went to the creator's wallet) and the Esep-for-hire order ([reconcile-live.json](docs/api-examples/reconcile-live.json)) |
-| Creator setup in the bot (add the bot, price, period, join link) | Tested by hand on testnet, 19 Dec | With @atd_zcash_bot and a private test channel; no record of it is in this repo |
+| Creator setup in the bot (add the bot, price, period, join link) | Run by hand by the team on testnet, 19 Dec; also covered by tests and demo mode | We kept no log or screenshot of the hand run, so treat it as unrecorded; the wording is in `packages/core/src/texts.ts` (`setup.*`) |
 | Renewals, reminders, grace, expiry, partial payments, prepaying several periods | Demo mode and tests | Not run live: it takes days of clock time |
 | Kepil channel sale with the owner check, refund, dispute, both sides in Telegram | Demo mode (`pnpm demo:deal`; refund and dispute shown on a service deal: `pnpm demo:deal service --open`, then `/dashboard/deals`) and tests | Not run live |
 | Warning for a payer who paid from a transparent address, wrong-network refusal, data retention, health liveness | Tests | No transparent payment was made live |
-| Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | 68 tests cover the signature check, each route and other accounts' data; not yet registered with BotFather or opened in a real Telegram client ([docs/miniapp.md](docs/miniapp.md)) |
+| Telegram Mini App: passes, deals, the creator's month, signed sign-in | Tests and sample data | Tests cover the signature check, each route and other accounts' data; the bot's menu button opens https://qaqpa.vercel.app/tg ([docs/miniapp.md](docs/miniapp.md)) |
 | AI dispute summary, username deals, "Ask the channel", a job that tops up Overpay credits, mainnet | Not built | Section 7 |
 
 Notes on the live runs:
@@ -99,7 +143,7 @@ Notes on the live runs:
 1. The watch-only wallet saw the payment at index 1001 (one run; testnet blocks came about every 26 s). The repo holds no record of the bot approving a live Telegram join request; that step is covered by `apps/server/test/e2e.test.ts` and demo mode.
 2. Seller side in the bot; buyer side over the HTTP API with a second wallet, before the single-use invite existed. The run found two bugs, both fixed: Telegram refuses button links to localhost, and escrow confirmations stopped counting at 4.
 3. The first two Esep runs failed and stored the labelled fallback report; the last ten, on the live December ledger in Russian and English, passed the number check on the first attempt. One deal draft used up its token cap on hidden reasoning; the next passed, and the cap was raised.
-4. Paid from the team's test payer wallet. The file has the order's token and address removed and holds no txid, so `pnpm verify` and the Ironwood check do not cover this payment.
+4. Paid from the team's test payer wallet. The file has the order's token and address removed; its payment carries the txid, which `pnpm verify` and the Ironwood evidence now cover. It is not in the two wallet listings, which were taken earlier.
 
 ## 3. Zcash Integration
 
@@ -145,7 +189,7 @@ cp .env.example .env   # read by pnpm demo and pnpm start; pnpm demo:all ignores
 **Configuration.** `.env.example` lists the main settings with their defaults. An empty service setting means "use the in-memory fake", so the same build runs the demo and the real testnet setup. For testnet you set `DEMO_MODE=0`, `ADMIN_TOKEN` (24 or more random characters, `openssl rand -hex 24`), `ZECD_URL`, `ESCROW_ZECD_URL`, both zecd RPC passwords, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` and `OVERPAY_TOKEN`. The server never reads the viewing key: it goes into the watch-only zecd once, at `init`. Both zecd wallets are light clients of the public testnet lightwalletd, so no full node is needed. Never put a seed phrase, spending key or bot token in the repo.
 
 ```bash
-pnpm demo:all                       # demo API and web app together (Judge quick start); WEB_PORT and API_PORT change the ports
+pnpm demo:all                       # demo API and web app together (Quick start); WEB_PORT and API_PORT change the ports
 pnpm demo:deal [service] [--open]   # walk a Kepil deal to "released" (a channel sale, or a service deal); --open stops at payment for the pages' Demo controls
 pnpm demo                           # the API alone in demo mode on 127.0.0.1:3101
 pnpm --filter web dev               # the web app alone on http://127.0.0.1:3100, on sample data (pages show a banner)
@@ -176,7 +220,7 @@ pnpm lint:web     # ESLint on the web app
 pnpm verify       # re-check the live testnet transactions on two explorers (needs internet)
 ```
 
-**Expected results:** at commit a1a7eef, 981 core and server tests in 59 files and 366 web tests in 21 files pass (1347 in all), the type checks report no errors, and `pnpm verify` ends with "7 of 7 transactions pass". The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. Both jobs passed at a1a7eef.
+**Expected results:** all tests pass, the type checks report no errors, and `pnpm verify` ends with "8 of 8 transactions pass". The counts at the submitted commit are under "Status and evidence" above. The acceptance tests (`packages/core/test/passes.acceptance.test.ts`, `deals.acceptance.test.ts`) run a whole pass and a whole deal against in-memory wallets, a fake Telegram and a settable clock. CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request, in two jobs: the core type check and tests, and for the web app the type check, tests, ESLint and a production build on sample data. The CI result for the submitted commit is in the same place.
 
 **On testnet by hand.** Get TAZ from the [faucet](https://faucet.testnet.valargroup.dev) into a testnet wallet such as Zingo, set up the two wallets and the bot ([docs/deploy.md](docs/deploy.md)), then pay a pass from its join link or from `/start`. Every live run so far is listed in [What works now](#what-works-now).
 
@@ -201,7 +245,7 @@ pnpm verify       # re-check the live testnet transactions on two explorers (nee
 
 ## What existed before the weekend
 
-None of this code. The repository was created on Saturday 19 December 2026, the first day of the event. Its history opens with two large commits at 16:41 and 16:48 Astana time (about 9,500 lines): code written that day with the AI tools named below and committed in two steps. The team discussed ideas and agreed a spec the same day; it is in [docs/spec](docs/spec/README.md). It was written before the build, so where it differs from the code, the code and this README win.
+None of this code. The repository was created on Saturday 19 December 2026, the first day of the event. The team discussed ideas and wrote a spec that day; it is in [docs/spec](docs/spec/README.md). Parallel AI coding agents then wrote most of the code from that spec, under the team's direction (the first commits are at 16:41 and 16:48 Astana time, about 9,500 lines). The team reviewed it, ran it on testnet and kept fixing it until the deadline. The spec was written before the build, so where it differs from the code, the code and this README win.
 
 **Reused:**
 
@@ -211,9 +255,9 @@ None of this code. The repository was created on Saturday 19 December 2026, the 
 
 ## How AI tools were used
 
-AI tools are named here as tools. The authors are the three people listed under Team.
+The authors are the three people listed under Team. AI tools are named here as tools.
 
-- **Claude Code (Anthropic)** was used for coding, tests, code review, documentation drafts, design exploration (SVG logo sketches, a Blender render script) and research. People made the decisions and reviewed the work.
+- **Claude Code (Anthropic)** coded most of the product: parallel agents wrote the server, bot, web app, tests and docs drafts from the team's spec, and also did code review, design exploration (SVG logo sketches, a Blender render script) and research. The team set the direction, wrote the spec, reviewed the output, tested it and ran it live.
 - **Overpay, model `openai/gpt-5-mini`,** runs inside the product: Esep writes the income explanation, and the deal terms card turns free text into structured terms. Numbers are computed in code; the server checks the model's tax figures and tenge amounts, and the deal's price, channel and deadline, before using them.
 
 ## Layout
@@ -226,6 +270,6 @@ AI tools are named here as tools. The authors are the three people listed under 
 | `scripts` | `demo-all.sh` and `demo-deal.sh` (the judge demo), `verify.ts` (re-checks the live transactions) |
 | `compose.yaml` | The whole stack: Caddy as the only published entry point, web, server and both zecd wallets |
 | `infra` | Dockerfiles for the server and the web app, `docker-compose.yml` (the server alone), `docker-compose.chain.yml` (the two wallets), `compose.demo.yaml`, `backup.sh`, `smoke.sh`, `production.env.example`, the Caddyfile |
-| `docs` | How it works, Zcash, privacy, security, deploy, production, verify, licences, the demo script, and the planning spec in `docs/spec` |
+| `docs` | Index in [docs/README.md](docs/README.md): user guide, research, how it works, Zcash, privacy, security, deploy, production, verify, licences, the demo script, the planning spec in `docs/spec`, and `docs/media` (screenshots) |
 | `docs/api-examples` | Real API responses from the demo (`pnpm --filter @qaqpa/server examples`) and the live evidence: Ironwood explorer JSON, Overpay runs, the Esep-for-hire order, the wallet reconciliation |
 | `brand` | The mark, explorations, the coin model, renders, motion studies and static design pages |

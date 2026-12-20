@@ -2,7 +2,7 @@
 
 Written 20 Dec 2026 from the code. The Mini App is the web app's `/tg` page, opened inside Telegram from @atd_zcash_bot. It shows a Telegram account its own passes and Kepil deals, and the creator's month to the creator.
 
-**Status.** Built, with tests for the sign-in check and every route, and a sample-data mode for clicking through. Not yet registered with BotFather, so nobody can open it from the bot yet, and not yet opened in a real Telegram client (section 10).
+**Status.** Built, with tests for the sign-in check and every route, and a sample-data mode for clicking through. Registered: @atd_zcash_bot's menu button ("Qaqpa") opens https://qaqpa.vercel.app/tg, checked with the Bot API `getChatMenuButton` on 20 Dec. The device checks in section 10 are not recorded yet.
 
 Telegram facts come from [Telegram Mini Apps](https://core.telegram.org/bots/webapps) and the [Bot API](https://core.telegram.org/bots/api), read on 20 Dec 2026. **UNVERIFIED** marks what those pages do not say or what we have not seen on a device.
 

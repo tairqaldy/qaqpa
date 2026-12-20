@@ -1,5 +1,5 @@
 {
-  "_note": "Live testnet run of Esep for hire (reports.ts), 19 Dec 2026 about 23:22 Astana time (timestamps below are UTC): POST /api/esep/orders with 5 made-up payments, paid 0.001 TAZ from the team's test payer wallet, report written by openai/gpt-5-mini through Overpay. Order token and pay address removed. Totals checked by hand: 5 payments sum to base_kzt; tax_kzt = 4% of it; weekly split sums match.",
+  "_note": "Live testnet run of Esep for hire (reports.ts), 19 Dec 2026 about 23:22 Astana time (timestamps below are UTC): POST /api/esep/orders with 5 made-up payments, paid 0.001 TAZ from the team's test payer wallet, report written by openai/gpt-5-mini through Overpay. Order token and pay address removed. Totals checked by hand: 5 payments sum to base_kzt; tax_kzt = 4% of it; weekly split sums match. The payment's txid was added on 20 Dec; it is checked in ironwood/README.md.",
   "order": {
     "testnet": true,
     "demo": false,
@@ -27,7 +27,8 @@
         "at": "2026-12-19T18:21:00Z",
         "zec": "0.001",
         "confirmations": 3,
-        "simulated": false
+        "simulated": false,
+        "txid": "4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869"
       }
     ],
     "createdAt": "2026-12-19T18:20:56Z",

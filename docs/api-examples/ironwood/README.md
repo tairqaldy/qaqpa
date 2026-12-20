@@ -1,6 +1,6 @@
 # Ironwood evidence, 19 Dec 2026
 
-Every live testnet transaction Qaqpa made or received on 19 Dec, as two public explorers and our own zecd wallets report it. All seven are version 6 transactions with an Ironwood bundle of 2 actions, no transparent inputs or outputs, no Orchard, Sapling or Sprout parts, and a fee of 10,000 zat. How to check them yourself: [docs/verify.md](../../verify.md).
+Every live testnet transaction Qaqpa made or received on 19 Dec (the Esep-for-hire payment was added on 20 Dec), as two public explorers and our own zecd wallets report it. All eight are version 6 transactions with an Ironwood bundle of 2 actions, no transparent inputs or outputs, no Orchard, Sapling or Sprout parts, and a fee of 10,000 zat. How to check them yourself: [docs/verify.md](../../verify.md).
 
 | Tx | What it was | Block (UTC time) | Explorer JSON |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ Every live testnet transaction Qaqpa made or received on 19 Dec, as two public e
 | `a7c20ebe…47430f` | Escrow payout of 0.045 TAZ, more than the escrow held outside the index-900 note | 4,762,435 (12:47:56) | [zcashexplorer](a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f.json), [cipherscan](a7c20ebe8a43ace051fdf7c4438a34f0e1bc7f5429b00b86083920843847430f.cipherscan.json) |
 | `60c1e1c2…2a3ae3` | Kepil deal №1 funded: 0.02 TAZ to the deal's escrow address | 4,762,462 (12:58:39) | [zcashexplorer](60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3.json), [cipherscan](60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3.cipherscan.json) |
 | `e06a17d9…481483` | Kepil deal №1 released: 0.0198 TAZ to the seller | 4,762,522 (13:23:52) | [zcashexplorer](e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483.json), [cipherscan](e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483.cipherscan.json) |
+| `4a96510e…297869` | Esep for hire order №1 paid: 0.001 TAZ to the order's own address | 4,763,223 | [zcashexplorer](4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869.json), [cipherscan](4a96510e937c34f32d46255fd6edea3ee3a0671ee6db12577f62099598297869.cipherscan.json) |
 
 Open any transaction on the explorers' own pages: `https://testnet.zcashexplorer.app/transactions/<txid>` and `https://testnet.cipherscan.app/tx/<txid>` (CipherScan's pages sit behind a browser check; its API at `https://api.testnet.cipherscan.app/api/tx/<txid>` answers scripts).
 

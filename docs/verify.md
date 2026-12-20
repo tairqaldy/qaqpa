@@ -10,7 +10,7 @@ This page is for a judge who wants to check what the README says about Zcash, an
 
 ## 2. The transactions
 
-Seven transactions, all on Zcash testnet on 19 Dec 2026. The table with what each one was, its block and both explorers' JSON is in [api-examples/ironwood/](api-examples/ironwood/README.md). The six named in [zcash.md](zcash.md), three of them also in the README:
+Eight transactions, all on Zcash testnet (seven on 19 Dec 2026, the Esep-for-hire payment too but listed on 20 Dec). The table with what each one was, its block and both explorers' JSON is in [api-examples/ironwood/](api-examples/ironwood/README.md). The six named in [zcash.md](zcash.md), three of them also in the README:
 
 | Tx | What | zcashexplorer | CipherScan |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Seven transactions, all on Zcash testnet on 19 Dec 2026. The table with what eac
 | `60c1e1c2…2a3ae3` | Kepil deal №1 funded | [page](https://testnet.zcashexplorer.app/transactions/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3) | [page](https://testnet.cipherscan.app/tx/60c1e1c2c226057c02635c5e43636c84f2346cb2e0205b3de652f4a3952a3ae3) |
 | `e06a17d9…481483` | Kepil deal №1 paid out | [page](https://testnet.zcashexplorer.app/transactions/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483) | [page](https://testnet.cipherscan.app/tx/e06a17d994250c6aed7d88694ef6a1628a8dd0cba65078877002fa1bb0481483) |
 
-The seventh, `3c2bb4ab…af8690`, funded the escrow wallet for the smoke tests.
+The seventh, `3c2bb4ab…af8690`, funded the escrow wallet for the smoke tests. The eighth, `4a96510e…297869`, is the 0.001 TAZ payment for Esep-for-hire order №1 (block 4,763,223); it is in the evidence README and the explorer JSON, but not in our two wallet listings, which were taken earlier.
 
 ## 3. Check claim 1 without running our code
 
@@ -37,11 +37,11 @@ curl -s https://api.testnet.cipherscan.app/api/tx/$T                            
 
 ## 4. Check claim 1 with the script
 
-[`scripts/verify.ts`](../scripts/verify.ts) takes every txid in the README, `docs/zcash.md` and [`api-examples/ironwood/README.md`](api-examples/ironwood/README.md), which together name all seven (or the ones you give it), asks both explorers, and checks version 6, no transparent inputs or outputs, not coinbase, and an Ironwood bundle with at least one action. Every explorer that answers must pass, and when both answer they must agree; an explorer that does not answer is named under the table, and the transaction fails only if neither answers. It needs Node 22 and the repo's `tsx`, nothing else, and it only reads.
+[`scripts/verify.ts`](../scripts/verify.ts) takes every txid in the README, `docs/zcash.md` and [`api-examples/ironwood/README.md`](api-examples/ironwood/README.md), which together name all eight (or the ones you give it), asks both explorers, and checks version 6, no transparent inputs or outputs, not coinbase, and an Ironwood bundle with at least one action. Every explorer that answers must pass, and when both answer they must agree; an explorer that does not answer is named under the table, and the transaction fails only if neither answers. It needs Node 22 and the repo's `tsx`, nothing else, and it only reads.
 
 ```bash
 pnpm install                                   # once, for tsx
-node --import tsx scripts/verify.ts            # all seven txids, named in README.md, docs/zcash.md and the evidence README
+node --import tsx scripts/verify.ts            # all eight txids, named in README.md, docs/zcash.md and the evidence README
 node --import tsx scripts/verify.ts <txid> ... # only these
 node --import tsx scripts/verify.ts --files    # the committed JSON instead of the network
 ```
@@ -60,8 +60,9 @@ e06a17d99425…481483  cipherscan+zcashexplorer  6    0     0      ironwood 2   
 553a38620112…234c8c  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762422  ok
 a7c20ebe8a43…47430f  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762435  ok
 3c2bb4ab6cba…af8690  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4762406  ok
+4a96510e937c…297869  cipherscan+zcashexplorer  6    0     0      ironwood 2        10000    4763223  ok
 
-7 of 7 transactions pass.
+8 of 8 transactions pass.
 ```
 
 Exit code 0 means every check passed, 1 that one failed (the reasons are printed under the table), 2 a usage error. `--any-pool` accepts an Orchard or Sapling bundle in place of Ironwood; `--source cipherscan` or `--source zcashexplorer` asks only one explorer.

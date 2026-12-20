@@ -15,8 +15,8 @@ const PASS_TX = "67a413540168fa384dc09073f2b585045855fbeb20a7bce9c5d2e5e36c79ae3
 const OK = { anyPool: false };
 
 describe("explorer evidence", () => {
-  it("has the seven transactions, each with both explorers' JSON", () => {
-    expect(EVIDENCE_TXIDS).toHaveLength(7);
+  it("has the eight transactions, each with both explorers' JSON", () => {
+    expect(EVIDENCE_TXIDS).toHaveLength(8);
     for (const t of EVIDENCE_TXIDS) expect(readdirSync(EVIDENCE_DIR)).toContain(`${t}.cipherscan.json`);
   });
 
@@ -30,7 +30,7 @@ describe("explorer evidence", () => {
     }
   });
 
-  it("the default run finds exactly those seven txids in the docs", () => {
+  it("the default run finds exactly those eight txids in the docs", () => {
     const texts = DOCS.map((p) => readFileSync(join(ROOT, p), "utf8"));
     expect([...txidsFromDocs(texts)].sort()).toEqual(EVIDENCE_TXIDS);
   });
@@ -123,7 +123,7 @@ describe("main", () => {
   it("--files: every committed transaction passes, exit 0", async () => {
     const r = await run(["--files"], {}, fakeFetch());
     expect(r.code).toBe(0);
-    expect(r.out).toContain("7 of 7 transactions pass.");
+    expect(r.out).toContain("8 of 8 transactions pass.");
   });
 
   it("asks zecd for the pool and fails one that is not Ironwood", async () => {
