@@ -17,7 +17,7 @@
 // `sub2` names the network's unit ({unit}: TAZ on testnet, ZEC on mainnet), as the contract asks of amounts.
 // `creNote` is README §2: pass payments go to the creator's own wallet (watch-only for Qaqpa), passes carry no Qaqpa
 // fee, Kepil keeps 1% (ESCROW_FEE_BPS). `creCompare` is README §2's sourced comparison: Tribute keeps 10% of each
-// payment; Telegram holds Star rewards for 21 days.
+// payment; Telegram credits $0.013 per Star bought at about $0.02 in the app (about 65%) and holds it up to 21 days.
 //
 // RU strings keep a no-break space after one-letter words (в, и, а, с, к, о, у) so none hangs at a line end.
 
@@ -41,7 +41,7 @@ export const bot = defineDict({
     cre4: "See payments by pass number, and your month in tenge, on the dashboard.",
     creLink: "Set up your channel",
     creNote: "Payments go straight to your own wallet. Qaqpa takes no cut of passes; Kepil keeps 1% of a deal.",
-    creCompare: "For comparison: Tribute keeps 10% of each payment, and Telegram holds Star rewards for 21 days.",
+    creCompare: "For comparison: Tribute keeps 10% of each payment. With Telegram Stars bought in the app, a creator gets about $6.50 of every $10 and waits up to 21 days.",
     phoneBar: "Qaqpa bot · sample chat",
     payMsg: "Access to “Almaty food notes” costs 2000.00 ₸. You pay in ZEC, no sign-up needed. Pay from a shielded balance and the chain shows neither who paid nor how much. Tap a button below to pay.",
     btnPay: "Pay for access",
@@ -72,7 +72,7 @@ export const bot = defineDict({
     cre4: "Платежи по номерам пропусков и\u00A0месяц в\u00A0тенге — в\u00A0кабинете.",
     creLink: "Подключить канал",
     creNote: "Платежи приходят прямо в\u00A0ваш кошелёк. Qaqpa не берёт долю с\u00A0пропусков; Kepil оставляет себе 1% сделки.",
-    creCompare: "Для сравнения: Tribute оставляет себе 10% каждого платежа, а\u00A0Telegram держит вознаграждения в\u00A0Stars 21\u00A0день.",
+    creCompare: "Для сравнения: Tribute оставляет себе 10% каждого платежа. Со\u00A0Stars, купленными в\u00A0приложении, автор получает около $6,50 с\u00A0каждых $10 и\u00A0ждёт до\u00A021\u00A0дня.",
     phoneBar: "Бот Qaqpa · пример чата",
     payMsg: "Доступ в\u00A0«Almaty food notes» стоит 2000.00 ₸. Оплата в\u00A0ZEC, без регистрации. Если платить с\u00A0экранированного баланса, в\u00A0блокчейне не видно, кто заплатил и\u00A0сколько. Нажмите кнопку ниже, чтобы оплатить.",
     btnPay: "Оплатить доступ",
@@ -101,7 +101,7 @@ export const bot = defineDict({
     cre3: "Бот жасаған кіру сілтемесін бөлісіңіз.",
     cre4: "Рұқсатнама нөмірлері бойынша төлемдерді және айлық табысты теңгемен кабинеттен көріңіз.",
     creNote: "Төлемдер тікелей өз әмияныңызға түседі. Qaqpa рұқсатнамадан үлес алмайды; Kepil мәміленің 1%-ын ұстап қалады.",
-    creCompare: "Салыстыру үшін: Tribute әр төлемнің 10%-ын ұстап қалады, ал Telegram Stars сыйақысын 21 күн ұстайды.",
+    creCompare: "Салыстыру үшін: Tribute әр төлемнің 10%-ын ұстап қалады. Қосымшада сатып алынған Telegram Stars арқылы автор әр $10-дан шамамен $6,50 алады және 21 күнге дейін күтеді.",
     creLink: "Арнаңызды қосу",
     phoneBar: "Qaqpa боты · чат үлгісі",
     payMsg: "«Almaty food notes» арнасына кіру 2000.00 ₸ тұрады. Төлем ZEC-пен, тіркелусіз. Экрандалған баланстан төлесеңіз, блокчейнде кім төлегені де, қанша төлегені де көрінбейді. Төлеу үшін төмендегі батырманы басыңыз.",
