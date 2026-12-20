@@ -62,8 +62,8 @@ function Bubble({ head, body, edited }: { head?: string; body: string; edited?: 
 /**
  * A sample Telegram chat: the bot's one message in its two states, the pay message (a little dimmed, it is the past) with its
  * two buttons, a pill, then the same message edited into "Paid · You're in" with its two buttons, and a Sample chip.
- * 600 × 280 below 1024. From 1024 it is 340 wide and as tall as the screen allows (420 to 540), so the whole section fits
- * one laptop screen; the chat's top fades out, as a scrolled Telegram chat does, when the older message does not fit.
+ * 600 × 280 below 1024. From 1024 it is up to 340 wide (never wider than its column) and as tall as the screen
+ * allows (420 to 540), so the whole section fits one laptop screen; the chat's top fades out, as a scrolled Telegram chat does, when the older message does not fit.
  */
 function Phone() {
   const t = useT(bot);
@@ -75,7 +75,7 @@ function Phone() {
       className={cn(
         "mx-auto flex h-[600px] w-[280px] flex-col gap-3 rounded-hero border border-stroke-strong bg-surface-1 p-3",
         "shadow-(--glass-shadow)",
-        "lg:h-[clamp(420px,calc(100svh-22rem),540px)] lg:w-[340px]",
+        "lg:h-[clamp(420px,calc(100svh-22rem),540px)] lg:w-full lg:max-w-[340px]",
       )}
     >
       <div aria-hidden className="flex h-8 shrink-0 items-center justify-center border-b border-stroke">
