@@ -1,6 +1,7 @@
 // The assistant in the chat: what a person writes outside a running step goes to core/assistant.ts, and the tool the model
 // chose opens one of the bot's own screens here. No tool moves money or deletes: those wait for a tap on the buttons shown.
-// The last few turns are kept in memory for 30 minutes and nowhere else (docs/privacy.md).
+// Nothing goes to the model before the person has read where it goes and tapped "Send" (askFirst). The last few turns are
+// kept in this process's memory, not in the database (docs/privacy.md).
 import { assistantAi } from "@qaqpa/core/openai";
 import type { Ctx, TgButton } from "@qaqpa/core/ports";
 import { askAssistant, looksLikeSeedPhrase, redactForAi, type AssistantAction } from "@qaqpa/core/assistant";
@@ -27,9 +28,12 @@ export interface AssistantHooks {
 export const ASSISTANT_PER_HOUR = 20;
 const TALK_TTL_SEC = 30 * 60;
 const KEEP_TURNS = 8;
+/** How long one "Send" covers the messages after it; then the bot asks again. A restart asks again too. */
+const AGREED_SEC = 24 * 3600;
 
 const TEXT: Record<Lang, {
-  hint: string; first: string; hourly: string; down: string; seed: string; notFound: string; nothing: string; notCreator: string; noForm: string;
+  first: (to: string) => string; provider: { openai: string; overpay: string }; send: string; dont: string; more: string; kept: string;
+  hint: string; hourly: string; down: string; seed: string; notFound: string; nothing: string; notCreator: string; noForm: string;
   deal: (id: number, what: string, price: string, by: string) => string;
   pass: (n: number, title: string, until: string | null) => string;
   form: { title: (half: 1 | 2, year: number) => string; open: string; income: string; employees: string; base: string; tax: string; months: string;
@@ -37,10 +41,12 @@ const TEXT: Record<Lang, {
 }> = {
   ru: {
     hint: "Или просто напишите своими словами, что вам нужно: «хочу продать логотип», «какие у меня сделки?», «сколько отложить на налог?»",
-    first: "Вам отвечает ИИ. Ваши сообщения уходят ИИ-модели без адресов и ссылок. Не присылайте seed-фразу и ключи.",
+    first: (to) => `Ответить может ИИ. Ваше сообщение ему ещё не отправлено.\n\nЕсли нажать «Отправить», текст уйдёт в ${to}. Туда же пойдут ваши следующие сообщения вместе с недавним разговором (до 8 сообщений). Если это нужно для ответа, ИИ получит ваши пропуска и сделки, а у владельца канала ещё доход и последние платежи.\n\nФильтр вырезает адреса Zcash, ссылки с https:// и t.me и длинные ключи, но ловит не всё. Не пишите seed-фразу, пароли и личные данные. Если начнёте сделку, её описание уйдёт в Overpay без фильтра.`,
+    provider: { openai: "OpenAI", overpay: "Overpay и ИИ-модель за ним" }, send: "Отправить", dont: "Не отправлять", more: "Кто что видит",
+    kept: "Сообщение не отправлено ИИ. Всё доступно командами:",
     hourly: "За последний час вы написали ассистенту очень много. Попробуйте позже или выберите команду: /help",
     down: "Ассистент сейчас не отвечает. Всё доступно командами:",
-    seed: "Это похоже на seed-фразу кошелька. Я никуда её не передал. Удалите это сообщение и никому её не показывайте: по ней можно забрать все ваши деньги.",
+    seed: "Это похоже на seed-фразу кошелька. ИИ я её не передал. Удалите это сообщение и никому её не показывайте: по ней можно забрать все ваши деньги.",
     notFound: "Не нашёл такой номер среди ваших. Спросите, например: «какие у меня сделки?»",
     nothing: "Сейчас от вас ничего не нужно.",
     notCreator: "Это доступно только владельцу канала.",
@@ -59,10 +65,12 @@ const TEXT: Record<Lang, {
   },
   en: {
     hint: "Or just write what you need in your own words: “I want to sell a logo”, “what deals do I have?”, “how much should I set aside for tax?”",
-    first: "An AI is answering you. Your messages go to an AI model, without addresses or links. Never send a seed phrase or keys.",
+    first: (to) => `An AI can answer this. Your message has not been sent to it yet.\n\nIf you tap “Send”, the text goes to ${to}. So do your next messages, with the recent conversation (up to 8 messages). When an answer needs it, the AI also gets your passes and deals and, for the channel's owner, the income and latest payments.\n\nA filter cuts out Zcash addresses, https:// and t.me links and long keys, but it misses things. Do not write a seed phrase, passwords or personal details. If you start a deal, its description goes to Overpay unfiltered.`,
+    provider: { openai: "OpenAI", overpay: "Overpay and the AI model behind it" }, send: "Send", dont: "Don't send", more: "Who sees what",
+    kept: "Your message was not sent to the AI. Everything is available as commands:",
     hourly: "You have written to the assistant a lot in the last hour. Try later, or pick a command: /help",
     down: "The assistant is not answering right now. Everything is available as commands:",
-    seed: "This looks like a wallet's seed phrase. I have not passed it on. Delete the message and never show it to anyone: whoever has it can take all your money.",
+    seed: "This looks like a wallet's seed phrase. I have not passed it on to the AI. Delete the message and never show it to anyone: whoever has it can take all your money.",
     notFound: "I can't find that number among yours. Try asking: “what deals do I have?”",
     nothing: "Nothing is needed from you right now.",
     notCreator: "Only the channel's owner can see this.",
@@ -81,10 +89,12 @@ const TEXT: Record<Lang, {
   },
   kk: { // KK: proofread
     hint: "Немесе не керегін өз сөзіңізбен жаза салыңыз: «логотип сатқым келеді», «қандай мәмілелерім бар?», «салыққа қанша бөлу керек?»",
-    first: "Сізге ЖИ жауап береді. Хабарламаларыңыз ЖИ моделіне мекенжайлар мен сілтемелерсіз жіберіледі. Seed-фраза мен кілттерді жібермеңіз.",
+    first: (to) => `Бұған ЖИ жауап бере алады. Хабарламаңыз оған әлі жіберілген жоқ.\n\n«Жіберу» түймесін бассаңыз, мәтін мына жаққа жіберіледі: ${to}. Келесі хабарламаларыңыз да соңғы әңгімемен бірге (8 хабарламаға дейін) сонда жіберіледі. Жауап үшін керек болса, ЖИ рұқсатнамаларыңыз бен мәмілелеріңізді, ал арна иесінің табысы мен соңғы төлемдерін де алады.\n\nСүзгі Zcash мекенжайларын, https:// және t.me сілтемелерін және ұзын кілттерді алып тастайды, бірақ бәрін ұстамайды. Seed-фразаны, құпиясөздерді және жеке деректерді жазбаңыз. Мәміле бастасаңыз, оның сипаттамасы Overpay-ге сүзгісіз жіберіледі.`,
+    provider: { openai: "OpenAI", overpay: "Overpay және оның артындағы ЖИ моделі" }, send: "Жіберу", dont: "Жібермеу", more: "Кім не көреді",
+    kept: "Хабарлама ЖИ-ге жіберілген жоқ. Барлығы командалар арқылы қолжетімді:",
     hourly: "Соңғы бір сағатта ассистентке тым көп жаздыңыз. Кейінірек қайталаңыз немесе команданы таңдаңыз: /help",
     down: "Ассистент қазір жауап бермей тұр. Барлығы командалар арқылы қолжетімді:",
-    seed: "Бұл әмиянның seed-фразасына ұқсайды. Мен оны ешкімге жіберген жоқпын. Хабарламаны өшіріңіз және оны ешкімге көрсетпеңіз: ол арқылы бүкіл ақшаңызды алып кетуге болады.",
+    seed: "Бұл әмиянның seed-фразасына ұқсайды. Мен оны ЖИ-ге жіберген жоқпын. Хабарламаны өшіріңіз және оны ешкімге көрсетпеңіз: ол арқылы бүкіл ақшаңызды алып кетуге болады.",
     notFound: "Мұндай нөмір сіздікілердің арасында жоқ. Мысалы, былай сұраңыз: «қандай мәмілелерім бар?»",
     nothing: "Қазір сізден ештеңе керек емес.",
     notCreator: "Бұл тек арна иесіне қолжетімді.",
@@ -112,7 +122,40 @@ function talksOf(ctx: Ctx): Map<string, Talk> {
   for (const [k, v] of m) if (v.at < old) m.delete(k);
   return m;
 }
-export function forgetTalk(ctx: Ctx, userId: string): void { talksOf(ctx).delete(userId); }
+export function forgetTalk(ctx: Ctx, userId: string): void { talksOf(ctx).delete(userId); gateOf(ctx).held.delete(userId); }
+
+/** Who tapped "Send" and when, and the message each person has not decided about yet. Memory only. */
+interface Gate { agreed: Map<string, number>; held: Map<string, { text: string; at: number }> }
+const gates = new WeakMap<object, Gate>();
+function gateOf(ctx: Ctx): Gate {
+  let g = gates.get(ctx.db);
+  if (!g) { g = { agreed: new Map(), held: new Map() }; gates.set(ctx.db, g); }
+  const now = ctx.clock.now();
+  for (const [k, at] of g.agreed) if (at < now - AGREED_SEC) g.agreed.delete(k);
+  for (const [k, h] of g.held) if (h.at < now - TALK_TTL_SEC) g.held.delete(k);
+  return g;
+}
+
+/** Holds the message and says where it would go: the person decides before any of it reaches the model. */
+async function askFirst(ctx: Ctx, i: AssistantInput, lang: Lang): Promise<void> {
+  const x = TEXT[lang];
+  gateOf(ctx).held.set(i.userId, { text: i.text, at: ctx.clock.now() });
+  await ctx.tg.sendMessage(i.chatId, x.first(ctx.assistantAi ? x.provider.openai : x.provider.overpay), {
+    buttons: [[{ text: x.send, data: "a:ok" }, { text: x.dont, data: "a:no" }], [{ text: x.more, url: `${ctx.cfg.PUBLIC_BASE_URL}/privacy?lang=${lang}` }]],
+  });
+}
+
+/** "a:ok" and "a:no" under that notice. False when there is no held message any more (an old or second tap). */
+export async function handleAssistantChoice(ctx: Ctx, i: Omit<AssistantInput, "text"> & { data: string }, hooks: AssistantHooks): Promise<boolean> {
+  const g = gateOf(ctx);
+  const held = g.held.get(i.userId);
+  if (!held) return false;
+  g.held.delete(i.userId);
+  const lang = langFromCode(i.langCode, ctx.cfg.DEFAULT_LANG);
+  if (i.data !== "a:ok") { await ctx.tg.sendMessage(i.chatId, `${TEXT[lang].kept}\n\n${t(lang, "start.help")}`); return true; }
+  g.agreed.set(i.userId, ctx.clock.now());
+  return handleAssistant(ctx, { ...i, text: held.text }, hooks);
+}
 
 /** Is there a model to talk to? Not with the scripted fake (demo mode, CI): there the bot shows its help text. */
 // Off unless asked for: an OpenAI key (OPENAI_API_KEY) or an Overpay model name (OVERPAY_ASSISTANT_MODEL) turns it on.
@@ -198,11 +241,11 @@ export async function handleAssistant(ctx: Ctx, i: AssistantInput, hooks: Assist
   const x = TEXT[lang];
   const say = (text: string) => ctx.tg.sendMessage(i.chatId, text);
   if (looksLikeSeedPhrase(i.text)) { await say(x.seed); return true; }
+  if (!gateOf(ctx).agreed.has(i.userId)) { await askFirst(ctx, i, lang); return true; }
   if (!hooks.takeSlot()) { await say(x.hourly); return true; }
 
   const all = talksOf(ctx);
   const talk: Talk = all.get(i.userId) ?? { turns: [], said: [], at: 0 };
-  const firstTurn = !talk.turns.length;
   let r: Awaited<ReturnType<typeof askAssistant>>;
   try {
     r = await askAssistant(ctx, { tgId: i.userId, text: i.text, history: talk.turns, lang });
@@ -212,8 +255,6 @@ export async function handleAssistant(ctx: Ctx, i: AssistantInput, hooks: Assist
     await say(`${x.down}\n\n${t(lang, "start.help")}`);
     return true;
   }
-  // The AI notice comes with the first real answer, so a model that is down does not repeat it on every message.
-  if (firstTurn) await say(x.first);
   // A deal is read from the person's own last messages, never from the model's retelling of them.
   const said = [...talk.said, i.text.slice(0, 500)].slice(-3);
   if (r.action) {

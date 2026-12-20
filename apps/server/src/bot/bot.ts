@@ -3,7 +3,7 @@ import { Bot, type BotConfig, type Context } from "grammy";
 import type { Ctx } from "@qaqpa/core/ports";
 import {
   handleCancel, handleConvCallback, handleDealCallback, handleDealCommand, handleDeals, handleDelivered, handleForget, handleForgetCallback, handleHelp,
-  handleJoinRequest, handleMemberJoined, handleStart, handlePassCallback, handleText, handleWelcomeCallback, sweepHourlyLimits,
+  handleAssistantCallback, handleJoinRequest, handleMemberJoined, handleStart, handlePassCallback, handleText, handleWelcomeCallback, sweepHourlyLimits,
 } from "./handlers.ts";
 import { handleBotAdded, handleSetupCallback } from "./setup.ts";
 import { applyProfile } from "./profile.ts";
@@ -133,6 +133,7 @@ export function createBot(ctx: Ctx, token: string, opts: BotOptions = {}): {
       else if (data.startsWith("s:")) await handleSetupCallback(ctx, { ...i, data });
       else if (data.startsWith("p:")) await handlePassCallback(ctx, { ...i, data });
       else if (data.startsWith("f:")) await handleForgetCallback(ctx, { ...i, data });
+      else if (data.startsWith("a:")) await handleAssistantCallback(ctx, { ...i, data });
     });
   });
 

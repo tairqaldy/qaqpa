@@ -17,7 +17,7 @@ import {
 import { draftDealTerms, draftMinDeadlineSec, recordDealAiRuns } from "@qaqpa/core/terms";
 import type { DealRole } from "@qaqpa/core/dto";
 import { fmtDateTime, langFromCode, t, type Lang, type TextKey } from "@qaqpa/core/texts";
-import { ASSISTANT_PER_HOUR, assistantHint, forgetTalk, handleAssistant } from "./assistant.ts";
+import { ASSISTANT_PER_HOUR, assistantHint, forgetTalk, handleAssistant, handleAssistantChoice } from "./assistant.ts";
 import { oneLine } from "./clean.ts";
 import { clearSetup, handleSetupStart, handleSetupText } from "./setup.ts";
 import { markLiveDirty, renderDealPayInChat, sendLive } from "./live-message.ts";
@@ -414,6 +414,15 @@ function assistantHooks(ctx: Ctx, i: Input) {
       await handleText(ctx, { ...i, text: words });
     },
   };
+}
+
+/** "a:ok" | "a:no": whether the held message may go to the AI (assistant.ts). Not while a deal step waits for an answer. */
+export async function handleAssistantCallback(ctx: Ctx, i: Input & { data: string }): Promise<void> {
+  await guarded(ctx, i, async () => {
+    const conv = liveConv(ctx, i.userId);
+    const busy = conv && conv !== "expired" && conv.step !== "role";
+    if (busy || !(await handleAssistantChoice(ctx, i, assistantHooks(ctx, i)))) await say(ctx, i.chatId, t(lg(ctx, i), "errors.stale_button"));
+  });
 }
 
 /** Any non-command text message in a private chat. */

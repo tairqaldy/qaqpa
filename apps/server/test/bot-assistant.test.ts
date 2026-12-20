@@ -5,7 +5,7 @@ import { one, run } from "@qaqpa/core/db";
 import { AppError } from "@qaqpa/core/common";
 import type { AiRequest, AiToolCall } from "@qaqpa/core/overpay";
 import { ASSISTANT_PER_HOUR } from "../src/bot/assistant.ts";
-import { handleCancel, handleConvCallback, handleText } from "../src/bot/handlers.ts";
+import { handleAssistantCallback, handleCancel, handleConvCallback, handleDealCommand, handleText as rawText } from "../src/bot/handlers.ts";
 
 let k: TestKit;
 let seen: AiRequest[];
@@ -13,6 +13,11 @@ let steps: { text?: string; calls?: AiToolCall[] }[];
 const SELLER = { userId: "777", chatId: "777", langCode: "ru" }, BUYER = { userId: "888", chatId: "888", langCode: "ru" };
 const DRAFT = JSON.stringify({ kind: "service", asset_ref: null, what: "Логотип", price_zec: "0.05", deliver_by: "2026-12-20T15:00:00+05:00", acceptance: "buyer_confirms", missing: [] });
 const last = (chat: string) => k.tg.calls.filter((c) => c.op === "send" && c.chatId === chat).at(-1) as { text: string; buttons?: { text: string; url?: string; data?: string }[][] };
+/** A message from someone who has already agreed, or agrees now: most tests are about what comes after that. */
+async function handleText(ctx: TestKit["ctx"], i: Parameters<typeof rawText>[1]): Promise<void> {
+  await rawText(ctx, i);
+  if (last(i.chatId)?.buttons?.flat().some((b) => b.data === "a:ok")) await handleAssistantCallback(ctx, { ...i, data: "a:ok" });
+}
 const tool = (name: string, args = {}) => ({ calls: [{ name, args }] });
 
 beforeEach(() => {
@@ -30,13 +35,90 @@ beforeEach(() => {
   };
 });
 
+describe("before anything goes to the model", () => {
+  it("holds the first message, says where it would go, and sends it only after the tap", async () => {
+    steps = [{ text: "Здравствуйте!" }];
+    await rawText(k.ctx, { ...SELLER, text: "привет" });
+    expect(seen).toHaveLength(0);
+    expect(last("777").text).toContain("ещё не отправлено");
+    expect(last("777").text).toContain("Overpay");
+    expect(last("777").buttons!.flat().map((b) => b.data ?? b.url)).toEqual(["a:ok", "a:no", expect.stringContaining("/privacy?lang=ru")]);
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.user).toContain("привет");
+    expect(last("777").text).toBe("Здравствуйте!");
+  });
+
+  it("names OpenAI when OpenAI answers, in all three languages", async () => {
+    k.ctx.assistantAi = k.ctx.ai;
+    for (const [langCode, words] of [["ru", "текст уйдёт в OpenAI"], ["en", "the text goes to OpenAI"], ["kk", "жіберіледі: OpenAI"]] as const) {
+      await rawText(k.ctx, { ...SELLER, langCode, text: "hello" });
+      expect(last("777").text).toContain(words);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("sends nothing on a refusal, on silence or on a second tap", async () => {
+    await rawText(k.ctx, { ...SELLER, text: "секрет один" });
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:no" });
+    expect(last("777").text).toContain("не отправлено ИИ");
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" }); // an old button
+    await rawText(k.ctx, { ...SELLER, text: "секрет два" });
+    k.clock.advance(31 * 60);
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" }); // too late: the held message is gone
+    expect(seen).toHaveLength(0);
+  });
+
+  it("sends only the newest held message, and one person's tap does not speak for another", async () => {
+    steps = [{ text: "ok" }];
+    await rawText(k.ctx, { ...SELLER, text: "первое" });
+    await rawText(k.ctx, { ...SELLER, text: "второе" });
+    await rawText(k.ctx, { ...BUYER, text: "чужое" });
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen)).toContain("второе");
+    expect(JSON.stringify(seen)).not.toMatch(/первое|чужое/);
+  });
+
+  it("asks again a day later, and /cancel drops a held message", async () => {
+    steps = [{ text: "a" }];
+    await handleText(k.ctx, { ...SELLER, text: "раз" });
+    k.clock.advance(24 * 3600 + 1);
+    await rawText(k.ctx, { ...SELLER, text: "два" });
+    expect(seen).toHaveLength(1);
+    await handleCancel(k.ctx, SELLER);
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("an old button does not break into a deal being written", async () => {
+    await rawText(k.ctx, { ...SELLER, text: "привет" });
+    await handleDealCommand(k.ctx, SELLER);
+    await handleConvCallback(k.ctx, { ...SELLER, data: "n:role:seller" });
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("stops a seed phrase before the question, and for someone who has agreed", async () => {
+    const seed = "abandon ability able about above absent you abstract absurd abuse access accident";
+    await rawText(k.ctx, { ...SELLER, text: seed });
+    expect(last("777").text).toContain("seed-фразу");
+    await handleAssistantCallback(k.ctx, { ...SELLER, data: "a:ok" });
+    expect(seen).toHaveLength(0);
+    steps = [{ text: "ok" }];
+    await handleText(k.ctx, { ...SELLER, text: "привет" });
+    await rawText(k.ctx, { ...SELLER, text: seed.toUpperCase().replace(/ /g, ", ") });
+    expect(seen).toHaveLength(1);
+  });
+});
+
 describe("the assistant in the chat", () => {
-  it("says once that an AI answers, then just talks, remembering the turns", async () => {
+  it("asks once, then just talks, remembering the turns", async () => {
     steps = [{ text: "Здравствуйте!" }, { text: "Да." }];
     await handleText(k.ctx, { ...SELLER, text: "привет" });
     await handleText(k.ctx, { ...SELLER, text: "ты помнишь?" });
     const sent = k.tg.sentTo("777");
-    expect(sent.filter((x) => x.includes("ИИ"))).toHaveLength(1);
+    expect(sent.filter((x) => x.includes("OpenAI") || x.includes("Overpay"))).toHaveLength(1);
     expect(sent.slice(1)).toEqual(["Здравствуйте!", "Да."]);
     expect(seen[1]!.history).toEqual([{ role: "user", content: "привет" }, { role: "assistant", content: "Здравствуйте!" }]);
   });
@@ -96,8 +178,9 @@ describe("the assistant in the chat", () => {
     await handleText(k.ctx, { ...SELLER, text: "привет" });
     await handleText(k.ctx, { ...SELLER, text: "привет" });
     const replies = k.tg.sentTo("777").slice(before).map((m: any) => m.text ?? m);
-    expect(replies).toHaveLength(2);   // one reply per message, and no "an AI is answering you" notice without an answer
-    for (const r of replies) expect(r).toContain("Ассистент сейчас не отвечает");
+    expect(replies).toHaveLength(3);   // the question before the first message, then one reply per message: the question is not repeated
+    expect(replies[0]).toContain("ещё не отправлено");
+    for (const r of replies.slice(1)) expect(r).toContain("Ассистент сейчас не отвечает");
     for (let n = 1; n < ASSISTANT_PER_HOUR; n++) { steps = [{ text: "ok" }]; await handleText(k.ctx, { ...SELLER, text: "ещё" }); }
     await handleText(k.ctx, { ...SELLER, text: "ещё" });
     expect(last("777").text).toContain("/help");
