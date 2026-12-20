@@ -101,6 +101,27 @@ export function formatKztText(kzt: number): string {
   return `${kzt < 0 ? "−" : ""}${int!.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F")}${frac ? "," + frac : ""}\u00A0₸`;
 }
 
+/** The tax line for regime "general" (ledger only) in reports written by code (FakeOverpay, the fallback report): no tax
+ * is computed there, so no tax amount is written, not even 0 ₸. */
+export function ledgerOnlyText(lang: FlagLang): string {
+  return {
+    en: "Ledger only: no tax is computed for this regime.",
+    ru: "Только учёт: налог по этому режиму не рассчитывается.",
+    kk: "Тек есеп: бұл режимде салық есептелмейді.", // KK: proofread
+  }[lang];
+}
+
+/** The payload's fixed income names (esep.ts buildEsepPayload by_plan) in the report's language, for reports written by
+ * code; a creator's plan title is kept as it is. */
+export function incomeName(name: string, lang: FlagLang): string {
+  const names: Record<string, Record<FlagLang, string>> = {
+    "Kepil fees": { en: "Kepil fees", ru: "Комиссии Kepil", kk: "Kepil комиссиялары" }, // KK: proofread
+    "Other income": { en: "Other income", ru: "Прочий доход", kk: "Басқа табыс" }, // KK: proofread
+    Pass: { en: "Pass", ru: "Пропуск", kk: "Рұқсатнама" },
+  };
+  return names[name]?.[lang] ?? name;
+}
+
 /** What a flag means, in plain words, for reports written by code (FakeOverpay, the fallback report): never the raw
  * flag id. `monthlyLimitKzt` is the payload's regime.monthly_limit_kzt, so the one amount written is in the payload. */
 export function flagText(flag: string, lang: FlagLang, monthlyLimitKzt: number | null = null): string {

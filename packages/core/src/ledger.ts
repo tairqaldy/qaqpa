@@ -29,6 +29,8 @@ export interface IncomeItem {
   pool: string | null;
   /** receipts.transparent_in: null not checked, -1 unknown, 0 none, n > 0 paid from a transparent address. */
   transparentIn: number | null;
+  /** Pass items: this payment renewed the pass (a "pass.renewed" event); null for deal fees and other income. */
+  renewal: boolean | null;
 }
 
 /** A ledger row as GET /api/admin/ledger returns it: LedgerRowDTO plus the note's pool and the transparent-funding flag. */
@@ -44,6 +46,39 @@ interface ReceiptRow {
   value_tiyn: number; zec_usd_micros: number | null; usd_kzt_micros: number | null; rate_date: string | null; rate_stale: number | null;
   addr_index: number | null; pass_id: number | null; plan_title: string | null; plan_price: number | null;
   txid: string; vout: number; block_height: number | null; pool: string | null; transparent_in: number | null;
+  renewal: number | null;
+}
+
+/**
+ * receipts.renewal is written when a pass payment is applied (passes.ts applyReceipt, next to its "pass.renewed"
+ * event). Rows applied before that column existed have NULL there; this estimates them, keyed `${txid}:${vout}`.
+ * Per pass, its "pass.renewed" events are paired one to one with its NULL rows, so the ledger never marks more
+ * renewals than there are events (the count SummaryDTO.renewals and Esep give). The events those rows own are the
+ * pass's first ones (all of them less the rows already marked 1, which were applied later); each, in order, takes the
+ * latest unpaired row seen at or before it (its own payment was seen before it was logged). A first payment, a part
+ * payment, a re-activation or a credit top-up has no such event and stays false. The count per pass is exact; when two
+ * payments were applied in the same run, which of them carries the mark can be off.
+ */
+function estimatedRenewals(ctx: Ctx, passIds: Set<number>): Set<string> {
+  const marked = new Set<string>();
+  for (const passId of passIds) {
+    const recs = all<{ txid: string; vout: number; seen_at: number; renewal: number | null }>(ctx.db,
+      `SELECT txid, vout, seen_at, renewal FROM receipts
+        WHERE wallet = 'watch' AND pass_id = ? AND applied = 1 AND historical = 0 ORDER BY seen_at, rowid`, passId);
+    const open = recs.filter((x) => x.renewal === null);
+    const exact = recs.filter((x) => x.renewal === 1).length;
+    const events = all<{ ts: number }>(ctx.db, "SELECT ts FROM events WHERE type = 'pass.renewed' AND pass_id = ? ORDER BY id", passId);
+    const taken = new Set<number>();
+    for (const e of events.slice(0, Math.max(0, events.length - exact))) {
+      for (let i = open.length - 1; i >= 0; i--) {
+        if (taken.has(i) || open[i]!.seen_at > e.ts) continue;
+        taken.add(i);
+        marked.add(`${open[i]!.txid}:${open[i]!.vout}`);
+        break;
+      }
+    }
+  }
+  return marked;
 }
 
 /**
@@ -55,11 +90,13 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
   const rows = all<ReceiptRow>(ctx.db,
     `SELECT r.seen_at, r.mined_at, r.zat, r.confirmations, r.simulated, r.value_tiyn, r.zec_usd_micros, r.usd_kzt_micros, r.rate_date, r.rate_stale,
             p.addr_index AS addr_index, r.pass_id, pl.title AS plan_title, pl.price_tiyn AS plan_price,
-            r.txid, r.vout, r.block_height, r.pool, r.transparent_in
+            r.txid, r.vout, r.block_height, r.pool, r.transparent_in, r.renewal
        FROM receipts r
        LEFT JOIN passes p ON p.id = r.pass_id
        LEFT JOIN plans pl ON pl.id = p.plan_id
       WHERE r.wallet = 'watch' AND r.confirmations >= 1 AND r.value_tiyn IS NOT NULL AND r.historical = 0`);
+  const inRange = (r: ReceiptRow) => { const d = almatyDate(r.mined_at ?? r.seen_at); return d >= from && d <= to; };
+  const old = estimatedRenewals(ctx, new Set(rows.filter((r) => r.pass_id !== null && r.renewal === null && inRange(r)).map((r) => r.pass_id!)));
   for (const r of rows) {
     const at = r.mined_at ?? r.seen_at;
     const date = almatyDate(at);
@@ -71,6 +108,7 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
       zecUsdMicros: r.zec_usd_micros ?? 0, usdKztMicros: r.usd_kzt_micros ?? 0, rateDate: r.rate_date ?? date, stale: !!r.rate_stale,
       confirmations: r.confirmations, simulated: !!r.simulated,
       txid: r.txid, vout: r.vout, blockHeight: r.block_height, pool: r.pool, transparentIn: r.transparent_in,
+      renewal: r.pass_id === null ? null : r.renewal !== null ? r.renewal === 1 : old.has(`${r.txid}:${r.vout}`),
     });
   }
 
@@ -102,7 +140,7 @@ export function incomeItems(ctx: Ctx, from: string, to: string): IncomeItem[] {
       at, date, source: "deal_fee", plan: null, planPriceTiyn: null, passNumber: null, dealId: d.id,
       zat: d.fee_zat, tiyn: z && u ? zatToTiyn(d.fee_zat, z, u) : 0,
       zecUsdMicros: z, usdKztMicros: u, rateDate, stale, confirmations: 1, simulated: !!d.simulated,
-      txid: null, vout: null, blockHeight: null, pool: null, transparentIn: null,
+      txid: null, vout: null, blockHeight: null, pool: null, transparentIn: null, renewal: null,
     });
   }
   return out.sort((a, b) => a.at - b.at);
@@ -121,6 +159,7 @@ export function ledgerRows(ctx: Ctx, from: string, to: string): LedgerRow[] {
     rate: { zecUsd: microsToDecimal(i.zecUsdMicros), usdKzt: microsToDecimal(i.usdKztMicros), date: i.rateDate, stale: i.stale },
     confirmations: i.confirmations,
     simulated: i.simulated,
+    renewal: i.renewal,
     pool: i.pool,
     transparentFunded: i.transparentIn === null || i.transparentIn < 0 ? null : i.transparentIn > 0,
   }));

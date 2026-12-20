@@ -1,7 +1,7 @@
 // Kepil deals: terms, acceptance, funding, ownership checks, deadlines, DTOs. Owner: W-DEALS.
 // Spec: deals.md (state machine §6, money rules §7, data §8, interfaces §9, tests §13).
 import type { Ctx, TelegramPort, ZecdClient, ZecdSentNote } from "./ports.ts";
-import type { DealAssetDTO, DealDTO, DealEventDTO, DealEventType, DealKind, DealRole, DealStatus } from "./dto.ts";
+import type { AdminDealRowDTO, AdminPayoutDTO, DealAssetDTO, DealDTO, DealEventDTO, DealEventType, DealKind, DealRole, DealStatus } from "./dto.ts";
 import { AppError, enqueue, logEvent, newToken, sha256 } from "./common.ts";
 import { all, installTag, kvGet, kvSet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { dealFeeZat, iso, tiynToKzt, zatToTiyn, zatToZec } from "./money.ts";
@@ -815,6 +815,8 @@ function eventOnce(ctx: Ctx, dealId: number, type: string): boolean {
 export async function verifyDeals(ctx: Ctx): Promise<void> {
   const rows = all<DealRow>(ctx.db, "SELECT * FROM deals WHERE status = 'awaiting_transfer' AND kind = 'tg_channel'");
   for (const d of rows) {
+    // Only for a demo database written before simulateDeal("transfer") moved the deal itself: a deal flagged in kv
+    // then is still moved here, so it is not left waiting. New demo deals never set the flag.
     if (ctx.cfg.DEMO_MODE && kvGet(ctx.db, `demo:transfer:${d.id}`) === "1") {
       tx(ctx.db, () => {
         if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) return;
@@ -1370,7 +1372,10 @@ export function forgetDealSide(ctx: Ctx, token: string, by?: DealActor): DealFor
 }
 
 // ---------------------------------------------------------------- demo and admin
-/** DEMO_MODE: "payment" = a simulated receipt for the price; "transfer" = the fake Telegram owner becomes the buyer. */
+/**
+ * DEMO_MODE: "payment" = a simulated receipt for the price; "transfer" = a channel sale's owner check passes at once
+ * (awaiting_transfer -> verified, in this request), and the deals job releases it once the deposit is deep enough.
+ */
 export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "transfer"): Promise<void> {
   // Simulated steps exist only in demo mode with the in-memory wallet: they must never move real money.
   if (!ctx.cfg.DEMO_MODE || !ctx.escrow || !ctx.escrow.simulated) throw new AppError("not_found", "Not found");
@@ -1387,16 +1392,44 @@ export async function simulateDeal(ctx: Ctx, token: string, step: "payment" | "t
     });
   } else if (step === "transfer") {
     if (d.kind !== "tg_channel") throw new AppError("invalid", "Only channel deals have a transfer");
-    if (d.status !== "awaiting_transfer") throw new AppError("conflict", "The deal is not waiting for the transfer");
-    kvSet(ctx.db, `demo:transfer:${d.id}`, "1");
+    // The owner check runs here, in the request, as verifyDeals' demo branch would at its next run: the deal is
+    // "verified" in the answer (and on the page's next read), and the next deals job makes the release. Nothing else
+    // differs: no payout is sent from the request, and the demo channel's plans are not paused (they sell the demo).
+    tx(ctx.db, () => {
+      if (!moveStatus(ctx, d.id, ["awaiting_transfer"], "verified")) throw new AppError("conflict", "The deal is not waiting for the transfer");
+      dealEvent(ctx, d.id, "owner_checked", { note: "simulated" });
+      enqueue(ctx, { kind: "deal_owner_confirmed", dealId: d.id });
+    });
   } else {
     throw new AppError("invalid", "Unknown step");
   }
 }
 
-export function listDealsAdmin(ctx: Ctx): { id: number; status: string; kind: string; priceZec: string; feeZec: string; deliverBy: string | null; createdAt: string; lateZat: string }[] {
+/**
+ * A payout row in the operator's terms (AdminPayoutStatus in dto.ts). The row's own states are pending, sending, sent,
+ * confirmed and failed; a pending row that already has an opid was handed to zecd, so it reads "sending" like a claimed
+ * one. A failed row keeps no txid here: whatever transaction it names left the chain, expired or was abandoned, and paid
+ * nothing (deal_payouts.error says which). abandonable mirrors abandonUnminedPayout's time rule; that call still asks zecd.
+ */
+function adminPayout(ctx: Ctx, p: PayoutRow | undefined): AdminPayoutDTO {
+  if (!p) return { kind: null, status: "none", txid: null, abandonable: false };
+  const kind = p.kind === "refund" ? "refund" : "release";
+  if (p.status === "confirmed") return { kind, status: "confirmed", txid: p.txid, abandonable: false };
+  if (p.status === "sent") {
+    const at = Number(kvGet(ctx.db, `payout:sent:${p.deal_id}`) ?? 0);
+    return { kind, status: "sent", txid: p.txid, abandonable: at > 0 && ctx.clock.now() - at >= PAYOUT_UNMINED_ALERT_SEC };
+  }
+  if (p.status === "failed") return { kind, status: "failed", txid: null, abandonable: false };
+  if (p.status === "sending" || p.opid !== null) return { kind, status: "sending", txid: null, abandonable: false };
+  return { kind, status: "pending", txid: null, abandonable: false };
+}
+
+/** GET /api/admin/deals: every deal, newest first, with its payout (adminPayout). */
+export function listDealsAdmin(ctx: Ctx): AdminDealRowDTO[] {
+  const payouts = new Map(all<PayoutRow>(ctx.db, "SELECT * FROM deal_payouts").map((p) => [p.deal_id, p]));
   return all<DealRow>(ctx.db, "SELECT * FROM deals ORDER BY id DESC").map((d) => ({
-    id: d.id, status: d.status, kind: d.kind, priceZec: zatToZec(d.price_zat), feeZec: zatToZec(d.fee_zat),
+    id: d.id, status: d.status as DealStatus, kind: d.kind as DealKind, priceZec: zatToZec(d.price_zat), feeZec: zatToZec(d.fee_zat),
     deliverBy: iso(d.deliver_by), createdAt: iso(d.created_at), lateZat: kvGet(ctx.db, `late:${d.id}`) ?? "0",
+    payout: adminPayout(ctx, payouts.get(d.id)),
   }));
 }

@@ -2,7 +2,7 @@
 // details, and the creator's month carries no ids, tokens, addresses or txids.
 import { describe, expect, it } from "vitest";
 import { makeTestKit, type TestKit } from "../src/testing.ts";
-import { createPass, createPlan, forgetPass, FORGET_IN_FLIGHT_SEC, runPassLifecycle, settlePasses } from "../src/passes.ts";
+import { createPass, createPlan, forgetPass, FORGET_IN_FLIGHT_SEC, listPlansAdmin, runPassLifecycle, settlePasses } from "../src/passes.ts";
 import { acceptDeal, claimInvite, createDeal, dealById, getDealDTO, markDelivered, settleDeals, type DealRow, type DealTerms } from "../src/deals.ts";
 import { pollWallet } from "../src/receipts.ts";
 import { all, kvSet } from "../src/db.ts";
@@ -268,6 +268,9 @@ describe("miniapp: creator", () => {
     expect(v.recent).toHaveLength(2);
     expect(v.recent.map((r) => r.transparentFunded).sort()).toEqual([false, true]);
     expect(v.plans.map((p) => [p.slug, p.members])).toEqual([["insider", 2], ["forever", 0]]);
+    // The same count as GET /api/admin/plans (passes.ts listPlansAdmin), under the Mini App's own field name only.
+    expect(listPlansAdmin(k.ctx).map((p) => p.activeMembers)).toEqual(v.plans.map((p) => p.members));
+    expect(v.plans[0]).not.toHaveProperty("activeMembers");
 
     const json = JSON.stringify(v);
     const secrets = [

@@ -21,12 +21,26 @@ export async function seedDemo(ctx: Ctx): Promise<void> {
   if (ctx.tg instanceof FakeTelegram) {
     ctx.tg.addChat({ id: DEMO_CHAT, title: "Qaqpa Demo Channel", username: "qaqpa_demo_channel", members: 1240, ownerId: DEMO_SELLER, botIsAdmin: true });
   }
-  if (listPlans(ctx).length > 0) return;
   const chatId = ctx.cfg.TELEGRAM_CHANNEL_ID || DEMO_CHAT;
-  await createPlan(ctx, { slug: "insider", title: "Insider KZ", chatId, priceTiyn: 200_000, periodSec: 30 * 86400, graceSec: 2 * 86400, maxPeriods: 12 });
-  await createPlan(ctx, { slug: "forever", title: "Insider KZ · forever", chatId, priceTiyn: 1_500_000, periodSec: null, graceSec: 0, maxPeriods: 1 });
-  await createPlan(ctx, { slug: "demo10", title: "Demo · 10 minutes", chatId, priceTiyn: 50_000, periodSec: 600, graceSec: 120, maxPeriods: 3 });
-  ctx.log.info("demo: seeded plans", { plans: 3 });
+  if (listPlans(ctx).length === 0) {
+    await createPlan(ctx, { slug: "insider", title: "Insider KZ", chatId, priceTiyn: 200_000, periodSec: 30 * 86400, graceSec: 2 * 86400, maxPeriods: 12 });
+    await createPlan(ctx, { slug: "forever", title: "Insider KZ · forever", chatId, priceTiyn: 1_500_000, periodSec: null, graceSec: 0, maxPeriods: 1 });
+    await createPlan(ctx, { slug: "demo10", title: "Demo · 10 minutes", chatId, priceTiyn: 50_000, periodSec: 600, graceSec: 120, maxPeriods: 3 });
+    ctx.log.info("demo: seeded plans", { plans: 3 });
+  }
+  // /start step 3 (the landing's "Make a test payment") and /join/practice pay a pass on the "practice" plan, as the live
+  // server has it: 100 ₸ for one day, no grace, one period (apps/web/lib/fixtures/pass.ts PRACTICE_PLAN; keep the title:
+  // the pass and join pages translate it for this slug). Seeded on its own, so a `pnpm demo` database made before this
+  // line gets it at its next start.
+  if (!listPlans(ctx).some((p) => p.slug === "practice")) {
+    try {
+      await createPlan(ctx, { slug: "practice", title: "Practice pass", chatId, priceTiyn: 10_000, periodSec: 86_400, graceSec: 0, maxPeriods: 1 });
+      ctx.log.info("demo: seeded the practice plan");
+    } catch (e) {
+      // A paused "practice" plan already holds the slug: leave the creator's choice alone.
+      ctx.log.warn("demo: practice plan not seeded", { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
 }
 
 type DemoLang = "en" | "ru" | "kk";

@@ -199,6 +199,6 @@ describe("runEsepReport with live-shaped answers", () => {
     const r = await runEsepReport(k.ctx, P);
     expect(r.fallback).toBe(true);
     expect(r.problem).toBe("tax_kzt differs");
-    expect(JSON.stringify(r.report)).toContain("AI explanation unavailable");
+    expect(JSON.stringify(r.report)).toContain("ИИ-пояснение недоступно");
   });
 });

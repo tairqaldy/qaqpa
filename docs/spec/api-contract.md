@@ -140,7 +140,45 @@ export interface LedgerRowDTO {
   rate: { zecUsd: string; usdKzt: string; date: string; stale: boolean };
   confirmations: number;
   simulated: boolean;
+  // As built: pass rows: true when the payment renewed a pass that was active or in grace (the "pass.renewed"
+  // events SummaryDTO.renewals and Esep count), false for a first payment, a part payment or credit. null for deal
+  // fees and other income. Stored per receipt when it is applied (receipts.renewal); rows applied before that are
+  // estimated from the events, one row per event, so a pass never shows more renewals than it has events. A renewal
+  // near midnight can fall on another day here (the payment's block time) than in SummaryDTO (the event's time).
+  renewal: boolean | null;
 }
+
+// ---------- operator lists (as built, 20 Dec)
+// GET /api/admin/plans: the plans that sell, each with its members now.
+export interface AdminPlanDTO extends PlanDTO {
+  activeMembers: number;            // passes of this plan active and not past expiry, or in grace (the SummaryDTO rule)
+}
+// POST /api/admin/plans answers the same shape, activeMembers 0. A paused plan is not listed.
+
+// GET /api/admin/deals: every deal, newest first.
+export type AdminPayoutStatus = "none" | "pending" | "sending" | "sent" | "confirmed" | "failed";
+export interface AdminPayoutDTO {
+  kind: "release" | "refund" | null; // null with "none"
+  status: AdminPayoutStatus;
+  txid: string | null;               // the payout tx, with "sent" and "confirmed" only
+  abandonable: boolean;              // "sent" and unmined 3 h after sending: check the wallet, then abandon_payout
+}
+export interface AdminDealRowDTO {
+  id: number; status: DealStatus; kind: DealKind;
+  priceZec: string; feeZec: string; deliverBy: string | null; createdAt: string;
+  lateZat: string;                   // money that came after the payout was decided, in zat
+  payout: AdminPayoutDTO;
+  // the route adds acceptedWithoutTelegram: boolean and the deal's AI cost (terms.ts)
+}
+// payout.status from deal_payouts (deals.ts runPayouts):
+//   none       no payout decided yet: the deal is open, or ended without one (cancelled, expired)
+//   pending    decided, not sent yet: deposits not deep enough, wallet notes not spendable, a retry delay,
+//              or put back by retry_payout
+//   sending    handed to the escrow wallet (claimed, or an operation id), no txid yet
+//   sent       the tx is known, not mined yet (the deal is "releasing" or "refunding")
+//   confirmed  mined; the deal is "released" or "refunded"
+//   failed     stopped for the operator: the tx left the chain, expired or was abandoned, or zecd refused it.
+//              txid is null (that tx paid nothing; deal_payouts.error says why). Check the wallet, then retry_payout.
 
 export interface HealthDTO extends Flags {
   network: Network;
@@ -225,3 +263,9 @@ Logic in `packages/core/src/reports.ts`, pages `/esep` and `/esep/r/<token>`, bo
 | `POST /api/admin/esep/reports/:number/retry` | Admin: a `failed` order whose rows are not deleted yet runs again (409 otherwise). |
 
 Address indexes: report orders use the watch wallet at `ADDRESS_INDEX_OFFSET + 2,000,000 + n`, above the 1,000,000-wide span that passes and `db.ts nextAddressIndex` look at, so pass numbers never move; a payment there is the operator's "other income" in the ledger. Retention: the rows, the payload and the report are deleted 7 days after the report (or the failure); an unpaid order closes after 2 hours and one whose payment never confirms after 6 hours, losing its rows; the `ai_runs` row of a report run (kind `esep_report`) keeps the cost and no payload hash or output. Report runs start only while the last hour's AI spend is under half of `AI_MAX_CENTS_PER_HOUR`.
+
+## 6. Demo mode (*as built*, 20 Dec)
+
+- **Seeded plans.** An empty demo database gets `insider`, `forever` and `demo10`. Every demo start also adds `practice` when no plan has that slug: "Practice pass", 100 ₸ for one day, no grace, one period. It is the plan behind `/join/practice` and the landing's test payment, as on the live server.
+- **`POST /api/demo/deals/:token/simulate` with `{ "step": "transfer" }`** (a channel sale in `awaiting_transfer`) checks the new owner in the same request: the answer's `status` is `verified`, the timeline has `owner_checked` (note "simulated"), and a deals job sends the release once the deposit has 3 confirmations (about 15 s after the simulated payment; demo deposits gain one every 5 s). 409 `conflict` in any other status.
+- **Block height.** With the in-memory wallets the demo chain grows one block per deals job run (about every 3 s; without Kepil's escrow wallet, one per passes job run), and `zecd.height` in `/api/health` (cached 15 s there) follows it. Payments made with the demo controls count their confirmations by time, not by these blocks. A demo on a real zecd shows the real height.

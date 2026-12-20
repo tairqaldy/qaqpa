@@ -4,7 +4,7 @@ import type { Ctx } from "./ports.ts";
 import { AppError, sha256 } from "./common.ts";
 import { all, one, run } from "./db.ts";
 import { almatyDate, tiynToKzt, zatToZec } from "./money.ts";
-import { computeTax, flagText, formatKztText, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
+import { computeTax, flagText, formatKztText, incomeName, ledgerOnlyText, REGIMES, TAX_NOTES, type RegimeId } from "./tax-kz.ts";
 import { incomeItems } from "./ledger.ts";
 import { addUsage, looksCutOff, MAX_TOKENS, usageOf, type AiRequest, type AiUsage } from "./overpay.ts";
 
@@ -112,7 +112,7 @@ You receive JSON. Income is already converted to tenge and tax is already comput
 Rules:
 1. Never compute, round or change a number. Copy numbers exactly from "computed", "by_plan" and "by_week".
 2. Write in the language given by "lang": ru = Russian, kk = Kazakh, en = English. Plain words, short sentences, no jargon. Never mention JSON keys or field names (such as computed.income_kzt or by_plan): talk about money, plans and people.
-3. Say what was earned, from which plan, how many new subscribers versus renewals, and what the chosen regime means in practice.
+3. Say what was earned, from which plan, how many new subscribers versus renewals, and what the chosen regime means in practice. For regime id "general" (ledger only) no tax is computed: say that, and write no tax amount, not even 0.
 4. Explain every flag in "computed.flags". You may add observations about the rows (for example one payment far above the plan price, or renewals falling week to week), phrased as questions for the creator, not conclusions.
 5. Do not give legal certainty. Do not tell the user to hide income. If "network" is "testnet", say the tenge values are illustrative.
 6. Reply with JSON only, matching this schema: {headline, summary, highlights[], tax:{base_kzt, tax_kzt, regime_label, explanation}, flags[{level, text}], next_steps[], disclaimer}.
@@ -413,7 +413,7 @@ export function repairEsep(report: EsepReportT, payload: Record<string, unknown>
   const summary = prose("summary", report.summary);
   if (!summary.trim()) return null;
   let explanation = prose("tax.explanation", report.tax.explanation);
-  if (!explanation.trim()) explanation = L.taxExp[lang](c.tax_kzt);
+  if (!explanation.trim()) explanation = taxLine(payload, lang);
   const headline = ok(report.headline) ? report.headline : (cuts.push("headline"), L.headline[lang](c.income_kzt));
   const regimeLabel = ok(report.tax.regime_label) ? report.tax.regime_label
     : (cuts.push("tax.regime_label"), String((payload.regime as { label?: unknown }).label ?? ""));
@@ -429,21 +429,35 @@ export function repairEsep(report: EsepReportT, payload: Record<string, unknown>
   return checkEsepNumbers(out, payload) === null ? { report: out, cuts } : null;
 }
 
+// The code's own texts (the fallback report and repairEsep's stand-ins), each wholly in the report's language.
 const L = {
   headline: { ru: (k: number) => `Доход за период: ${formatKztText(k)}`, en: (k: number) => `Income for the period: ${formatKztText(k)}`, kk: (k: number) => `Кезең табысы: ${formatKztText(k)}` },
-  label: { ru: "ИИ-пояснение недоступно (AI explanation unavailable)", en: "AI explanation unavailable", kk: "ЖИ түсіндірмесі қолжетімсіз (AI explanation unavailable)" },
+  label: { ru: "ИИ-пояснение недоступно", en: "AI explanation unavailable", kk: "ЖИ түсіндірмесі қолжетімсіз" },
+  // The counts under the label: payments, then new passes and renewals when the payload has them (a ledger month; an
+  // uploaded list has payments only).
+  counts: {
+    ru: (n: number, a?: number, r?: number) => a === undefined || r === undefined ? `Платежей: ${n}.` : `Платежей: ${n} (новых подписок: ${a}, продлений: ${r}).`,
+    en: (n: number, a?: number, r?: number) => a === undefined || r === undefined ? `Payments: ${n}.` : `Payments: ${n} (new: ${a}, renewals: ${r}).`,
+    kk: (n: number, a?: number, r?: number) => a === undefined || r === undefined ? `Төлем саны: ${n}.` : `Төлем саны: ${n} (жаңа: ${a}, ұзарту: ${r}).`, // KK: proofread
+  },
   taxExp: { ru: (t: number) => `Налог по выбранному режиму: ${formatKztText(t)} (расчёт программы).`, en: (t: number) => `Tax under the chosen regime: ${formatKztText(t)} (computed by the program).`, kk: (t: number) => `Таңдалған режим бойынша салық: ${formatKztText(t)} (бағдарлама есептеген).` },
   disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
 };
+
+/** The code's tax sentence: the computed tax, or for regime "general" (ledger only) that no tax is computed. */
+function taxLine(payload: Record<string, unknown>, lang: Lang): string {
+  const regime = payload.regime as { id?: unknown } | undefined;
+  return regime?.id === "general" ? ledgerOnlyText(lang) : L.taxExp[lang]((payload.computed as { tax_kzt: number }).tax_kzt);
+}
 
 function fallbackReport(payload: Record<string, unknown>, lang: Lang): EsepReportT {
   const c = payload.computed as { income_kzt: number; tax_kzt: number; payments: number; new_passes?: number; renewals?: number; flags: string[] };
   const regime = payload.regime as { label: string; monthly_limit_kzt?: number | null };
   return {
     headline: L.headline[lang](c.income_kzt),
-    summary: `${L.label[lang]}. ${[c.payments, c.new_passes, c.renewals].filter((x) => x !== undefined).join(" / ")}`,
-    highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${r.plan}: ${formatKztText(r.income_kzt)}`),
-    tax: { base_kzt: c.income_kzt, tax_kzt: c.tax_kzt, regime_label: regime.label, explanation: L.taxExp[lang](c.tax_kzt) },
+    summary: `${L.label[lang]}. ${L.counts[lang](c.payments, c.new_passes, c.renewals)}`,
+    highlights: (payload.by_plan as { plan: string; income_kzt: number }[]).slice(0, 5).map((r) => `${incomeName(r.plan, lang)}: ${formatKztText(r.income_kzt)}`),
+    tax: { base_kzt: c.income_kzt, tax_kzt: c.tax_kzt, regime_label: regime.label, explanation: taxLine(payload, lang) },
     flags: c.flags.slice(0, 6).map((f) => ({ level: f === "testnet_valuation" || f === "stale_rate" ? "info" as const : "warn" as const, text: flagText(f, lang, regime.monthly_limit_kzt ?? null) })),
     next_steps: [],
     disclaimer: `${L.label[lang]}. ${L.disclaimer[lang]}`,

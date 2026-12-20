@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS receipts (
   historical INTEGER NOT NULL DEFAULT 0, -- 1 = paid before this database existed (receipts.ts first poll); never income
   pool TEXT,                             -- value pool zecd reports for the note ("ironwood"); NULL when it gave none
   transparent_in INTEGER,                -- transparent inputs of the tx: NULL not checked yet, -1 zecd could not tell, 0 none, n > 0 paid from a t-address
-                                         -- (pool and transparent_in are added to older databases by db.ts migrate())
+  renewal INTEGER,                       -- a pass payment once applied: 1 it renewed the pass (a "pass.renewed" event), 0 it did not; NULL otherwise
+                                         -- (pool, transparent_in and renewal are added to older databases by db.ts migrate())
   PRIMARY KEY (wallet, txid, vout)
 );
 CREATE INDEX IF NOT EXISTS receipts_pass ON receipts(pass_id);

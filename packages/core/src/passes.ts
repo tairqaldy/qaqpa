@@ -1,7 +1,7 @@
 // Passes: plans, checkout quotes, settling payments, and the pass lifecycle. Owner: W-PASS.
 // Spec: architecture.md §3, §4, §5 and tz.md F-PASS-*. Money rules are in architecture.md §5.
 import type { Ctx } from "./ports.ts";
-import type { PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
+import type { AdminPlanDTO, PassDTO, PassStatus, PaymentDTO, PlanDTO, QuoteDTO } from "./dto.ts";
 import { AppError, enqueue, links, logEvent, newToken, sha256 } from "./common.ts";
 import { all, kvGet, kvSet, nextAddressIndex, one, run, tx } from "./db.ts";
 import { almatyDate, iso, quoteZat, tiynToKzt, zatToTiyn, zatToZec, zecToZat } from "./money.ts";
@@ -46,6 +46,18 @@ export async function createPlan(ctx: Ctx, p: NewPlan): Promise<PlanDTO> {
 
 export function listPlans(ctx: Ctx): PlanDTO[] {
   return all<PlanRow>(ctx.db, "SELECT * FROM plans WHERE active = 1 ORDER BY id").map((r) => planDTO(ctx, r));
+}
+
+/**
+ * GET /api/admin/plans: the plans that sell (listPlans) with each one's members now, by the rule of the dashboard
+ * summary's activeMembers (ledger.ts summary) and Esep's active_members_end: passes that are active and not past
+ * expiry, or in grace. A paused plan (BOT-10) is not listed, so the sum can be below summary.activeMembers.
+ */
+export function listPlansAdmin(ctx: Ctx): AdminPlanDTO[] {
+  const counts = new Map(all<{ plan_id: number; n: number }>(ctx.db,
+    "SELECT plan_id, COUNT(*) AS n FROM passes WHERE (status = 'active' AND (expires_at IS NULL OR expires_at > ?)) OR status = 'grace' GROUP BY plan_id",
+    ctx.clock.now()).map((r) => [r.plan_id, r.n]));
+  return all<PlanRow>(ctx.db, "SELECT * FROM plans WHERE active = 1 ORDER BY id").map((r) => ({ ...planDTO(ctx, r), activeMembers: counts.get(r.id) ?? 0 }));
 }
 
 export function getPlan(ctx: Ctx, slug: string): PlanDTO | null {
@@ -465,6 +477,7 @@ function applyReceipt(ctx: Ctx, x: Prepared): void {
   if (isForgotten(pass)) {
     // Paid after "Delete my data": income of this pass for the books, but it opens nothing (nobody can use it).
     upd(null);
+    run(ctx.db, "UPDATE receipts SET renewal = 0 WHERE wallet = 'watch' AND txid = ? AND vout = ?", r.txid, r.vout);
     logEvent(ctx, { type: "pass.paid_after_forget", passId: pass.id });
     return;
   }
@@ -487,9 +500,13 @@ function applyReceipt(ctx: Ctx, x: Prepared): void {
   }
 
   const was = pass.status;
+  // receipts.renewal: whether this payment is one of the "pass.renewed" events below, so the ledger can mark the row
+  // (ledger.ts incomeItems) with the same count the summary and Esep give. 0: a first payment, a part or spare credit.
+  const renewed = granted > 0 && (was === "active" || was === "grace");
+  run(ctx.db, "UPDATE receipts SET renewal = ? WHERE wallet = 'watch' AND txid = ? AND vout = ?", renewed ? 1 : 0, r.txid, r.vout);
   if (granted > 0) {
     run(ctx.db, "UPDATE passes SET status = 'active', expires_at = ?, credit_tiyn = ?, reminders_sent = '', updated_at = ? WHERE id = ?", expires, credit, now, pass.id);
-    if (was === "active" || was === "grace") {
+    if (renewed) {
       logEvent(ctx, { type: "pass.renewed", passId: pass.id, data: { periods: granted } });
       enqueue(ctx, { kind: "pass_renewed", passId: pass.id });
     } else {

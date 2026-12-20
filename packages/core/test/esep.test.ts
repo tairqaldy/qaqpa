@@ -103,7 +103,51 @@ describe("esep report", () => {
     k.ai.answers.push("not json", "{}");
     const r = await runEsepReport(k.ctx, { ...P, lang: "ru" });
     expect(r.fallback).toBe(true);
-    expect(JSON.stringify(r.report)).toContain("AI explanation unavailable");
+    expect(JSON.stringify(r.report)).toContain("ИИ-пояснение недоступно");
+  });
+
+  // Each language its own: no English words left in a Russian or Kazakh fallback (the creator's plan title aside).
+  it("the fallback report is wholly in its language, and says no tax is computed for ledger only", async () => {
+    const want = {
+      en: { label: "AI explanation unavailable", counts: "Payments: 2 (new: 1, renewals: 1)." },
+      ru: { label: "ИИ-пояснение недоступно", counts: "Платежей: 2 (новых подписок: 1, продлений: 1)." },
+      kk: { label: "ЖИ түсіндірмесі қолжетімсіз", counts: "Төлем саны: 2 (жаңа: 1, ұзарту: 1)." },
+    };
+    for (const lang of ["en", "ru", "kk"] as const) {
+      for (const regime of ["self_employed", "general"] as const) {
+        const { k } = world();
+        seedDealWithRelease(k.ctx, { priceZat: 5_000_000, feeZat: 50_000 });
+        k.ai.answers.push("not json", "{}");
+        const r = await runEsepReport(k.ctx, { ...P, regime, lang });
+        expect(r.fallback).toBe(true);
+        const rep = r.report as any;
+        expect(rep.summary).toBe(`${want[lang].label}. ${want[lang].counts}`);
+        expect(rep.disclaimer.startsWith(`${want[lang].label}. `)).toBe(true);
+        expect(rep.highlights.some((h: string) => h.startsWith({ en: "Kepil fees: ", ru: "Комиссии Kepil: ", kk: "Kepil комиссиялары: " }[lang]))).toBe(true);
+        if (lang !== "en") {
+          const own = [rep.headline, rep.summary, rep.tax.explanation, rep.disclaimer, ...rep.highlights.filter((h: string) => !h.startsWith("Design club"))];
+          for (const t of own) expect(t.replace(/Kepil/g, ""), `${lang} ${regime}: ${t}`).not.toMatch(/[A-Za-z]/);
+        }
+        if (regime === "general") {
+          expect(rep.tax.explanation).toBe({ en: "Ledger only: no tax is computed for this regime.", ru: "Только учёт: налог по этому режиму не рассчитывается.", kk: "Тек есеп: бұл режимде салық есептелмейді." }[lang]);
+          expect(rep.tax.explanation).not.toMatch(/\d/);
+        } else {
+          expect(rep.tax.explanation).toContain(formatKztText((buildEsepPayload(k.ctx, { ...P, regime, lang }).computed as any).tax_kzt));
+        }
+      }
+    }
+  });
+
+  it("FakeOverpay writes no tax amount for ledger only, in every language", async () => {
+    for (const lang of ["ru", "en", "kk"] as const) {
+      const { k } = world();
+      k.ctx.ai = createFakeOverpay();
+      const r = await runEsepReport(k.ctx, { ...P, regime: "general", lang });
+      expect(r.fallback).toBe(false);
+      const exp = (r.report as any).tax.explanation as string;
+      expect(exp.startsWith({ en: "Ledger only: no tax is computed", ru: "Только учёт: налог", kk: "Тек есеп: бұл режимде" }[lang])).toBe(true);
+      expect(exp).not.toMatch(/\d|₸/);
+    }
   });
 
   // A month over the self-employed limit (1 297 500 ₸): what a judge sees in demo mode after uploading a big list.
@@ -142,7 +186,7 @@ describe("esep report", () => {
     expect(r.fallback).toBe(true);
     const rep = r.report as any;
     expect(rep.flags.map((f: any) => f.text)).toEqual([flagText("self_employed_limit_exceeded", "ru", 1_297_500), flagText("stale_rate", "ru"), flagText("testnet_valuation", "ru")]);
-    expect(rep.highlights).toEqual([`Other income: ${formatKztText(2_121_273.59)}`]);
+    expect(rep.highlights).toEqual([`Прочий доход: ${formatKztText(2_121_273.59)}`]);
   });
 
   it("formatKztText groups digits like the web and keeps tiyn only when there are any", () => {

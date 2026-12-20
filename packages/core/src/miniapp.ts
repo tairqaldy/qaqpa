@@ -12,7 +12,7 @@ import { links } from "./common.ts";
 import { all, one } from "./db.ts";
 import { almatyDate, iso, tiynToKzt, zatToZec } from "./money.ts";
 import { DEMO_TG_KEY, type TgWebAppUser } from "./tg-webapp.ts";
-import { FORGET_IN_FLIGHT_SEC, FORGOTTEN_PREFIX, listPlans } from "./passes.ts";
+import { FORGET_IN_FLIGHT_SEC, FORGOTTEN_PREFIX, listPlansAdmin } from "./passes.ts";
 import { dealsForTelegramUser, getDealDTO, type DealRow, type DealTerms } from "./deals.ts";
 import { ledgerRows, summary } from "./ledger.ts";
 
@@ -65,7 +65,7 @@ export interface TgCreatorDTO {
   activeMembers: number; newMembers: number; renewals: number;
   revenue: ZecAmount & KztAmount; dealFees: ZecAmount & KztAmount;      // from ledger.summary(ctx, month)
   recent: TgRecentPayment[];             // ledgerRows(month start, today) without deal_fee rows, newest first, ≤ 10
-  plans: (PlanDTO & { members: number })[];                             // listPlans + COUNT of active or grace passes per plan
+  plans: (PlanDTO & { members: number })[];                             // listPlansAdmin: members with access now (its activeMembers)
   dashboardUrl: string;                  // PUBLIC_BASE_URL + "/dashboard"
 }
 export type TgErrorCode = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "invalid" | "conflict" | "unavailable" | "too_large";
@@ -299,16 +299,14 @@ export function creatorView(ctx: Ctx): TgCreatorDTO {
       at: r.at, plan: r.plan, passNumber: r.passNumber, zec: r.zec, kzt: r.kzt,
       confirmations: r.confirmations, simulated: r.simulated, transparentFunded: r.transparentFunded,
     }));
-  const counts = new Map(all<{ plan_id: number; n: number }>(ctx.db,
-    "SELECT plan_id, COUNT(*) AS n FROM passes WHERE status IN ('active', 'grace') GROUP BY plan_id").map((r) => [r.plan_id, r.n]));
-  const ids = new Map(all<{ id: number; slug: string }>(ctx.db, "SELECT id, slug FROM plans WHERE active = 1").map((r) => [r.slug, r.id]));
   return {
     ...flags(ctx),
     month,
     activeMembers: s.activeMembers, newMembers: s.newMembers, renewals: s.renewals,
     revenue: s.revenue, dealFees: s.dealFees,
     recent,
-    plans: listPlans(ctx).map((p) => ({ ...p, members: counts.get(ids.get(p.slug) ?? -1) ?? 0 })),
+    // The count GET /api/admin/plans gives (active and not past expiry, or in grace), so the two never differ.
+    plans: listPlansAdmin(ctx).map(({ activeMembers, ...p }) => ({ ...p, members: activeMembers })),
     dashboardUrl: `${ctx.cfg.PUBLIC_BASE_URL}/dashboard`,
   };
 }

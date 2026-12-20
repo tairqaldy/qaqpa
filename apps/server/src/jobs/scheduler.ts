@@ -10,12 +10,31 @@ import { deliverOutbox } from "../bot/notifier.ts";
 
 type Job = { name: string; everySec: number; run: () => Promise<void> | void };
 
+/**
+ * Demo mode with in-memory wallets: one simulated chain. The escrow wallet mines a block per deals run (so payouts
+ * confirm), and the pass wallet's height, which GET /api/health shows ("block N" on the deal page, /status), follows it;
+ * with no escrow wallet the pass wallet mines its own. Only the height moves: the pass wallet's simulated payments count
+ * their confirmations by time (bumpSimulatedConfirmations), not by these blocks.
+ */
+function advanceDemoChain(ctx: Ctx, from: "passes" | "deals"): void {
+  if (!ctx.cfg.DEMO_MODE) return;
+  const watch = ctx.watch instanceof MemZecd ? ctx.watch : null;
+  const escrow = ctx.escrow instanceof MemZecd ? ctx.escrow : null;
+  if (from === "deals" && escrow) {
+    escrow.mine(1); // the in-memory chain grows, so payouts confirm
+    if (watch && watch !== escrow) watch.height = Math.max(watch.height, escrow.height);
+  } else if (from === "passes" && watch && !escrow) {
+    watch.height++;
+  }
+}
+
 export function jobList(ctx: Ctx): Job[] {
   const demo = ctx.cfg.DEMO_MODE;
   const poll = demo ? Math.min(ctx.cfg.POLL_INTERVAL_SEC, 3) : ctx.cfg.POLL_INTERVAL_SEC;
   const jobs: Job[] = [
     {
       name: "passes", everySec: poll, run: async () => {
+        advanceDemoChain(ctx, "passes");
         if (demo) bumpSimulatedConfirmations(ctx);
         await pollWallet(ctx, "watch");
         await settlePasses(ctx);
@@ -39,7 +58,7 @@ export function jobList(ctx: Ctx): Job[] {
     jobs.push(
       {
         name: "deals", everySec: poll, run: async () => {
-          if (demo && ctx.escrow instanceof MemZecd) ctx.escrow.mine(1); // the in-memory chain grows, so payouts confirm
+          advanceDemoChain(ctx, "deals");
           await pollWallet(ctx, "escrow");
           await settleDeals(ctx);
           await verifyDeals(ctx); // before deadlines: a transfer just before deliver_by must count, not be refunded

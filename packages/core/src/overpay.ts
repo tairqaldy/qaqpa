@@ -2,7 +2,7 @@
 import { Client, InsufficientCredits, SpendLimitReached } from "@overpay/sdk";
 import type { AiCompletion, OverpayPort } from "./ports.ts";
 import { AppError } from "./common.ts";
-import { flagText, formatKztText } from "./tax-kz.ts";
+import { flagText, formatKztText, incomeName, ledgerOnlyText } from "./tax-kz.ts";
 
 /** The inference listing from architecture.md §8.4. */
 export const AI_INFERENCE_LISTING = "7d695e95-6c9c-5a26-a685-57fec7f8bfad";
@@ -211,7 +211,7 @@ const T = {
   summary: {
     ru: (k: string, n: number, a: number, r: number) => `За период получено ${k}. Платежей: ${n}, из них новых подписок: ${a}, продлений: ${r}.`,
     en: (k: string, n: number, a: number, r: number) => `You received ${k} over the period (${n} payments: ${a} new, ${r} renewals).`,
-    kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} алынды (${n} төлем: ${a} жаңа, ${r} жаңарту).`,
+    kk: (k: string, n: number, a: number, r: number) => `Кезеңде ${k} алынды (${n} төлем: ${a} жаңа, ${r} ұзарту).`, // KK: proofread
   },
   // An uploaded list (reports.ts) has no pass data: no new members or renewals to count.
   summaryList: {
@@ -224,6 +224,8 @@ const T = {
     en: (t: string, l: string) => `Tax under "${l}": ${t}. This is a draft for your accountant.`,
     kk: (t: string, l: string) => `«${l}» режимі бойынша салық: ${t}. Бұл бухгалтерге арналған жоба.`,
   },
+  // Regime "general" (ledger only): no tax is computed, so no amount is written (tax-kz.ts ledgerOnlyText).
+  draft: { ru: "Это черновик для бухгалтера.", en: "This is a draft for your accountant.", kk: "Бұл бухгалтерге арналған жоба." },
   next: { ru: "Покажите отчёт бухгалтеру.", en: "Show this report to your accountant.", kk: "Есепті бухгалтерге көрсетіңіз." },
   disclaimer: { ru: "Черновик для бухгалтера, не налоговая консультация.", en: "Draft for your accountant, not tax advice.", kk: "Бухгалтерге арналған жоба, салық кеңесі емес." },
 };
@@ -245,8 +247,11 @@ function fakeEsepAnswer(user: string): string {
     summary: c.new_passes === undefined
       ? T.summaryList[lang](formatKztText(income), Number(c.payments ?? 0))
       : T.summary[lang](formatKztText(income), Number(c.payments ?? 0), Number(c.new_passes ?? 0), Number(c.renewals ?? 0)),
-    highlights: ((pl.by_plan ?? []) as any[]).slice(0, 5).map((r) => `${r.plan}: ${formatKztText(Number(r.income_kzt))}`),
-    tax: { base_kzt: income, tax_kzt: tax, regime_label: label, explanation: T.taxExp[lang](formatKztText(tax), label) },
+    highlights: ((pl.by_plan ?? []) as any[]).slice(0, 5).map((r) => `${incomeName(String(r.plan), lang)}: ${formatKztText(Number(r.income_kzt))}`),
+    tax: {
+      base_kzt: income, tax_kzt: tax, regime_label: label,
+      explanation: pl.regime?.id === "general" ? `${ledgerOnlyText(lang)} ${T.draft[lang]}` : T.taxExp[lang](formatKztText(tax), label),
+    },
     flags: flags.slice(0, 6),
     next_steps: [T.next[lang]],
     disclaimer: T.disclaimer[lang],

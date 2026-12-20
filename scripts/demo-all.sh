@@ -135,7 +135,8 @@ cat <<EOF
               $WEB_LOG
 
   In another terminal:
-    API_PORT=$API_PORT pnpm demo:deal      # a Kepil deal from payment to "released", with its page links
+    API_PORT=$API_PORT pnpm demo:deal                # a Kepil deal from payment to "released", with its page links
+    API_PORT=$API_PORT pnpm demo:deal service --open # open a deal and stop: drive it from its two pages' Demo controls
 
   Ctrl-C stops both servers.
 

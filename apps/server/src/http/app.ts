@@ -357,6 +357,7 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     const b = parse(z.object({ kind: z.string().max(32).optional(), price: ZecAmount.optional(), lang: z.enum(["en", "ru", "kk"]).optional() }), await body(c, true));
     return c.json(await openDemoDeal(ctx, b));
   });
+  // step "transfer" moves a channel sale to "verified" in this request (deals.ts simulateDeal); the deals job then releases it.
   app.post("/api/demo/deals/:token/simulate", async (c) => {
     const t = c.req.param("token");
     const b = parse(z.object({ step: z.enum(["payment", "transfer"]) }), await body(c));
@@ -389,7 +390,8 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     const month = c.req.query("month");
     return c.json(await reconcile(ctx, month !== undefined ? { month } : { from: c.req.query("from") ?? "", to: c.req.query("to") ?? "" }));
   });
-  app.get("/api/admin/plans", (c) => c.json(passes.listPlans(ctx)));
+  // Each selling plan with activeMembers: its passes that give access now (passes.ts listPlansAdmin).
+  app.get("/api/admin/plans", (c) => c.json(passes.listPlansAdmin(ctx)));
   app.post("/api/admin/plans", async (c) => {
     const b = parse(z.object({
       slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/, "lowercase letters, digits, dashes"),
@@ -410,7 +412,7 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
       periodSec: b.periodDays === null ? null : b.periodDays * 86400,
       graceSec: b.graceDays * 86400, maxPeriods: b.maxPeriods,
     });
-    return c.json(plan);
+    return c.json({ ...plan, activeMembers: 0 }); // the shape of a GET /api/admin/plans row: a new plan has no members
   });
   app.get("/api/admin/esep/payload", (c) => {
     const q = parse(EsepIn, { from: c.req.query("from"), to: c.req.query("to"), regime: c.req.query("regime"), lang: c.req.query("lang") });
@@ -432,6 +434,7 @@ export function createApp(ctx: Ctx, opts: { liveness?: () => Liveness } = {}): H
     });
   });
   // acceptedWithoutTelegram: the invite migration found that side accepted on the web without Telegram (db.ts).
+  // payout: { kind, status, txid, abandonable } from deal_payouts (deals.ts adminPayout; AdminPayoutDTO in dto.ts).
   const adminDeals = () => {
     const flagged = new Set(dealsAcceptedWithoutTelegram(ctx.db));
     const ai = dealAiCosts(ctx);

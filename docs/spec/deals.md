@@ -193,8 +193,9 @@ CREATE TABLE deal_payouts (
 | `GET /api/deals/:token` | either side | terms, role, status, timeline, payment link (`payTo`, buyer only), payout txid |
 | `POST /api/deals/:token/accept` · `/decline` | either side | accept terms (body has the payout or refund address) or decline |
 | `POST /api/deals/:token/delivered` · `/confirm` · `/dispute` | seller · buyer · buyer | service flow |
-| `GET /api/admin/deals` · `POST /api/admin/deals/:id/resolve` | operator | list; Release or Refund a dispute, `retry_payout` for a failed payout, or `abandon_payout` for a sent payout unmined after 3 hours |
-| `POST /api/demo/deals/:token/simulate` | DEMO_MODE | `{ step: "payment" \| "transfer" }` |
+| `GET /api/admin/deals` · `POST /api/admin/deals/:id/resolve` | operator | list, each deal with its `payout` (`kind`, `status` none · pending · sending · sent · confirmed · failed, `txid`, `abandonable`; [api-contract.md §2](api-contract.md)); Release or Refund a dispute, `retry_payout` for a failed payout, or `abandon_payout` for a sent payout unmined after 3 hours |
+| `POST /api/demo/deals` | DEMO_MODE | opens a demo deal both sides have accepted: `{ kind?: "tg_channel" \| "service", price?, lang?: "en" \| "ru" \| "kk" }` → both tokens and links (`?lang=` when set). `pnpm demo:deal` walks it to the end; `pnpm demo:deal service --open` opens it and stops; `DEMO_LANG=ru` sets `lang` |
+| `POST /api/demo/deals/:token/simulate` | DEMO_MODE | `{ step: "payment" \| "transfer" }`. *As built:* `transfer` checks the owner in the same request, so the answer is already `verified`; a deals job sends the release once the deposit has 3 confirmations (about 15 s after the simulated payment) |
 
 **Pages** (Amina): `/d/[token]`: one page, two roles. `/dashboard/deals`: the operator's list, fees and disputes.
 

@@ -43,6 +43,9 @@ function migrate(db: Db): void {
   addReceiptColumn("pool", "TEXT");
   // Transparent inputs of the paying transaction (receipts.ts checkTransparentInputs); NULL = not checked yet.
   addReceiptColumn("transparent_in", "INTEGER");
+  // Whether an applied pass payment renewed its pass (passes.ts applyReceipt); rows from before it stay NULL and the
+  // ledger estimates them (ledger.ts incomeItems).
+  addReceiptColumn("renewal", "INTEGER");
   migrateDealInvites(db);
   migrateReports(db);
   installTag(db);
