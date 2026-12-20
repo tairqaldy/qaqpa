@@ -26,7 +26,7 @@ export function Stepper({
 }) {
   const t = useT(common);
   return (
-    <ol className={cn("grid gap-2", className)} style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+    <ol className={cn("@container grid gap-2", className)} style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
       {steps.map((label, i) => {
         const finished = i < current || (done && i === current);
         const live = i === current && !done;
@@ -42,9 +42,18 @@ export function Stepper({
             <span className={cn("relative h-1 overflow-hidden rounded-full", finished ? (gold ? "bg-gold" : "bg-ink-2") : "bg-stroke-strong/60")}>
               {live && <span className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-ink animate-[q-blink_1.4s_var(--ease-out-q)_3]" />}
             </span>
-            <span className="flex min-w-0 items-start gap-1">
-              {finished && <Check className="mt-px size-3 shrink-0" strokeWidth={2.5} aria-hidden />}
-              <span className="min-w-0">
+            {/* A word longer than its column (RU "Подтверждено" in a quarter of a 390 px screen) breaks inside the
+                column, hyphenated where the browser knows the page's language, instead of running into the next step.
+                Under 336 px of stepper (phones up to 368 px wide, so 320 and 360) the check gets a row of its own above
+                every label, so a one-word label has the whole column (KK "Расталды" and "Жазылуда" no longer split
+                before their last letter). */}
+            <span className="flex min-w-0 items-start gap-1 @max-[21rem]:flex-col @max-[21rem]:gap-1.5">
+              {finished ? (
+                <Check className="mt-px size-3 shrink-0" strokeWidth={2.5} aria-hidden />
+              ) : (
+                <span aria-hidden className="hidden size-3 shrink-0 @max-[21rem]:block" />
+              )}
+              <span className="min-w-0 max-w-full hyphens-auto [overflow-wrap:anywhere]">
                 {label}
                 {finished && <span className="sr-only">, {t("step.done")}</span>}
               </span>

@@ -41,10 +41,23 @@ export function PageSkeleton({ variant = "pay", className }: { variant?: "pay" |
 }
 
 /** Shown when a token link doesn't resolve or the API is down. Title in h1, a plain sentence, one action. */
-export function ErrorCard({ title, body, action, className }: { title: string; body: string; action?: React.ReactNode; className?: string }) {
+export function ErrorCard({
+  title,
+  body,
+  action,
+  className,
+  headingAs: H = "h1",
+}: {
+  title: string;
+  body: string;
+  action?: React.ReactNode;
+  className?: string;
+  /** The title's element: h1 on a page of its own (the default), lower where the card is a sample inside a page. */
+  headingAs?: "h1" | "h2" | "h3";
+}) {
   return (
     <div className={cn("mx-auto grid w-full max-w-pay justify-items-center gap-3 px-gutter pt-16 text-center [--gutter:1rem]", className)}>
-      <h1 className="text-h1">{title}</h1>
+      <H className="text-h1">{title}</H>
       <p className="max-w-[44ch] text-body text-ink-2">{body}</p>
       {action && <div className="pt-2">{action}</div>}
     </div>

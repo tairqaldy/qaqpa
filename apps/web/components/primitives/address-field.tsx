@@ -2,24 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { addressGroups } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { payKit } from "@/lib/i18n/flow/pay-kit";
 import { cn } from "@/lib/utils";
 
 const COPIED_MS = 1200;
-
-/**
- * "utest1xkzf8m…" → ["utest1", "xkzf", "8m…"]: the network prefix (a Bech32 HRP and its "1": utest1, u1, zs1,
- * ztestsapling1) as one group, so it reads as the wallet shows it, then 4-character groups. For reading only.
- * Bech32 data never holds a "1", so the first "1" after lowercase letters is the separator. A value without such a
- * prefix is plain groups of 4.
- */
-export function groups(value: string, size = 4): string[] {
-  const prefix = /^[a-z]{1,20}1/.exec(value)?.[0] ?? "";
-  const out: string[] = prefix ? [prefix] : [];
-  for (let i = prefix.length; i < value.length; i += size) out.push(value.slice(i, i + size));
-  return out;
-}
 
 /** "Address" → "address" for "Copy address"; leaves acronyms ("QR …") alone. */
 function lowerFirst(s: string): string {
@@ -98,7 +86,7 @@ export function AddressField({
           style={{ lineHeight: 1.6 }}
           data-slot="address-value"
         >
-          {groups(raw).map((g, i) => (
+          {addressGroups(raw).map((g, i) => (
             <span key={i}>{g}</span>
           ))}
         </div>

@@ -54,6 +54,11 @@ export const content = defineDict({
         ogTitle: "Qaqpa status",
         description: "Live status of this Qaqpa server: network, block height, wallet checks and demo mode. Refreshes every 15 seconds.",
       },
+      start: {
+        title: "Your first shielded payment",
+        ogTitle: "Your first shielded payment · Qaqpa",
+        description: "Your first shielded Zcash payment in about 15 minutes: a testnet wallet, free test coins and one real payment you can watch land. No account.",
+      },
     },
     how: {
       label: "How it works",
@@ -243,7 +248,8 @@ export const content = defineDict({
       demo: "This demo server already has its creator. To sell your own channel, run your own server with the deploy guide.",
       tryIt: "Try it as a subscriber",
       signIn: "Creator sign-in",
-      signInNote: "Needs the admin token of this server.",
+      signInNote: "Sign-in needs this server's admin token. The sample needs none.",
+      sample: "Look around with sample data",
       get: {
         title: "What you get",
         passes: { title: "Passes", body: "Each subscriber gets their own address, so payments match without memos. The bot approves the join request at 1 confirmation." },
@@ -268,9 +274,9 @@ export const content = defineDict({
         lead: "The numbers in the code, nothing hidden. On testnet the coin is called TAZ.",
         rows: {
           passes: { what: "Passes", value: "No Qaqpa fee", note: "The whole payment goes to your wallet. The subscriber's wallet pays the network fee." },
-          kepil: { what: "Kepil deals", value: "1% of the price", note: "At least 0.0001 ZEC. The seller gets the price minus the fee." },
+          kepil: { what: "Kepil deals", value: "1% of the price", note: "At least 0.0001 {unit}. The seller gets the price minus the fee." },
           esep: { what: "Esep", value: "At most 10 US cents a report", note: "Up to 2 AI calls of at most 5 cents each, paid in Overpay credit by whoever runs the server." },
-          caps: { what: "Kepil limits", value: "1 ZEC per deal", note: "And 3 ZEC across open deals, by default. Testnet only." },
+          caps: { what: "Kepil limits", value: "1 {unit} per deal", note: "And 3 {unit} across open deals, by default. Testnet only." },
         },
       },
       calc: {
@@ -306,7 +312,7 @@ export const content = defineDict({
       },
       kepil: {
         title: "Kepil is custodial",
-        body: "While a deal is open, the operator's escrow wallet holds the buyer's money. The operator decides disputes and could spend what the escrow holds. The server refuses to run Kepil on mainnet, and each deal has a cap: 1 ZEC per deal and 3 ZEC across open deals by default.",
+        body: "While a deal is open, the operator's escrow wallet holds the buyer's money. The operator decides disputes and could spend what the escrow holds. The server refuses to run Kepil on mainnet, and each deal has a cap: 1 TAZ per deal and 3 TAZ across open deals by default.",
       },
       law: {
         title: "Crypto payments in Kazakhstan",
@@ -362,6 +368,7 @@ export const content = defineDict({
         off: "Off",
         on: "On",
         unknown: "Unknown",
+        simulated: "Simulated",
       },
       rows: {
         network: { name: "Network", help: "Which Zcash network this server uses. On testnet, coins have no value." },
@@ -369,7 +376,7 @@ export const content = defineDict({
         zecd: { name: "Pass wallet", help: "The watch-only wallet (zecd) that sees payments to the creator. If it stops, the money still arrives on the chain, and the server finds it when the wallet is back." },
         escrow: { name: "Kepil escrow wallet", help: "The wallet that holds deal money. Off means Kepil is not enabled on this server." },
         overpay: { name: "AI (Overpay)", help: "Used for Esep reports and deal drafts. Passes and payments work without it." },
-        demo: { name: "Demo mode", help: "On means payments are simulated. Off means real testnet payments." },
+        demo: { name: "Demo mode", help: "On means payments are simulated, and the parts marked Simulated above are in-memory stand-ins. Off means real testnet payments." },
       },
       pace: {
         title: "Block pace",
@@ -379,6 +386,7 @@ export const content = defineDict({
         waiting: "Watching for new blocks since you opened this page. It takes two new blocks to measure the pace.",
         seen: "{n} {blocks} since you opened this page.",
         height: "Block height {h}",
+        simulated: "Demo mode: this chain is simulated (a block every few seconds), so its pace says nothing about Zcash.",
         blocks: { one: "new block", few: "new blocks", many: "new blocks", other: "new blocks" },
       },
       note: "This public check is cached for 15 seconds and never shows balances.",
@@ -435,6 +443,11 @@ export const content = defineDict({
         title: "Статус",
         ogTitle: "Статус Qaqpa",
         description: "Статус этого сервера Qaqpa сейчас: сеть, высота блока, проверки кошельков и демо-режим. Обновляется каждые 15 секунд.",
+      },
+      start: {
+        title: "Ваш первый экранированный платёж",
+        ogTitle: "Ваш первый экранированный платёж · Qaqpa",
+        description: "Первый экранированный платёж в Zcash примерно за 15 минут: кошелёк тестовой сети, бесплатные тестовые монеты и один настоящий платёж, который приходит у вас на глазах. Без регистрации.",
       },
     },
     how: {
@@ -622,7 +635,8 @@ export const content = defineDict({
       demo: "У этого демо-сервера автор уже есть. Чтобы продавать свой канал, запустите свой сервер по инструкции.",
       tryIt: "Попробовать как подписчик",
       signIn: "Вход для автора",
-      signInNote: "Нужен админ-токен этого сервера.",
+      signInNote: "Для входа нужен админ-токен этого сервера. Для примера он не нужен.",
+      sample: "Посмотреть на примере",
       get: {
         title: "Что вы получаете",
         passes: { title: "Пропуска", body: "У каждого подписчика свой адрес, поэтому платежи сопоставляются без мемо. Бот одобряет заявку при 1 подтверждении." },
@@ -647,9 +661,9 @@ export const content = defineDict({
         lead: "Цифры из кода, ничего скрытого. В тестовой сети монета называется TAZ.",
         rows: {
           passes: { what: "Пропуска", value: "Без комиссии Qaqpa", note: "Весь платёж приходит в ваш кошелёк. Комиссию сети платит кошелёк подписчика." },
-          kepil: { what: "Сделки Kepil", value: "1% от цены", note: "Минимум 0,0001 ZEC. Продавец получает цену минус комиссию." },
+          kepil: { what: "Сделки Kepil", value: "1% от цены", note: "Минимум 0.0001 {unit}. Продавец получает цену минус комиссию." },
           esep: { what: "Esep", value: "Не больше 10 центов за отчёт", note: "До 2 вызовов ИИ, каждый не дороже 5 центов. Оплачивается кредитом Overpay того, кто запускает сервер." },
-          caps: { what: "Лимиты Kepil", value: "1 ZEC на сделку", note: "И 3 ZEC на все открытые сделки, по умолчанию. Только тестовая сеть." },
+          caps: { what: "Лимиты Kepil", value: "1 {unit} на сделку", note: "И 3 {unit} на все открытые сделки, по умолчанию. Только тестовая сеть." },
         },
       },
       calc: {
@@ -684,7 +698,7 @@ export const content = defineDict({
       },
       kepil: {
         title: "Kepil кастодиальный",
-        body: "Пока сделка открыта, деньги покупателя лежат на эскроу-кошельке оператора. Оператор решает споры и технически может потратить то, что лежит на эскроу. Сервер не запускает Kepil в основной сети, и у сделок есть лимит: по умолчанию 1 ZEC на сделку и 3 ZEC на все открытые.",
+        body: "Пока сделка открыта, деньги покупателя лежат на эскроу-кошельке оператора. Оператор решает споры и технически может потратить то, что лежит на эскроу. Сервер не запускает Kepil в основной сети, и у сделок есть лимит: по умолчанию 1 TAZ на сделку и 3 TAZ на все открытые.",
       },
       law: {
         title: "Криптоплатежи в Казахстане",
@@ -740,6 +754,7 @@ export const content = defineDict({
         off: "Выключен",
         on: "Включён",
         unknown: "Неизвестно",
+        simulated: "Имитация",
       },
       rows: {
         network: { name: "Сеть", help: "Какую сеть Zcash использует сервер. В тестовой сети монеты ничего не стоят." },
@@ -747,7 +762,7 @@ export const content = defineDict({
         zecd: { name: "Кошелёк пропусков", help: "Кошелёк только для просмотра (zecd), который видит платежи автору. Если он остановится, деньги всё равно придут в блокчейн, и сервер найдёт их, когда кошелёк вернётся." },
         escrow: { name: "Эскроу-кошелёк Kepil", help: "Кошелёк, который держит деньги сделок. «Выключен» значит, что Kepil на этом сервере не включён." },
         overpay: { name: "ИИ (Overpay)", help: "Нужен для отчётов Esep и черновиков сделок. Пропуска и платежи работают без него." },
-        demo: { name: "Демо-режим", help: "«Включён» значит, что платежи имитируются. «Выключен» значит настоящие платежи в тестовой сети." },
+        demo: { name: "Демо-режим", help: "«Включён» значит, что платежи имитируются, а части с пометкой «Имитация» выше работают в памяти. «Выключен» значит настоящие платежи в тестовой сети." },
       },
       pace: {
         title: "Темп блоков",
@@ -756,6 +771,7 @@ export const content = defineDict({
         waiting: "Следим за новыми блоками с момента открытия страницы. Чтобы измерить темп, нужны два новых блока.",
         seen: "{n} {blocks} с момента открытия страницы.",
         height: "Высота блока {h}",
+        simulated: "Демо-режим: эта цепочка имитируется (блок каждые несколько секунд), поэтому её темп ничего не говорит о Zcash.",
         blocks: { one: "новый блок", few: "новых блока", many: "новых блоков", other: "новых блока" },
       },
       note: "Эта публичная проверка кешируется на 15 секунд и никогда не показывает балансы.",
@@ -813,6 +829,12 @@ export const content = defineDict({
         title: "Күйі",
         ogTitle: "Qaqpa күйі",
         description: "Осы Qaqpa серверінің қазіргі күйі: желі, блок биіктігі, әмиян тексерулері және демо режимі. Әр 15 секунд сайын жаңарады.",
+      },
+      // KK: proofread
+      start: {
+        title: "Алғашқы экрандалған төлеміңіз",
+        ogTitle: "Алғашқы экрандалған төлеміңіз · Qaqpa",
+        description: "Zcash-тегі алғашқы экрандалған төлеміңіз шамамен 15 минутта: тест желісінің әмияны, тегін тестілік монеталар және келіп түскенін көре алатын бір нақты төлем. Тіркелусіз.",
       },
     },
     how: {
@@ -896,6 +918,10 @@ export const content = defineDict({
       title: "Арнаңыз, төлем қорғалған ZEC-пен",
       tryIt: "Жазылушы ретінде көру",
       signIn: "Автор кіруі",
+      // KK: proofread
+      sample: "Үлгі деректермен қарау",
+      // KK: proofread
+      signInNote: "Кіру үшін осы сервердің админ-токені керек. Үлгіге ол керек емес.",
       get: {
         title: "Не аласыз",
         passes: { title: "Рұқсаттар" },
@@ -919,7 +945,7 @@ export const content = defineDict({
           passes: { what: "Рұқсаттар", value: "Qaqpa комиссиясы жоқ" },
           kepil: { what: "Kepil мәмілелері", value: "Бағаның 1%" },
           esep: { what: "Esep", value: "Есепке 10 центтен аспайды" },
-          caps: { what: "Kepil шектеулері", value: "Мәмілеге 1 ZEC" },
+          caps: { what: "Kepil шектеулері", value: "Мәмілеге 1 {unit}" },
         },
       },
       calc: {
@@ -954,12 +980,17 @@ export const content = defineDict({
     status: {
       label: "Күйі",
       title: "Қазіргі күйі",
+      lead: "Бұл сервер өзі туралы дәл қазір не хабарлайды. Бет әр 15 секунд сайын қайта сұрайды.", // KK: proofread
       overall: {
         checking: "Тексерілуде…",
         ok: "Бәрі жұмыс істеп тұр",
         degraded: "Кейбір тексерулер өтпеді",
         down: "Серверге қосылу мүмкін емес",
       },
+      // KK: proofread (downBody, checked, next)
+      downBody: "Бет 15 секундтан кейін қайта тексереді. Сервер қолжетімсіз болса да, төлемдер блокчейнге бәрібір түседі.",
+      checked: "Тексерілген уақыты: {time}",
+      next: "Келесі тексеру: {s} с",
       refresh: "Қазір тексеру",
       value: {
         testnet: "Тест желісі",
@@ -969,16 +1000,29 @@ export const content = defineDict({
         off: "Өшірулі",
         on: "Қосулы",
         unknown: "Белгісіз",
+        simulated: "Симуляция", // KK: proofread
       },
+      // KK: proofread (every help line)
       rows: {
-        network: { name: "Желі" },
-        height: { name: "Блок биіктігі" },
-        zecd: { name: "Рұқсаттар әмияны" },
-        escrow: { name: "Kepil эскроу әмияны" },
-        overpay: { name: "ЖИ (Overpay)" },
-        demo: { name: "Демо режимі" },
+        network: { name: "Желі", help: "Сервер қай Zcash желісін қолданады. Тест желісінде монеталардың құны жоқ." },
+        height: { name: "Блок биіктігі", help: "Рұқсаттар әмияны көрген соңғы блок. Тест желісінде жаңа блок шамамен 20–30 секунд сайын келеді, қарқыны өзгеріп тұрады." },
+        zecd: { name: "Рұқсаттар әмияны", help: "Авторға келген төлемдерді көретін, тек қарауға арналған әмиян (zecd). Ол тоқтаса да, ақша блокчейнге бәрібір түседі, ал әмиян қайта қосылғанда сервер оны табады." },
+        escrow: { name: "Kepil эскроу әмияны", help: "Мәміле ақшасын ұстайтын әмиян. «Өшірулі» болса, бұл серверде Kepil қосылмаған." },
+        overpay: { name: "ЖИ (Overpay)", help: "Esep есептері мен мәміле жобаларына керек. Рұқсаттар мен төлемдер онсыз да жұмыс істейді." },
+        demo: { name: "Демо режимі", help: "«Қосулы» болса, төлемдер симуляцияланады, ал жоғарыда «Симуляция» деп белгіленген бөліктер жадта жұмыс істейді. «Өшірулі» болса, төлемдер тест желісінде шын жүреді." },
       },
-      pace: { title: "Блок қарқыны", value: "~{s}\u00a0с", height: "Блок биіктігі {h}" },
+      // KK: proofread (per, waiting, seen, blocks, simulated, note)
+      pace: {
+        title: "Блок қарқыны",
+        per: "Блоктар арасы, осы қойындыда өлшенді",
+        value: "~{s}\u00a0с",
+        waiting: "Бетті ашқаннан бері жаңа блоктарды бақылап отырмыз. Қарқынды өлшеу үшін екі жаңа блок керек.",
+        seen: "Бетті ашқаннан бері {n} {blocks}.",
+        height: "Блок биіктігі {h}",
+        blocks: { one: "жаңа блок", few: "жаңа блок", many: "жаңа блок", other: "жаңа блок" },
+        simulated: "Демо режимі: бұл тізбек симуляцияланған (бірнеше секунд сайын бір блок), сондықтан оның қарқыны Zcash туралы ештеңе айтпайды.",
+      },
+      note: "Бұл ашық тексеру 15 секундқа кэштеледі және балансты ешқашан көрсетпейді.",
     },
     notFound: {
       title: "Бұл қақпа жабық.",

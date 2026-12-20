@@ -62,7 +62,9 @@ export function StatusBoard() {
     try {
       const h = await api.getHealth();
       const at = Date.now();
-      const height = h.zecd?.height;
+      // A simulated chain (MemZecd under pnpm demo:all) gains a block on every demo poll, so its pace says nothing
+      // about Zcash: it is not tracked.
+      const height = h.zecd?.simulated ? undefined : h.zecd?.height;
       if (typeof height === "number") {
         const tr = track.current;
         if (!tr) track.current = { h0: height, t0: at };
@@ -120,8 +122,13 @@ export function StatusBoard() {
 
   const h = failed ? null : health;
   const unknown: Value = { text: t("status.value.unknown"), tone: "neutral", icon: <CircleDashed aria-hidden /> };
+  const simulated: Value = { text: t("status.value.simulated"), tone: "neutral", icon: <CircleDashed aria-hidden /> };
+  // A part that is an in-memory stand-in (MemZecd, FakeOverpay) and answers says "Simulated", not "Working"; a
+  // failing one still fails. Per part, not the demo flag: demo mode can run with a real zecd or a real Overpay.
+  const real = (part: { ok: boolean; simulated?: boolean } | null | undefined): Value => (part?.ok && part.simulated ? simulated : ok(part?.ok));
+  const chainSim = h?.zecd?.simulated === true;
   const height = h?.zecd?.height;
-  const heightText = typeof height === "number" ? new Intl.NumberFormat(locale).format(height) : null;
+  const heightText = typeof height === "number" && !chainSim ? new Intl.NumberFormat(locale).format(height) : null;
   // null while the first check runs (skeleton); "Unknown" once the server can't be reached.
   const known = (v: (x: PublicHealthDTO) => Value): Value | null => (h ? v(h) : failed ? unknown : null);
   const rows: {
@@ -130,10 +137,10 @@ export function StatusBoard() {
     big?: string;
   }[] = [
     { key: "network", value: known((x) => plain(x.network === "mainnet" ? t("status.value.mainnet") : t("status.value.testnet"))) },
-    { key: "height", value: heightText ? null : known(() => unknown), big: heightText ?? undefined },
-    { key: "zecd", value: known((x) => ok(x.zecd?.ok)) },
-    { key: "escrow", value: known((x) => (x.escrow ? ok(x.escrow.ok) : off)) },
-    { key: "overpay", value: known((x) => ok(x.overpay?.ok)) },
+    { key: "height", value: chainSim ? simulated : heightText ? null : known(() => unknown), big: heightText ?? undefined },
+    { key: "zecd", value: known((x) => real(x.zecd)) },
+    { key: "escrow", value: known((x) => (x.escrow ? real(x.escrow) : off)) },
+    { key: "overpay", value: known((x) => real(x.overpay)) },
     { key: "demo", value: known((x) => plain(x.demo ? t("status.value.on") : t("status.value.off"))) },
   ];
 
@@ -217,7 +224,11 @@ export function StatusBoard() {
               <p className="text-small">{t("status.pace.per")}</p>
             </div>
             <p className="text-body text-ink-2 tabular-nums">
-              {blocks.n === 0 ? t("status.pace.waiting") : t("status.pace.seen", { n: blocks.n, blocks: blockWord(blocks.n) })}
+              {chainSim
+                ? t("status.pace.simulated")
+                : blocks.n === 0
+                  ? t("status.pace.waiting")
+                  : t("status.pace.seen", { n: blocks.n, blocks: blockWord(blocks.n) })}
             </p>
             {heightText && <p className="text-small tabular-nums">{t("status.pace.height", { h: heightText })}</p>}
           </section>

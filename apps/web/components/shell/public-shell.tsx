@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu } from "lucide-react";
@@ -26,9 +26,8 @@ export const PUBLIC_NAV = [
 ] as const;
 
 /**
- * Shell words that lib/i18n/common.ts (read-only for the flow build) does not have yet. `tagline` replaces
- * common's footer.tagline, whose "safe deals" read as a promise for a custodial, unaudited escrow; `notices` names
- * the banners' region, so the testnet line sits inside a landmark (axe "region").
+ * Shell words that lib/i18n/common.ts does not have. `notices` names the banners' region, so the testnet line sits
+ * inside a landmark (axe "region").
  */
 const shell = defineDict({
   en: {
@@ -36,21 +35,18 @@ const shell = defineDict({
     newTab: "opens in a new tab",
     esep: "Esep",
     notices: "Network notices",
-    tagline: "Shielded payments for private Telegram channels, custodial escrow deals and a tenge tax draft.",
   },
   ru: {
     status: "Статус",
     newTab: "откроется в новой вкладке",
     esep: "Esep",
     notices: "Уведомления о сети",
-    tagline: "Экранированные платежи для закрытых Telegram-каналов, сделки через кастодиальный эскроу и черновик налога в тенге.",
   },
   kk: {
     status: "Күйі",
     newTab: "жаңа қойындыда ашылады",
     esep: "Esep",
     notices: "Желі туралы хабарламалар",
-    tagline: "Жабық Telegram арналарына экрандалған төлемдер, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы.",
   },
 });
 
@@ -75,6 +71,41 @@ function GithubLink({ className }: { className?: string }) {
       <span className="sr-only"> ({ts("newTab")})</span>
     </a>
   );
+}
+
+/**
+ * The path the shell last showed, across shell instances (each page renders its own PublicShell). null until the
+ * first page has mounted: a first load leaves focus where the browser puts it, so the skip link stays the first stop.
+ */
+let shownPath: string | null = null;
+/** The path a client navigation last arrived at (never the first load's). */
+let navigatedPath: string | null = null;
+
+/**
+ * After a client navigation, focus the new page's <main>. Next keeps the previous route mounted but hidden (React
+ * Activity), so without this the keyboard's starting point stayed in the hidden copy: focus sat on <body> and the
+ * first Tab went nowhere. Runs when the path changes, not on the first load. Leaves focus alone if something visible
+ * already has it. When the same path mounts again (a loading.tsx skeleton's shell handing over to the page's), React
+ * removed the skeleton's <main> and focus fell to <body>: take it back, but only after a client navigation.
+ */
+function useFocusMainOnNavigation(main: React.RefObject<HTMLElement | null>) {
+  const path = usePathname();
+  useEffect(() => {
+    if (shownPath === null || shownPath === path) {
+      shownPath = path;
+      const el = main.current;
+      const active = document.activeElement;
+      if (el && navigatedPath === path && (!active || active === document.body)) el.focus({ preventScroll: true });
+      return;
+    }
+    shownPath = path;
+    navigatedPath = path;
+    const el = main.current;
+    const active = document.activeElement as HTMLElement | null;
+    const kept = active && active !== document.body && !el?.contains(active) && active.checkVisibility?.() !== false;
+    if (!el || kept || el.contains(active)) return;
+    el.focus({ preventScroll: true });
+  }, [path, main]);
 }
 
 /** Content widths (contract): pay 560, read 680, landing 1200. `narrow` and `wide` are older names. */
@@ -171,6 +202,17 @@ export function PublicShell({
   const navItems = useNavItems();
   const net = useNetwork();
   const [open, setOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  // A link in the menu sheet closes it and navigates: once the path has changed, the sheet must not hand focus back to
+  // its trigger, which now sits in the hidden previous page; the new page's <main> takes it (useFocusMainOnNavigation).
+  // A link to the page already open changes nothing, so focus goes back to the trigger as usual. Holds the path at
+  // the click.
+  const navFrom = useRef<string | null>(null);
+  const navigate = () => {
+    navFrom.current = window.location.pathname;
+    setOpen(false);
+  };
+  useFocusMainOnNavigation(mainRef);
   const pay = width === "pay" || width === "narrow";
   const showNav = nav ?? !pay;
   const w = WIDTH[width];
@@ -191,9 +233,12 @@ export function PublicShell({
         >
           <FlagBanners testnet={flags?.testnet} demo={flags?.demo} />
         </div>
+        {/* Dark theme: a scrim of the page colour under the glass, so bright content scrolling beneath (the hero coin,
+            a white button) can't turn the bar light grey and wash out the white wordmark and menu icon. The light
+            theme keeps its own glass. */}
         <header
           style={{ viewTransitionName: "site-header" }}
-          className="glass-strong no-print sticky top-safe z-40 rounded-none border-x-0 border-t-0 shadow-(--glass-rim)"
+          className="glass-strong no-print sticky top-safe z-40 rounded-none border-x-0 border-t-0 bg-[color-mix(in_oklab,var(--bg)_72%,transparent)] shadow-(--glass-rim) light:bg-glass-strong"
         >
           {/* With the nav shown the bar is landing-wide whatever the page's width: at 680 (read) the logo and the
               links did not fit side by side. Pay pages hide the nav and keep the bar on their own column. */}
@@ -216,13 +261,20 @@ export function PublicShell({
                       <Menu aria-hidden />
                     </Button>
                   </SheetTrigger>
-                  <SheetContent side="right" className="flex w-[86%] max-w-sm flex-col gap-6 p-5">
+                  <SheetContent
+                    side="right"
+                    className="flex w-[86%] max-w-sm flex-col gap-6 p-5"
+                    onCloseAutoFocus={(e) => {
+                      if (navFrom.current !== null && navFrom.current !== window.location.pathname) e.preventDefault();
+                      navFrom.current = null;
+                    }}
+                  >
                     <SheetTitle className="sr-only">{t("nav.menu")}</SheetTitle>
                     {/* SheetContent's pt-safe wins over any pt-* passed in (it sorts later in the CSS), so the 24 px
                         above the logo is a margin; it sat flush with the sheet's top edge. */}
-                    <HomeLogo className="mt-6" onClick={() => setOpen(false)} />
+                    <HomeLogo className="mt-6" onClick={navigate} />
                     <nav aria-label={t("nav.main")}>
-                      <NavLinks vertical onNavigate={() => setOpen(false)} />
+                      <NavLinks vertical onNavigate={navigate} />
                     </nav>
                     <div className="mt-auto flex items-center justify-between gap-3">
                       <LangSwitch />
@@ -236,6 +288,7 @@ export function PublicShell({
         </header>
 
         <main
+          ref={mainRef}
           id="main"
           tabIndex={-1}
           className={cn(
@@ -272,7 +325,7 @@ export function PublicShell({
               <div className="mx-auto grid w-full max-w-landing gap-10 px-gutter py-12 max-md:grid-cols-2 max-md:gap-x-6 md:grid-cols-[1.4fr_1fr_1fr]">
                 <div className="grid content-start gap-3 max-md:col-span-2 max-md:gap-4">
                   <HomeLogo className="justify-self-start max-md:-mx-2 max-md:-my-[calc((44px-26px)/2)] max-md:min-h-11 max-md:px-2" />
-                  <p className="max-w-[36ch] text-small">{ts("tagline")}</p>
+                  <p className="max-w-[36ch] text-small">{t("footer.tagline")}</p>
                 </div>
                 <div className="grid content-start gap-3 max-md:gap-4">
                   <p className="text-label">{t("footer.product")}</p>
@@ -302,15 +355,14 @@ export function PublicShell({
                         {t("footer.styleguide")}
                       </Link>
                     </li>
-                    {/* The creator dashboard is reachable only on a tailnet device or a demo server: the public
-                        edge (infra/homeserver/Caddyfile) answers 404 for /dashboard*, so the link shows in demo only. */}
-                    {demo && (
-                      <li>
-                        <Link href="/dashboard" transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
-                          {t("nav.dashboard")}
-                        </Link>
-                      </li>
-                    )}
+                    {/* The creator dashboard. A demo server signs in with the token `pnpm demo:all` prints; anywhere
+                        else the link opens it on sample data (?sample=1: fixtures in the browser, no admin token, no
+                        /api/admin request), so a reader without the token still sees it. */}
+                    <li>
+                      <Link href={demo ? "/dashboard" : "/dashboard?sample=1"} transitionTypes={NAV_FORWARD} className="rounded-chip text-ink-2 hover:text-ink max-md:-mx-2 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2">
+                        {t("nav.dashboard")}
+                      </Link>
+                    </li>
                   </ul>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-stroke pt-6 text-small max-md:col-span-2 md:col-span-3">

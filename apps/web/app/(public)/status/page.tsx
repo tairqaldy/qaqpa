@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
+import { contentMetadata } from "@/components/content/metadata";
 import { StatusBoard } from "@/components/content/status-board";
 import { PublicShell } from "@/components/shell/public-shell";
 
-const description =
-  "Live status of this Qaqpa server: network, block height, wallet checks and demo mode. Refreshes every 15 seconds.";
-
-export const metadata: Metadata = {
-  title: "Status",
-  description,
-  openGraph: { title: "Qaqpa status", description },
-};
+// Title, description and link preview in the reader's language (EN, RU, KK).
+export function generateMetadata(): Promise<Metadata> {
+  return contentMetadata("status");
+}
 
 export default function StatusPage() {
   return (

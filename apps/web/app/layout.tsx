@@ -6,7 +6,7 @@ import { getServerHealth } from "@/components/primitives/network-server";
 import { SkipLink } from "@/components/shell/skip-link";
 import { getRequestLang } from "@/lib/i18n/server";
 import { common } from "@/lib/i18n/common";
-import { makeT } from "@/lib/i18n/core";
+import { makeT, type Lang } from "@/lib/i18n/core";
 import "./globals.css";
 
 // One family with Kazakh coverage: cyrillic-ext carries ә ғ қ ң ө ұ ү һ і.
@@ -23,19 +23,27 @@ const geistMono = Geist_Mono({
   preload: false,
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(process.env.PUBLIC_BASE_URL || "http://localhost:3100"),
-  title: { default: "Qaqpa · private access, provable income", template: "%s · Qaqpa" },
-  description: "Paid Telegram access, safe deals and an AI accountant, paid in shielded Zcash. Testnet.",
-  applicationName: "Qaqpa",
-  openGraph: {
-    type: "website",
-    siteName: "Qaqpa",
-    title: "Qaqpa · private access, provable income",
-    description: "Paid Telegram access and safe deals in shielded Zcash.",
-  },
-  twitter: { card: "summary_large_image" },
-};
+const OG_LOCALE: Record<Lang, string> = { en: "en_US", ru: "ru_RU", kk: "kk_KZ" };
+
+/**
+ * The default title and link preview, in the reader's language (lib/i18n/server.ts: ?lang, the cookie, then
+ * Accept-Language), for pages with no metadata of their own (/d/sample, /join/*). No "safe deals": Kepil is a
+ * custodial, unaudited escrow. <Document> below already reads the request, so this adds no dynamic work.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getRequestLang();
+  const t = makeT(common, lang);
+  const title = t("meta.title");
+  const description = t("meta.description");
+  return {
+    metadataBase: new URL(process.env.PUBLIC_BASE_URL || "http://localhost:3100"),
+    title: { default: title, template: "%s · Qaqpa" },
+    description,
+    applicationName: "Qaqpa",
+    openGraph: { type: "website", siteName: "Qaqpa", locale: OG_LOCALE[lang], title, description },
+    twitter: { card: "summary_large_image" },
+  };
+}
 
 export const viewport: Viewport = {
   // One colour, the default (dark) theme's; <ThemeColorSync> in providers.tsx switches it with the app theme.

@@ -778,6 +778,30 @@
   .grain::after {
     display: none;
   }
+  /* Paper is white in either theme. Browsers drop the dark page background unless "Background graphics" is on,
+     so a dark-theme print kept its near-white text on white paper: print with dark ink instead. */
+  :root,
+  .dark,
+  .light {
+    --bg: #ffffff;
+    --bg-2: #ffffff;
+    --surface-1: #ffffff;
+    --surface-2: #ffffff;
+    --surface-3: #ebeae8;
+    --text: #000000;
+    --text-2: #404040;
+    --text-3: #525252;
+    /* "Background graphics" on: bg-ink fills print black, so the ink on them must be white, not the dark theme's
+       near-black (badges, done checks, step dots). */
+    --text-inverse: #ffffff;
+    --stroke: rgba(0, 0, 0, 0.15);
+    --stroke-strong: rgba(0, 0, 0, 0.3);
+    --glass-border: rgba(0, 0, 0, 0.15);
+    --glass-fallback: #f5f5f4;
+    --glass-strong-fallback: #ffffff;
+    --gold-ink: #8a5d00;
+    --danger: #b91c1c;
+  }
 }
 
 /* Sonner toasts on glass-strong (its own styles set the colours from --normal-bg …). */

@@ -4,17 +4,17 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { common } from "@/lib/i18n/common";
 import { useT } from "@/lib/i18n";
-import { zecForWallet } from "@/lib/format";
+import { addressGroups, zecForWallet } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Money } from "./money";
 
 const ADDRESS = /^(u1|utest1|zs1|ztestsapling1|t1|t3|tm|tex1|textest1)[0-9a-z]{20,}$/i;
 
-/** Address in groups of 4 for reading. The gaps are margins and the break points <wbr>: no characters, so
- *  selecting the address by hand and copying it gives the raw value too. */
+/** Address in reading groups, as AddressField shows it on the pay screens (lib/format addressGroups: the network
+ *  prefix such as "utest1" as one group, then groups of 4). The gaps are margins and the break points <wbr>: no
+ *  characters, so selecting the address by hand and copying it gives the raw value too. */
 function Grouped({ value, size = 4 }: { value: string; size?: number }) {
-  const parts: string[] = [];
-  for (let i = 0; i < value.length; i += size) parts.push(value.slice(i, i + size));
+  const parts = addressGroups(value, size);
   return (
     <>
       {parts.map((p, i) => (

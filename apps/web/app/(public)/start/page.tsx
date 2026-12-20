@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
+import { contentMetadata } from "@/components/content/metadata";
 import { StartPage } from "@/components/start/start-page";
 
-const description = "Your first shielded Zcash payment in about 15 minutes: a testnet wallet, free test coins and one real payment you can watch land. No account.";
-
-export const metadata: Metadata = {
-  title: "Your first shielded payment",
-  description,
-  openGraph: { title: "Your first shielded payment · Qaqpa", description },
-};
+// Title, description and link preview in the reader's language (EN, RU, KK).
+export function generateMetadata(): Promise<Metadata> {
+  return contentMetadata("start");
+}
 
 export default function Page() {
   return <StartPage />;

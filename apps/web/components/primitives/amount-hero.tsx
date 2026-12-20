@@ -227,12 +227,18 @@ export function AmountHero({
     // Even at 0.6 it doesn't fit (a huge amount in a tiny box): the unit drops under the digits.
     tooWide && "flex-wrap",
   );
+  // The button is named by its own content, so its name holds the visible text (axe label-content-name-mismatch:
+  // an aria-label of "Copy amount 0.0198 TAZ" did not contain the visible "0.0198TAZ"). The words of
+  // "Copy amount {amount} {unit}" around the amount are sr-only (in KK they come after it), and a no-break space
+  // separates the digits from the unit. A template without both placeholders keeps the aria-label.
+  const copyWords = t("amount.copy", { amount: "\uE000", unit: "\uE001" }).split(/\uE000\s*\uE001/);
+  const named = copyWords.length === 2;
   const line = copyable ? (
     <button
       ref={setLine}
       type="button"
       onClick={copy}
-      aria-label={t("amount.copy", { amount: raw, unit })}
+      aria-label={named ? undefined : t("amount.copy", { amount: raw, unit })}
       style={{ fontSize: `${scale}em` }}
       // auto-fit can shrink the line below 44 px tall: the ::before keeps the touch target 44 px (§10)
       className={cn(
@@ -241,8 +247,11 @@ export function AmountHero({
         "before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:min-h-full before:-translate-y-1/2",
       )}
     >
+      {named && copyWords[0].trim() && <span className="sr-only">{copyWords[0].trimEnd()} </span>}
       {digitsNode}
+      {named && <span className="sr-only">{"\u00a0"}</span>}
       {unitNode}
+      {named && copyWords[1].trim() && <span className="sr-only"> {copyWords[1].trimStart()}</span>}
     </button>
   ) : (
     <span ref={setLine} style={{ fontSize: `${scale}em` }} className={lineClass}>

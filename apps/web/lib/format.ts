@@ -81,12 +81,25 @@ export function zecForWallet(zec: string): string {
   return m[1].replace(/^0+(?=\d)/, "") + (f ? "." + f : "");
 }
 
-/** "utest1abcd…" in groups of 4 joined by thin spaces, for reading only. Copy the raw value. */
+/**
+ * "utest1xkzf8m…" → ["utest1", "xkzf", "8m…"]: the network prefix (a Bech32 HRP and its "1": utest1, u1, zs1,
+ * ztestsapling1, tex1, textest1) as one group, so it reads as the wallet shows it, then groups of `size`. For reading
+ * only: copy the raw value. Only the known Zcash HRPs count: a base58 transparent address ("tmgf1Xq…", "tm1W…") can
+ * also start with lowercase letters and a "1", and is plain groups like any value without a prefix. The one rule for
+ * AddressField (pay screens) and CopyField (everywhere else).
+ */
+const ZCASH_HRP = /^(?:u|utest|zs|ztestsapling|tex|textest)1/;
+
+export function addressGroups(value: string, size = 4): string[] {
+  const prefix = ZCASH_HRP.exec(value)?.[0] ?? "";
+  const out: string[] = prefix ? [prefix] : [];
+  for (let i = prefix.length; i < value.length; i += size) out.push(value.slice(i, i + size));
+  return out;
+}
+
+/** addressGroups joined by thin spaces (U+2009: narrow, and lets a long address wrap between groups). Copy the raw value. */
 export function groupAddress(value: string, size = 4): string {
-  const parts: string[] = [];
-  for (let i = 0; i < value.length; i += size) parts.push(value.slice(i, i + size));
-  // U+2009 thin space: narrow, and lets a long address wrap between groups.
-  return parts.join("\u2009");
+  return addressGroups(value, size).join("\u2009");
 }
 
 /** Zatoshi string → ZEC decimal string ("632766" → "0.00632766"). Exact, bigint-based. */
@@ -100,9 +113,18 @@ export function zatToZec(zat: string): string {
 
 const dtf = (o: Intl.DateTimeFormatOptions, lang: Lang = "en") => new Intl.DateTimeFormat(LOCALE[lang], { timeZone: TZ, ...o });
 
+/** CLDR's short Kazakh months, as Node's ICU prints them. Chrome ships no Kazakh month names ("M12 20"), and the
+ *  same list on the server and in the browser keeps hydration clean. */
+const KK_MON = ["қаң.", "ақп.", "нау.", "сәу.", "мам.", "мау.", "шіл.", "там.", "қыр.", "қаз.", "қар.", "жел."];
+
 /** "2026-12-19T11:30:00Z" → "19 Dec, 16:30" (Astana / Almaty time); ru "19 дек., 16:30", kk "19 жел., 16:30". */
 export function formatDateTime(iso: string, lang: Lang = "en"): string {
   const d = new Date(iso);
+  if (lang === "kk") {
+    const parts = dtf({ day: "numeric", month: "numeric" }).formatToParts(d);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    return `${get("day")} ${KK_MON[get("month") - 1]}, ${formatTime(iso)}`;
+  }
   return `${dtf({ day: "numeric", month: "short" }, lang).format(d)}, ${formatTime(iso)}`;
 }
 

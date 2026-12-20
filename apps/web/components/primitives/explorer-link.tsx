@@ -12,7 +12,9 @@ import { useNetwork } from "./network";
  * A txid that opens on a public Zcash explorer (lib/explorer.ts: testnet.zcashexplorer.app, checked
  * against a live testnet payout). Simulated txids (demo mode, sample data) are not 64-hex and render as
  * plain mono text with "Simulated, not on chain". The visible text may shorten the txid (it is not an
- * address you pay to); the full value is in the link's accessible name and title.
+ * address you pay to); the full value is in the title. The link is named by its content, an sr-only "View on
+ * explorer: " and the visible txid, so its name holds what is on screen (WCAG 2.5.3, axe
+ * label-content-name-mismatch: an aria-label with the full txid did not contain the shortened one).
  */
 export function ExplorerLink({
   txid,
@@ -44,12 +46,12 @@ export function ExplorerLink({
       target="_blank"
       rel="noopener noreferrer"
       title={`${t("button.viewOnExplorer")}: ${txid}`}
-      aria-label={`${t("button.viewOnExplorer")}: ${txid}`}
       className={cn(
         "inline-flex items-center gap-1 rounded-chip text-mono text-ink underline decoration-stroke-strong underline-offset-4 transition-colors hover:decoration-ink [overflow-wrap:anywhere]",
         className,
       )}
     >
+      <span className="sr-only">{t("button.viewOnExplorer")}: </span>
       {shown}
       <ArrowUpRight className="size-3.5 shrink-0 text-ink-2" aria-hidden />
     </a>

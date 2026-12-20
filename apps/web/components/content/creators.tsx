@@ -2,8 +2,10 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, FileText, Handshake, Info, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Compass, FileText, Handshake, Info, KeyRound, RefreshCw } from "lucide-react";
+import { NAV_FORWARD } from "@/components/flow/page-transition";
 import { Tenge } from "@/components/primitives/money";
+import { useCoinUnit } from "@/components/primitives/network";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { groupDigits } from "@/lib/format";
@@ -21,9 +23,23 @@ const GET = [
 const START = ["open", "add", "price", "share"] as const;
 const PRICING = ["passes", "kepil", "esep", "caps"] as const;
 
+/**
+ * "Creator sign-in" after "Look around with sample data" in the same tab: drop the tab's sample flag, so the dashboard
+ * asks for the token instead of opening the sample again. The key and event are components/dashboard/use-admin.ts's
+ * SAMPLE_KEY and SAMPLE_EVENT, written out so /creators doesn't load the dashboard's fixtures.
+ */
+function leaveSample() {
+  try {
+    window.sessionStorage.removeItem("qaqpa:sample");
+  } catch {}
+  window.dispatchEvent(new Event("qaqpa:sample"));
+}
+
 /** /creators: what a channel owner gets, how to start in the bot, pricing from the code, a dashboard preview. */
 export function Creators() {
   const t = useT(content);
+  // Kepil's minimum fee and caps in the network's coin: TAZ on testnet, ZEC on mainnet.
+  const unit = useCoinUnit();
   return (
     <ContentPage>
       <ContentHeader label={t("creators.label")} title={t("creators.title")} lead={t("creators.lead")}>
@@ -85,8 +101,8 @@ export function Creators() {
           {PRICING.map((k) => (
             <div key={k} className="grid gap-1 border-b border-stroke px-5 py-5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.8fr)] sm:items-baseline sm:gap-6 sm:px-6">
               <dt className="text-body text-ink-2">{t(`creators.pricing.rows.${k}.what`)}</dt>
-              <dd className="text-h3">{t(`creators.pricing.rows.${k}.value`)}</dd>
-              <dd className="text-small">{t(`creators.pricing.rows.${k}.note`)}</dd>
+              <dd className="text-h3">{t(`creators.pricing.rows.${k}.value`, { unit })}</dd>
+              <dd className="text-small">{t(`creators.pricing.rows.${k}.note`, { unit })}</dd>
             </div>
           ))}
         </dl>
@@ -254,10 +270,17 @@ function DashboardPreview() {
         </ul>
       </div>
 
+      {/* Sign-in needs this server's admin token; the sample opens the same dashboard on fixtures in the browser
+          (?sample=1: no token, no /api/admin request), so a reader without the token can look around. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button asChild variant="secondary" className="w-fit">
-          <Link href="/dashboard">
+          <Link href="/dashboard" transitionTypes={NAV_FORWARD} onClick={leaveSample}>
             {t("creators.signIn")} <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+        <Button asChild variant="secondary" className="w-fit">
+          <Link href="/dashboard?sample=1" transitionTypes={NAV_FORWARD}>
+            <Compass aria-hidden /> {t("creators.sample")}
           </Link>
         </Button>
         <span className="text-small">{t("creators.signInNote")}</span>

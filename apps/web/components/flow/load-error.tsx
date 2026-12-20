@@ -29,8 +29,12 @@ import { cn } from "@/lib/utils";
 /** Failed reloads in a row before the line shows (§7.4: "after 3 failed retries"); quieter blips stay silent. */
 export const LOAD_ERROR_AFTER = 3;
 
-/** The stale look: non-text at 60%, every text node in text-2 (AA at full opacity). */
-const STALE = "[&_:is(svg,img,canvas,video,picture)]:opacity-60 [&_*]:text-ink-2!";
+/**
+ * The stale look: non-text at 60%, every text node in text-2 (AA at full opacity). Media already hidden with
+ * opacity-0 (AmountHero's and the copy buttons' "copied" checks) stay hidden: `.x :is(svg,…)` outranks `.opacity-0`,
+ * so without the :not() every hidden check showed at 60% over the unit and the copy icon.
+ */
+const STALE = "[&_:is(svg,img,canvas,video,picture):not(.opacity-0)]:opacity-60 [&_*]:text-ink-2!";
 
 type Copy = TFunction<(typeof notFoundCopy)["en"]>;
 

@@ -6,7 +6,8 @@
 //   pass  app/(public)/p/[token]/not-found.tsx: "Open the bot" (primary), "Home".
 //   deal  app/(public)/d/[token]/not-found.tsx: "Open the bot" (primary), "See a finished sample deal" (/d/sample,
 //         live deal №1 as a labelled sample, for a reader without Telegram), "Home".
-//   plan  app/(public)/join/[slug]/not-found.tsx: "Try the practice pass" (/join/practice), "Home".
+//   plan  app/(public)/join/[slug]/not-found.tsx: "Try the practice pass" (/join/practice), "Home"; on
+//         /join/practice itself only "Home", so the page never links to itself.
 // A broken token link's buttons come straight under its words, before the link cards, so the one thing to do is
 // above the fold on a 390 × 844 phone. The coin is the flip scene (the page's one canvas): it tosses into heads
 // once on load and a tap tosses it again; under reduced motion (the OS, or ?rm=1 through MotionConfig) it is
@@ -17,19 +18,28 @@
 // The coin's keyboard focus ring outlines the space the toss flies through, so it never sits empty while the
 // coin is in the air.
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowRight, ArrowUpRight, BookOpen, KeyRound, ShieldCheck } from "lucide-react";
 import { useReducedMotionConfig } from "motion/react";
 import { CoinStage } from "@/components/coin/coin-stage";
 import { NAV_BACK, NAV_FORWARD } from "@/components/flow/page-transition";
 import { Button } from "@/components/ui/button";
-import { useT } from "@/lib/i18n";
+import { defineDict, useT } from "@/lib/i18n";
 import { notFoundCopy } from "@/lib/i18n/flow/not-found";
 import { cn } from "@/lib/utils";
 import { BOT_URL } from "./links";
 
 export type NotFoundKind = "page" | "pass" | "deal" | "plan";
+
+/** The plan 404's body on /join/practice itself, where "try the practice pass" would point back to this page. */
+const practiceOff = defineDict({
+  en: { body: "This server isn't selling the practice pass right now. Ask the channel for its join link." },
+  ru: { body: "Этот сервер сейчас не продаёт учебный пропуск. Попросите у канала ссылку для вступления." },
+  // KK: proofread
+  kk: { body: "Бұл сервер қазір сынақ рұқсатнамасын сатпайды. Арнадан кіру сілтемесін сұраңыз." },
+});
 
 const LINKS = [
   { key: "how", href: "/how-it-works", icon: BookOpen },
@@ -39,17 +49,24 @@ const LINKS = [
 
 export function NotFoundView({ kind = "page" }: { kind?: NotFoundKind }) {
   const t = useT(notFoundCopy);
+  const tp = useT(practiceOff);
   const token = kind !== "page";
+  // On /join/practice itself (the practice plan is off sale on this server), "Try the practice pass" would lead
+  // back to this same page, so the page never links to itself: Home stands alone there.
+  const pathname = usePathname();
+  const practiceHere = kind === "plan" && /^\/join\/practice\/?$/.test(pathname ?? "");
 
   const buttons = (
     <div className={token ? "grid w-full max-w-pay gap-2 sm:flex sm:flex-wrap sm:justify-center" : "flex flex-wrap justify-center gap-2"}>
       {kind === "plan" ? (
-        <Button asChild size={token ? "lg" : "default"}>
-          <Link href="/join/practice" transitionTypes={NAV_FORWARD}>
-            {t("actions.practice")}
-            <ArrowRight aria-hidden />
-          </Link>
-        </Button>
+        practiceHere ? null : (
+          <Button asChild size={token ? "lg" : "default"}>
+            <Link href="/join/practice" transitionTypes={NAV_FORWARD}>
+              {t("actions.practice")}
+              <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        )
       ) : (
         <Button asChild variant={token ? "primary" : "secondary"} size={token ? "lg" : "default"}>
           <a href={BOT_URL} target="_blank" rel="noopener noreferrer">
@@ -68,7 +85,7 @@ export function NotFoundView({ kind = "page" }: { kind?: NotFoundKind }) {
           </Link>
         </Button>
       )}
-      <Button asChild variant="ghost" size={token ? "lg" : "default"}>
+      <Button asChild variant={practiceHere ? "secondary" : "ghost"} size={token ? "lg" : "default"}>
         <Link href="/" transitionTypes={NAV_BACK}>
           {t("actions.home")}
         </Link>
@@ -89,7 +106,7 @@ export function NotFoundView({ kind = "page" }: { kind?: NotFoundKind }) {
         <FlipCoin label={t("toss")} />
         <p className="text-label">{t(`kinds.${kind}.label`)}</p>
         <h1 className="text-display-2 text-balance">{t(`kinds.${kind}.title`)}</h1>
-        <p className="text-lead text-pretty">{t(`kinds.${kind}.body`)}</p>
+        <p className="text-lead text-pretty">{practiceHere ? tp("body") : t(`kinds.${kind}.body`)}</p>
       </div>
       {token && buttons}
       <nav aria-labelledby="nf-links" className="grid w-full max-w-[56rem] gap-3">
@@ -138,6 +155,9 @@ export function NotFoundView({ kind = "page" }: { kind?: NotFoundKind }) {
   );
 }
 
+/** For useSyncExternalStore: nothing to watch, only "has this client hydrated". */
+const subscribeNothing = () => () => {};
+
 /**
  * The 404's coin: CoinStage "flip" in a portrait box, so the toss has headroom. The box is 213 × 284 (3:4, the
  * portrait framing below 0.85:1) and the coin sits in it at x 157–596, y 421–930 of 780 × 1040 (measured on
@@ -148,7 +168,13 @@ of the toss, clear of the label under the coin.
  */
 function FlipCoin({ label }: { label: string }) {
   const [side, setSide] = useState<"heads" | "tails">("heads");
-  const reduced = useReducedMotionConfig() ?? undefined;
+  // motion's useReducedMotionConfig() is null on the server but already true on the first client render when the OS
+  // asks for reduced motion, and CoinStage then drops the <canvas> the server drew: a hydration error on every 404.
+  // So the override reaches CoinStage only after hydration (`hydrated` is false on the server and while hydrating);
+  // until then CoinStage's own hydration-safe prefers-reduced-motion hook decides, and the still swaps in right after.
+  const rm = useReducedMotionConfig();
+  const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  const reduced = hydrated ? (rm ?? undefined) : undefined;
   return (
     <div className="relative h-[139px] w-[120px]">
       <CoinStage

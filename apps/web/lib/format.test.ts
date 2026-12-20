@@ -15,6 +15,7 @@ import {
   zatToZec,
   zecForWallet,
   groupAddress,
+  addressGroups,
 } from "./format";
 
 // Intl uses no-break spaces for grouping; compare with plain spaces.
@@ -104,8 +105,16 @@ describe("wallet values and addresses", () => {
     expect(zecForWallet("0.05000")).toBe("0.05");
     expect(zecForWallet("12345.5")).toBe("12345.5");
   });
-  it("groups an address in fours for reading", () => {
-    expect(groupAddress("utest1abcdefgh").split("\u2009")).toEqual(["utes", "t1ab", "cdef", "gh"]);
+  it("groups an address for reading: the network prefix, then fours", () => {
+    expect(groupAddress("utest1abcdefgh").split("\u2009")).toEqual(["utest1", "abcd", "efgh"]);
+    expect(addressGroups("u1qpzry9x8g")).toEqual(["u1", "qpzr", "y9x8", "g"]);
+    expect(addressGroups("tmBsTi2xWT")).toEqual(["tmBs", "Ti2x", "WT"]);
+    expect(addressGroups("ztestsapling1qqqq")).toEqual(["ztestsapling1", "qqqq"]);
+    expect(addressGroups("textest1abcd")).toEqual(["textest1", "abcd"]);
+  });
+  it("never takes a transparent address's lowercase run and its 1 for a prefix", () => {
+    expect(addressGroups("tmgf1Xq2Uab")).toEqual(["tmgf", "1Xq2", "Uab"]);
+    expect(addressGroups("tm1Wqo9z")).toEqual(["tm1W", "qo9z"]);
   });
 });
 
@@ -129,6 +138,9 @@ describe("dates in Almaty time (UTC+5)", () => {
   });
   it("rolls over midnight correctly", () => {
     expect(formatDate("2026-12-31T20:00:00Z")).toBe("01.01.2027");
+    // Kazakh months come from our own list (Chrome has none), in Almaty time
+    expect(formatDateTime("2026-12-31T20:00:00Z", "kk")).toBe("1 қаң., 01:00");
+    expect(formatDateTime("2026-05-04T03:05:00Z", "kk")).toBe("4 мам., 08:05");
   });
 });
 

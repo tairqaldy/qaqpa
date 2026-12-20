@@ -24,11 +24,17 @@ export const common = defineDict({
       theme: "Theme",
       themeDark: "Dark",
       themeLight: "Light",
+      notifications: "Notifications",
+    },
+    /** The root layout's default tab title and link preview (pages with no metadata of their own: /d/sample, /join/*). */
+    meta: {
+      title: "Qaqpa · private access, provable income",
+      description: "Paid Telegram access, custodial escrow deals and a tenge tax draft, paid in shielded Zcash. Testnet.",
     },
     footer: {
       testnet: "Built on Zcash testnet",
       mainnet: "Built on Zcash",
-      tagline: "Shielded payments for Telegram channels and safe deals.",
+      tagline: "Shielded payments for private Telegram channels, custodial escrow deals and a tenge tax draft.",
       testCoins: "Test coins (TAZ) have no value.",
       source: "Source code",
       styleguide: "Style guide",
@@ -147,11 +153,16 @@ export const common = defineDict({
       theme: "Тема",
       themeDark: "Тёмная",
       themeLight: "Светлая",
+      notifications: "Уведомления",
+    },
+    meta: {
+      title: "Qaqpa · закрытый доступ, доход, который можно подтвердить",
+      description: "Платный доступ в Telegram, сделки через кастодиальный эскроу и черновик налога в тенге, с оплатой в экранированных Zcash. Тестовая сеть.",
     },
     footer: {
       testnet: "Работает в тестовой сети Zcash",
       mainnet: "Работает на Zcash",
-      tagline: "Экранированные платежи для Telegram-каналов и безопасных сделок.",
+      tagline: "Экранированные платежи для закрытых Telegram-каналов, сделки через кастодиальный эскроу и черновик налога в тенге.",
       testCoins: "Тестовые монеты (TAZ) ничего не стоят.",
       source: "Исходный код",
       styleguide: "Дизайн-система",
@@ -269,11 +280,17 @@ export const common = defineDict({
       theme: "Тақырып",
       themeDark: "Қараңғы",
       themeLight: "Ашық",
+      notifications: "Хабарламалар", // KK: proofread
+    },
+    // KK: proofread
+    meta: {
+      title: "Qaqpa · жабық қолжетімділік, дәлелденетін табыс",
+      description: "Telegram-ға ақылы кіру, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы, төлем экрандалған Zcash-пен. Тест желісі.",
     },
     footer: {
       testnet: "Zcash тестілік желісінде жасалған",
       mainnet: "Zcash желісінде жасалған",
-      tagline: "Telegram арналары мен қауіпсіз мәмілелерге арналған қорғалған төлемдер.",
+      tagline: "Жабық Telegram арналарына экрандалған төлемдер, кастодиалдық эскроу мәмілелері және теңгемен салық жобасы.", // KK: proofread
       testCoins: "Тестілік монеталардың (TAZ) құны жоқ.",
       source: "Бастапқы код",
       styleguide: "Дизайн жүйесі",

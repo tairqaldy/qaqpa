@@ -60,7 +60,7 @@ import { cn } from "@/lib/utils";
 const SAMPLE_ADDRESS =
   "utest1sample0qaqpa7styleguide9wrap4groups2of4chars8unified6address3shown5in4full0never1truncated7on2pay6screens9copy3the4raw8value5only";
 const SAMPLE_URI = `zcash:${SAMPLE_ADDRESS}?amount=0.00632766&memo=UGFzcyAxMDQy`;
-const REAL_TXID = "553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c"; // live testnet payout (docs/zcash.md)
+const REAL_TXID = "553a3862011205d1200b3151fe507df597b45b4c5a901686b8c044c3d9234c8c"; // live testnet deposit: 0.01 TAZ to escrow index 900 (docs/zcash.md, docs/verify.md)
 
 const SAMPLES = {
   en: "Private access, provable income",
@@ -378,9 +378,9 @@ export function Styleguide() {
               <Input id="sg-c" disabled defaultValue="Locked" />
             </div>
             <div className="grid gap-2">
-              <Label>Period</Label>
+              <Label htmlFor="sg-period">Period</Label>
               <Select defaultValue="30">
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="sg-period" className="w-full">
                   <SelectValue placeholder="Choose" />
                 </SelectTrigger>
                 <SelectContent>
@@ -717,6 +717,7 @@ export function Styleguide() {
             </div>
             <div className="surface pb-10">
               <ErrorCard
+                headingAs="h3"
                 title="This link has expired"
                 body="Ask the bot for a new pass link. Nothing was charged."
                 action={
